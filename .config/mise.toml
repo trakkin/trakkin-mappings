@@ -1,0 +1,64 @@
+monorepo_root = true
+
+[monorepo]
+config_roots = ["crates"]
+
+[settings]
+lockfile = true
+minimum_release_age = "3d"
+npm.package_manager = "pnpm"
+
+[env]
+CARGO_TARGET_DIR = "{{config_root}}/target"
+
+[tools]
+"aqua:evilmartians/lefthook" = "2.1.12"
+"aqua:pnpm/pnpm" = "11.24.0"
+"cargo:cargo-edit" = "0.13.13"
+"core:node" = "26.8.1"
+"core:rust" = { version = "1.97.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
+"npm:oxfmt" = "0.65.0"
+
+[tasks.build]
+description = "Build the mappings CLI"
+depends = ["//...:build"]
+
+[tasks.check]
+description = "Run all project checks"
+depends = [":check:config", "//...:check"]
+
+[tasks."check:config"]
+description = "Check configuration formatting"
+run = { task = ":format:config", args = ["--check"] }
+
+[tasks."check:format"]
+description = "Check formatting across all projects"
+depends = [":check:config", "//...:check:format"]
+
+[tasks.format]
+description = "Format the project"
+depends = [":format:config", "//...:format"]
+
+[tasks."format:config"]
+description = "Format configuration files"
+run = 'oxfmt "**/*.{toml,yaml,yml,json,jsonc,code-workspace,graphql}"'
+
+[tasks.setup]
+description = "Install dependencies and Git hooks"
+depends = [":setup:hooks", "//...:setup"]
+
+[tasks."setup:hooks"]
+description = "Install Git hooks"
+run = "lefthook install"
+
+[tasks.test]
+description = "Run the full test suite"
+depends = ["//...:test"]
+
+[tasks.update]
+description = "Update project tools"
+run = { task = ":update:tools" }
+
+[tasks."update:tools"]
+description = "Update mise-managed tools"
+run = "mise upgrade --bump"
