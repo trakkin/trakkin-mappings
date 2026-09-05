@@ -35,6 +35,18 @@ run = { task = ":format:config", args = ["--check"] }
 description = "Check formatting across all projects"
 depends = [":check:config", "//...:check:format"]
 
+[tasks.clean]
+description = "Remove build output and generated files"
+depends = ["//...:clean"]
+
+[tasks.cli]
+description = "Run the mappings CLI"
+run = "cargo run --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --"
+
+[tasks.fix]
+description = "Apply lint fixes across the project"
+depends = ["//...:fix"]
+
 [tasks.format]
 description = "Format the project"
 depends = [":format:config", "//...:format"]
@@ -56,8 +68,8 @@ description = "Run the full test suite"
 depends = ["//...:test"]
 
 [tasks.update]
-description = "Update project tools"
-run = { task = ":update:tools" }
+description = "Update project tools and dependencies"
+run = [{ task = ":update:tools" }, { task = "//crates:update" }]
 
 [tasks."update:tools"]
 description = "Update mise-managed tools"

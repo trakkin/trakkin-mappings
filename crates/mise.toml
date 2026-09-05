@@ -1,0 +1,27 @@
+[tasks.build]
+run = "cargo build --locked --workspace --all-features"
+
+[tasks.check]
+depends = [":check:format"]
+run = "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -D unsafe-code"
+
+[tasks."check:format"]
+run = "cargo fmt --all --check"
+
+[tasks.clean]
+run = "cargo clean"
+
+[tasks.fix]
+run = "cargo clippy --fix --locked --workspace --all-targets --all-features --allow-dirty"
+
+[tasks.format]
+run = "cargo fmt --all"
+
+[tasks.setup]
+run = "cargo fetch --locked"
+
+[tasks.test]
+run = "cargo test --locked --workspace --all-targets --all-features"
+
+[tasks.update]
+run = "cargo upgrade --incompatible allow --pinned allow"
