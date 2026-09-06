@@ -6,9 +6,10 @@ use std::{
 use anyhow::{Result, ensure};
 use clap::{Args, Subcommand};
 use serde_json::json;
+use trakkin_mappings_corpus::SHARD_LIMITS;
 use trakkin_mappings_language::{
     EvaluationBudget, Limits, check_unique_assertions, contradicts, evaluate, evaluation_json,
-    parse,
+    parse, parse_with_limits,
 };
 
 use super::io::{read, write_json};
@@ -47,8 +48,9 @@ impl Command {
     pub fn run(self) -> Result<()> {
         let (input, include_meaning) = match self.action {
             Action::Fmt { input, check } => {
-                let source = read(&input, Limits::default().bytes)?;
-                let formatted = parse(std::str::from_utf8(&source)?)?.format();
+                let source = read(&input, SHARD_LIMITS.bytes)?;
+                let formatted =
+                    parse_with_limits(std::str::from_utf8(&source)?, SHARD_LIMITS)?.format();
                 if check {
                     ensure!(
                         source == formatted.as_bytes(),

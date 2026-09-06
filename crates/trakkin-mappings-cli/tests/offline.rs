@@ -33,6 +33,14 @@ fn success(output: Output) -> Vec<u8> {
 }
 
 #[test]
+fn help_lists_every_command() {
+    let help = String::from_utf8(success(run(&["--help"], ""))).unwrap();
+    for name in ["language", "corpus"] {
+        assert!(help.contains(name));
+    }
+}
+
+#[test]
 fn formats_checks_and_evaluates_documents() {
     let unformatted = "[b://1,b://2]  =>  a://3 @2\n";
     let formatted = success(run(&["language", "fmt"], unformatted));
