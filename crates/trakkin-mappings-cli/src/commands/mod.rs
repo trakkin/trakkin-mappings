@@ -2,7 +2,7 @@ mod corpus;
 mod io;
 mod language;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -25,4 +25,11 @@ pub(super) fn run() -> Result<()> {
         Operation::Language(command) => command.run(),
         Operation::Corpus(command) => command.run(),
     }
+}
+
+fn database_url(explicit: Option<String>) -> Result<String> {
+    explicit
+        .or_else(|| std::env::var("TRAKKIN_MAPPINGS_DATABASE_URL").ok())
+        .filter(|url| !url.trim().is_empty())
+        .context("Set --database-url or TRAKKIN_MAPPINGS_DATABASE_URL")
 }

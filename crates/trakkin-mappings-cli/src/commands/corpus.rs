@@ -3,10 +3,11 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use serde_json::json;
-use trakkin_mappings_corpus::{Corpus, GitRepository};
+use trakkin_mappings_corpus::{Corpus, GitRepository, Snapshot};
+use trakkin_mappings_index::Index;
 use trakkin_mappings_language::Digest;
 
-use super::io::write_json;
+use super::{database_url, io::write_json};
 
 #[derive(Args)]
 pub struct Command {
@@ -27,6 +28,15 @@ struct Selection {
     instance: Option<String>,
 }
 
+#[derive(Args)]
+struct Database {
+    #[arg(
+        long,
+        help = "PostgreSQL URL; defaults to TRAKKIN_MAPPINGS_DATABASE_URL"
+    )]
+    database_url: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum Action {
     #[command(about = "Validate the mappings at the branch tip")]
@@ -39,6 +49,13 @@ enum Action {
         #[command(flatten)]
         corpus: Selection,
         id: Digest,
+    },
+    #[command(about = "Index the mappings at the branch tip in PostgreSQL")]
+    Index {
+        #[command(flatten)]
+        corpus: Selection,
+        #[command(flatten)]
+        database: Database,
     },
 }
 
@@ -76,6 +93,27 @@ impl Command {
                     "assertion": trakkin_mappings_language::evaluation_json(&assertion.record, &assertion.evaluated())?,
                 }))
             }
+            Action::Index { corpus, database } => {
+                let url = database_url(database.database_url)?;
+                let snapshot = corpus.open()?.refresh()?;
+                index(&snapshot, &url)?;
+                write_json(&json!({
+                    "revision": snapshot.commit().as_str(),
+                    "assertion_count": snapshot.len(),
+                }))
+            }
         }
     }
+}
+
+fn index(snapshot: &Snapshot, url: &str) -> Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let pool = sqlx::PgPool::connect(url).await?;
+            Index::install(&pool).await?;
+            Index::new(pool).publish(snapshot).await?;
+            Ok(())
+        })
 }

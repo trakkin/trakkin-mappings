@@ -9,6 +9,7 @@ use trakkin_mappings_language::parse;
 fn run(args: &[&str], input: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
         .args(args)
+        .env_remove("TRAKKIN_MAPPINGS_DATABASE_URL")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -41,7 +42,7 @@ fn help_lists_every_command() {
 }
 
 #[test]
-fn formats_checks_and_evaluates_documents() {
+fn formats_checks_and_evaluates_without_a_database() {
     let unformatted = "[b://1,b://2]  =>  a://3 @2\n";
     let formatted = success(run(&["language", "fmt"], unformatted));
     assert_eq!(formatted, b"[b://1, b://2] => a://3 @2\n");

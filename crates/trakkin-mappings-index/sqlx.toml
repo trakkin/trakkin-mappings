@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["corpus"]
+table-name = "corpus._sqlx_migrations"

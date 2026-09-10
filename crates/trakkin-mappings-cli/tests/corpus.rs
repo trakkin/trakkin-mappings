@@ -2,6 +2,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 use trakkin_mappings_corpus::testing::Repository;
+use trakkin_mappings_index::testing::Database;
 use trakkin_mappings_language::parse;
 
 const SOURCE: &str = "a://one => b://one\n";
@@ -25,6 +26,7 @@ b = {}
 
 fn run(repo: &Repository, command: &str, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
+        .env_remove("TRAKKIN_MAPPINGS_DATABASE_URL")
         .args([
             "corpus",
             command,
@@ -62,4 +64,72 @@ fn checks_a_corpus_and_shows_its_mappings() {
     repo.write(SHARD, "not a relationship\n");
     repo.commit();
     assert!(!run(&repo, "check", &[]).status.success());
+}
+
+#[test]
+fn indexes_a_corpus_and_retains_the_last_valid_revision() {
+    let database = Database::start();
+    let repo = fixture();
+    let args = ["--database-url", database.url.as_str()];
+    let first = repo.commit().to_string();
+    assert_eq!(success(run(&repo, "index", &args))["revision"], first);
+
+    let same_statement = format!("# Updated citation\n{SOURCE}");
+    repo.write(SHARD, &same_statement);
+    let valid = repo.commit().to_string();
+    assert_eq!(success(run(&repo, "index", &args))["revision"], valid);
+
+    repo.write(SHARD, "not a relationship\n");
+    repo.commit();
+    assert!(!run(&repo, "index", &args).status.success());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
+        let index = trakkin_mappings_index::Index::new(pool);
+        let status = index.status().await.unwrap().unwrap();
+        assert_eq!(status.visible.unwrap().as_str(), valid);
+        assert_eq!(status.assertion_count, 1);
+    });
+    repo.write(SHARD, SOURCE);
+    let repaired = repo.commit().to_string();
+    assert_eq!(success(run(&repo, "index", &args))["revision"], repaired);
+}
+
+#[test]
+fn a_new_evaluator_hides_the_old_index_until_it_is_rebuilt() {
+    let database = Database::start();
+    let repo = fixture();
+    let args = ["--database-url", database.url.as_str()];
+    let revision = repo.commit().to_string();
+    success(run(&repo, "index", &args));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let status = || {
+        runtime.block_on(async {
+            let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
+            let index = trakkin_mappings_index::Index::new(pool);
+            index.status().await.unwrap().unwrap()
+        })
+    };
+    let current = status().assertion_count;
+    runtime.block_on(async {
+        let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
+        sqlx::query("UPDATE corpus.state SET evaluator = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
+    });
+    let stale = status();
+    assert!(stale.visible.is_none());
+    assert_eq!(stale.assertion_count, 0);
+
+    assert_eq!(success(run(&repo, "index", &args))["revision"], revision);
+    let rebuilt = status();
+    assert_eq!(rebuilt.visible.unwrap().as_str(), revision);
+    assert_eq!(rebuilt.assertion_count, current);
 }
