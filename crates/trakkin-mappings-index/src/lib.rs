@@ -1,12 +1,17 @@
 mod error;
+mod read;
+mod search;
 #[cfg(feature = "testing")]
 pub mod testing;
 
 pub use error::{Error, Result};
+pub use read::{Browse, BrowsePage, BrowseRow};
+
+use std::collections::BTreeSet;
 
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_corpus::{Assertion, Commit, Snapshot};
-use trakkin_mappings_language::{Digest, EVALUATION_REVISION};
+use trakkin_mappings_language::{Digest, EVALUATION_REVISION, NativeRef};
 
 pub struct Index {
     pool: PgPool,
@@ -101,12 +106,13 @@ impl Index {
         .transpose()
     }
 
-    pub async fn get(&self, id: &Digest) -> Result<(Commit, Option<IndexedAssertion>)> {
+    pub async fn get(
+        &self,
+        id: &Digest,
+        expected: Option<&Commit>,
+    ) -> Result<(Commit, Option<IndexedAssertion>)> {
         let mut transaction = self.read_transaction().await?;
-        let revision = self
-            .visible_snapshot(&mut transaction)
-            .await?
-            .ok_or(Error::Rebuild("no compatible indexed revision"))?;
+        let revision = self.capture(&mut transaction, expected).await?;
         let assertion = sqlx::query(
             "SELECT
                  id, record_token, meaning, path, source,
@@ -121,6 +127,23 @@ impl Index {
         .transpose()?;
         transaction.commit().await?;
         Ok((revision, assertion))
+    }
+
+    async fn capture(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        expected: Option<&Commit>,
+    ) -> Result<Commit> {
+        let revision = self
+            .visible_snapshot(transaction)
+            .await?
+            .ok_or(Error::Rebuild("no compatible indexed revision"))?;
+        if expected.is_some_and(|expected| expected != &revision) {
+            return Err(Error::Conflict(
+                "pagination revision is no longer visible".into(),
+            ));
+        }
+        Ok(revision)
     }
 
     async fn visible_snapshot(
@@ -158,18 +181,66 @@ impl Index {
         rows: &[(&Digest, Assertion)],
     ) -> Result<()> {
         let mut query = QueryBuilder::new(
-            "INSERT INTO corpus.assertion (id, record_token, meaning, path, source, payload) ",
+            "INSERT INTO corpus.assertion (id, record_token, meaning, path, source, payload,
+             statement, authored_statement, operator, mode, shapes) ",
         );
-        query.push_values(rows, |mut row, (id, assertion)| {
-            let meaning = assertion.evaluated();
-            row.push_bind(id.to_string())
-                .push_bind(assertion.record.revision().to_string())
-                .push_bind(meaning.fingerprint().to_string())
-                .push_bind(&assertion.path)
-                .push_bind(assertion.text.as_bytes())
-                .push_bind(meaning.canonical_json());
-        });
+        let meanings: Vec<_> = rows
+            .iter()
+            .map(|(_, assertion)| assertion.evaluated())
+            .collect();
+        query.push_values(
+            rows.iter().zip(&meanings),
+            |mut row, ((id, assertion), meaning)| {
+                let statement = assertion.record.statement();
+                let facets = read::Facets::new(statement, meaning);
+                row.push_bind(id.to_string())
+                    .push_bind(assertion.record.revision().to_string())
+                    .push_bind(meaning.fingerprint().to_string())
+                    .push_bind(&assertion.path)
+                    .push_bind(assertion.text.as_bytes())
+                    .push_bind(meaning.canonical_json())
+                    .push_bind(assertion.record.canonical_statement())
+                    .push_bind(assertion.record.authored_statement())
+                    .push_bind(statement.operator.as_str())
+                    .push_bind(facets.mode)
+                    .push_bind(facets.shapes);
+            },
+        );
         query.build().execute(&mut **transaction).await?;
+        let mut references = Vec::new();
+        for (id, assertion) in rows {
+            let id = id.to_string();
+            let indexed: BTreeSet<_> = assertion
+                .record
+                .statement()
+                .selections()
+                .map(|selection| &selection.root)
+                .collect();
+            references.extend(indexed.into_iter().map(|reference| (id.clone(), reference)));
+        }
+        for batch in references.chunks(1024) {
+            let mut query = QueryBuilder::new(
+                "INSERT INTO corpus.native_reference (id, reference, reference_hash, native_key_hash, native_leaf_hash) ",
+            );
+            query.push_values(batch, |mut row, (id, reference)| {
+                row.push_bind(id)
+                    .push_bind(reference.as_str())
+                    .push_bind(reference_hash(reference))
+                    .push_bind(Digest::of_bytes(reference.opaque().as_bytes()).to_string())
+                    .push_bind(
+                        Digest::of_bytes(
+                            reference
+                                .opaque()
+                                .rsplit('/')
+                                .next()
+                                .unwrap_or(reference.opaque())
+                                .as_bytes(),
+                        )
+                        .to_string(),
+                    );
+            });
+            query.build().execute(&mut **transaction).await?;
+        }
         Ok(())
     }
 }
@@ -201,4 +272,14 @@ fn visible_revision(row: &sqlx::postgres::PgRow) -> Result<Option<Commit>> {
         return Ok(None);
     }
     Ok(Some(row.try_get::<&str, _>("visible")?.parse()?))
+}
+
+fn indexed_digest(value: String) -> Result<Digest> {
+    value
+        .try_into()
+        .map_err(|_| Error::Rebuild("malformed indexed digest"))
+}
+
+fn reference_hash(reference: &NativeRef) -> String {
+    Digest::of_bytes(reference.as_str().as_bytes()).to_string()
 }
