@@ -11,11 +11,11 @@ fn id(number: u32) -> Digest {
 
 async fn seed(pool: &PgPool, count: i32) {
     sqlx::query(
-        "INSERT INTO corpus.state (instance, evaluator, visible, assertion_count)
-         VALUES ('test', $1, repeat('a', 40), $2)",
+        "INSERT INTO corpus.state (
+             instance, repository, branch, evaluator, visible
+         ) VALUES ('test', 'https://example.org/test', 'main', $1, repeat('a', 40))",
     )
     .bind(EVALUATION_REVISION)
-    .bind(i64::from(count))
     .execute(pool)
     .await
     .unwrap();

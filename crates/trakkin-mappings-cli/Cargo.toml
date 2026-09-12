@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-clap.workspace = true
+clap = { workspace = true, features = ["env"] }
 mimalloc = "0.1.52"
 serde.workspace = true
 serde_json.workspace = true
@@ -26,5 +26,6 @@ trakkin-mappings-index.workspace = true
 trakkin-mappings-language.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
 trakkin-mappings-index = { workspace = true, features = ["testing"] }

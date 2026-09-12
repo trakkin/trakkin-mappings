@@ -1,7 +1,7 @@
 use std::process::{Command, Output};
 
 use serde_json::Value;
-use trakkin_mappings_corpus::testing::Repository;
+use trakkin_mappings_corpus::testing::{Repository, git};
 use trakkin_mappings_index::testing::Database;
 use trakkin_mappings_language::parse;
 
@@ -67,7 +67,7 @@ fn checks_a_corpus_and_shows_its_mappings() {
 }
 
 #[test]
-fn indexes_a_corpus_and_retains_the_last_valid_revision() {
+fn indexes_across_process_restarts_and_retains_the_last_valid_projection() {
     let database = Database::start();
     let repo = fixture();
     let args = ["--database-url", database.url.as_str()];
@@ -80,7 +80,7 @@ fn indexes_a_corpus_and_retains_the_last_valid_revision() {
     assert_eq!(success(run(&repo, "index", &args))["revision"], valid);
 
     repo.write(SHARD, "not a relationship\n");
-    repo.commit();
+    let invalid = repo.commit().to_string();
     assert!(!run(&repo, "index", &args).status.success());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -91,10 +91,12 @@ fn indexes_a_corpus_and_retains_the_last_valid_revision() {
         let index = trakkin_mappings_index::Index::new(pool);
         let status = index.status().await.unwrap().unwrap();
         assert_eq!(status.visible.unwrap().as_str(), valid);
+        assert_eq!(status.observed.unwrap().as_str(), invalid);
         assert_eq!(status.assertion_count, 1);
     });
     repo.write(SHARD, SOURCE);
     let repaired = repo.commit().to_string();
+    assert_eq!(success(run(&repo, "rebuild", &args))["revision"], repaired);
     assert_eq!(success(run(&repo, "index", &args))["revision"], repaired);
 }
 
@@ -132,4 +134,59 @@ fn a_new_evaluator_hides_the_old_index_until_it_is_rebuilt() {
     let rebuilt = status();
     assert_eq!(rebuilt.visible.unwrap().as_str(), revision);
     assert_eq!(rebuilt.assertion_count, current);
+}
+
+#[test]
+fn corpus_index_only_runs_once() {
+    let parse = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
+            .args(["corpus", "index", "--database-url", "postgres://invalid"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    for arguments in [&["--interval", "5"][..], &["--watch"]] {
+        let output = parse(arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+    }
+}
+
+#[test]
+fn index_remembers_its_corpus_and_moves_only_when_rebound() {
+    let database = Database::start();
+    let repo = fixture();
+    let revision = repo.commit().to_string();
+    let url = database.url.as_str();
+    let index = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
+            .args(["corpus", "index", "--database-url", url])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let unbound = index(&[]);
+    assert!(!unbound.status.success());
+    assert!(String::from_utf8_lossy(&unbound.stderr).contains("--corpus"));
+
+    let original = repo.root().to_str().unwrap();
+    let first = success(index(&["--corpus", original]));
+    assert_eq!(first["revision"], revision);
+    let recorded = first["corpus"].as_str().unwrap().to_owned();
+    assert!(recorded.ends_with("(branch main)"));
+    assert_eq!(success(index(&[]))["corpus"], recorded);
+
+    let moved = tempfile::tempdir().unwrap();
+    let clone = moved.path().join("moved");
+    git(
+        moved.path(),
+        &["clone", "--quiet", "--branch", "main", original, "moved"],
+    );
+    let clone = clone.to_str().unwrap();
+    let refused = index(&["--corpus", clone]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--rebind"));
+    let rebound = success(index(&["--corpus", clone, "--rebind"]));
+    assert_eq!(rebound["revision"], revision);
+    assert_ne!(rebound["corpus"], recorded);
+    assert_eq!(success(index(&[]))["corpus"], rebound["corpus"]);
 }

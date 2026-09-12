@@ -7,10 +7,8 @@ pub mod testing;
 pub use error::{Error, Result};
 pub use read::{Browse, BrowsePage, BrowseRow};
 
-use std::collections::BTreeSet;
-
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
-use trakkin_mappings_corpus::{Assertion, Commit, Snapshot};
+use trakkin_mappings_corpus::{Assertion, Commit, Corpus, Location, Snapshot, indexed_references};
 use trakkin_mappings_language::{Digest, EVALUATION_REVISION, NativeRef};
 
 pub struct Index {
@@ -20,7 +18,10 @@ pub struct Index {
 #[derive(Debug)]
 pub struct Status {
     pub instance: String,
+    pub location: Location,
     pub visible: Option<Commit>,
+    pub observed: Option<Commit>,
+    pub observed_unix_seconds: Option<i64>,
     pub assertion_count: i64,
 }
 
@@ -44,30 +45,147 @@ impl Index {
         Ok(())
     }
 
-    pub async fn publish(&self, snapshot: &Snapshot) -> Result<()> {
-        let mut transaction = self.pool.begin().await?;
-        sqlx::query("DELETE FROM corpus.assertion")
-            .execute(&mut *transaction)
-            .await?;
-        self.insert(&mut transaction, snapshot.assertions(None, usize::MAX))
-            .await?;
-        sqlx::query(
-            "INSERT INTO corpus.state (instance, evaluator, visible, assertion_count)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (singleton) DO UPDATE SET
-                 instance = excluded.instance,
-                 evaluator = excluded.evaluator,
-                 visible = excluded.visible,
-                 assertion_count = excluded.assertion_count",
+    pub async fn coordinate(&self) -> Result<sqlx::PgConnection> {
+        let mut connection = self.pool.acquire().await?;
+        connection.close_on_drop();
+        let locked: bool = sqlx::query_scalar(
+            "SELECT pg_try_advisory_lock(hashtextextended('trakkin-corpus-coordinator', 0))",
         )
-        .bind(&snapshot.manifest().instance)
-        .bind(EVALUATION_REVISION)
-        .bind(snapshot.commit().as_str())
-        .bind(snapshot.len() as i64)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *connection)
         .await?;
-        transaction.commit().await?;
-        Ok(())
+        if !locked {
+            return Err(Error::Conflict("another corpus indexer is active".into()));
+        }
+        Ok(connection.detach())
+    }
+
+    async fn write<T>(
+        &self,
+        operation: impl AsyncFnOnce(&mut Transaction<'_, Postgres>) -> Result<T>,
+    ) -> Result<T> {
+        let mut tx = self.pool.begin().await?;
+        let result = operation(&mut tx).await;
+        // A synchronous caller may stop driving the runtime as soon as we return.
+        if result.is_ok() {
+            tx.commit().await?;
+        } else {
+            tx.rollback().await?;
+        }
+        result
+    }
+
+    pub async fn bind(&self, instance: &str, location: &Location, rebind: bool) -> Result<()> {
+        self.write(async |transaction| {
+            sqlx::query(
+                "INSERT INTO corpus.state (instance, repository, branch, evaluator)
+                 VALUES ($1, $2, $3, $4) ON CONFLICT (singleton) DO NOTHING",
+            )
+            .bind(instance)
+            .bind(location.repository())
+            .bind(location.branch())
+            .bind(EVALUATION_REVISION)
+            .execute(&mut **transaction)
+            .await?;
+            let row =
+                sqlx::query("SELECT instance, repository, branch FROM corpus.state FOR UPDATE")
+                    .fetch_one(&mut **transaction)
+                    .await?;
+            if row.try_get::<&str, _>("instance")? != instance {
+                return Err(Error::Rebuild(
+                    "the index is bound to another corpus instance",
+                ));
+            }
+            let recorded = recorded_location(&row)?;
+            if &recorded != location {
+                if !rebind {
+                    return Err(Error::Relocated {
+                        recorded,
+                        requested: location.clone(),
+                    });
+                }
+                sqlx::query("UPDATE corpus.state SET repository = $1, branch = $2")
+                    .bind(location.repository())
+                    .bind(location.branch())
+                    .execute(&mut **transaction)
+                    .await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn observe(&self, instance: &str, head: &Commit) -> Result<()> {
+        self.write(async |transaction| {
+            self.claim(transaction, instance).await?;
+            sqlx::query(
+                "UPDATE corpus.state SET observed = $1, observed_at = clock_timestamp()
+                 WHERE
+                     observed IS DISTINCT FROM $1
+                     OR observed_at < clock_timestamp() - interval '1 minute'",
+            )
+            .bind(head.as_str())
+            .execute(&mut **transaction)
+            .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn refresh(&self, corpus: &mut Corpus, rebuild: bool) -> Result<Status> {
+        let visible = self.status().await?.and_then(|status| status.visible);
+        let base = match &visible {
+            Some(visible) if !rebuild => corpus.resume(visible).map(Some),
+            _ => corpus.refresh().map(|_| None),
+        };
+        if let Some((observed, _)) = corpus.observed() {
+            self.observe(corpus.instance(), observed).await?;
+        }
+        let base = base?;
+        let next = corpus.visible().expect("the corpus was loaded");
+        self.publish(base.as_deref(), &next).await?;
+        self.status().await?.ok_or(Error::Unbound)
+    }
+
+    pub async fn publish(&self, base: Option<&Snapshot>, next: &Snapshot) -> Result<()> {
+        self.write(async |transaction| {
+            let visible = self.claim(transaction, &next.manifest().instance).await?;
+            if let Some(base) = base {
+                if visible.as_ref() != Some(base.commit()) {
+                    return Err(Error::Conflict("the visible revision changed".into()));
+                }
+                let changed: Vec<_> = next.changed_since(base).collect();
+                for ids in changed.chunks(1024) {
+                    let ids: Vec<_> = ids.iter().map(ToString::to_string).collect();
+                    sqlx::query("DELETE FROM corpus.assertion WHERE id = any($1)")
+                        .bind(ids)
+                        .execute(&mut **transaction)
+                        .await?;
+                }
+                let changed = changed
+                    .into_iter()
+                    .filter_map(|id| Some((id, next.get(id)?)));
+                self.insert(transaction, changed).await?;
+            } else {
+                sqlx::query("DELETE FROM corpus.assertion")
+                    .execute(&mut **transaction)
+                    .await?;
+                self.insert(transaction, next.assertions(None, usize::MAX))
+                    .await?;
+            }
+            sqlx::query(
+                "UPDATE corpus.state
+                 SET
+                     visible = $1,
+                     evaluator = $2,
+                     assertion_count = (SELECT count(*) FROM corpus.assertion)",
+            )
+            .bind(next.commit().as_str())
+            .bind(EVALUATION_REVISION)
+            .execute(&mut **transaction)
+            .await?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn status(&self) -> Result<Option<Status>> {
@@ -86,16 +204,29 @@ impl Index {
     }
 
     async fn read_status(&self, connection: &mut sqlx::PgConnection) -> Result<Option<Status>> {
-        let row =
-            sqlx::query("SELECT instance, evaluator, visible, assertion_count FROM corpus.state")
-                .fetch_optional(connection)
-                .await?;
+        let row = sqlx::query(
+            "SELECT
+                 instance,
+                 repository,
+                 branch,
+                 evaluator,
+                 visible,
+                 observed,
+                 extract(EPOCH FROM observed_at)::bigint AS observed_at,
+                 assertion_count
+             FROM corpus.state",
+        )
+        .fetch_optional(connection)
+        .await?;
         row.map(|row| {
             let visible = visible_revision(&row)?;
             let published = visible.is_some();
             Ok(Status {
                 instance: row.try_get("instance")?,
+                location: recorded_location(&row)?,
                 visible,
+                observed: parse_optional(row.try_get("observed")?)?,
+                observed_unix_seconds: row.try_get("observed_at")?,
                 assertion_count: if published {
                     row.try_get("assertion_count")?
                 } else {
@@ -156,6 +287,23 @@ impl Index {
         row.map_or(Ok(None), |row| visible_revision(&row))
     }
 
+    async fn claim(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        instance: &str,
+    ) -> Result<Option<Commit>> {
+        let row = sqlx::query("SELECT instance, visible, evaluator FROM corpus.state FOR UPDATE")
+            .fetch_optional(&mut **transaction)
+            .await?
+            .ok_or(Error::Unbound)?;
+        if row.try_get::<&str, _>("instance")? != instance {
+            return Err(Error::Rebuild(
+                "the index is bound to another corpus instance",
+            ));
+        }
+        visible_revision(&row)
+    }
+
     async fn insert<'a>(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
@@ -210,12 +358,7 @@ impl Index {
         let mut references = Vec::new();
         for (id, assertion) in rows {
             let id = id.to_string();
-            let indexed: BTreeSet<_> = assertion
-                .record
-                .statement()
-                .selections()
-                .map(|selection| &selection.root)
-                .collect();
+            let indexed = indexed_references(&assertion.record);
             references.extend(indexed.into_iter().map(|reference| (id.clone(), reference)));
         }
         for batch in references.chunks(1024) {
@@ -267,11 +410,22 @@ fn decode(row: sqlx::postgres::PgRow) -> Result<IndexedAssertion> {
     })
 }
 
+fn recorded_location(row: &sqlx::postgres::PgRow) -> Result<Location> {
+    Ok(Location::recorded(
+        row.try_get("repository")?,
+        row.try_get("branch")?,
+    ))
+}
+
 fn visible_revision(row: &sqlx::postgres::PgRow) -> Result<Option<Commit>> {
     if row.try_get::<i32, _>("evaluator")? != EVALUATION_REVISION {
         return Ok(None);
     }
-    Ok(Some(row.try_get::<&str, _>("visible")?.parse()?))
+    parse_optional(row.try_get("visible")?)
+}
+
+fn parse_optional(value: Option<String>) -> Result<Option<Commit>> {
+    Ok(value.map(|value| value.parse()).transpose()?)
 }
 
 fn indexed_digest(value: String) -> Result<Digest> {

@@ -1,3 +1,5 @@
+use crate::Location;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -14,6 +16,13 @@ pub enum Error {
     Rebuild(&'static str),
     #[error("logical patch conflict: {0}")]
     Conflict(String),
+    #[error("the index does not follow a corpus yet")]
+    Unbound,
+    #[error("the index follows {recorded}, not {requested}")]
+    Relocated {
+        recorded: Location,
+        requested: Location,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -1,9 +1,13 @@
 CREATE TABLE corpus.state (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     instance TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    branch TEXT NOT NULL,
     evaluator INTEGER NOT NULL,
-    visible TEXT NOT NULL,
-    assertion_count BIGINT NOT NULL
+    visible TEXT,
+    observed TEXT,
+    observed_at TIMESTAMPTZ,
+    assertion_count BIGINT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE corpus.assertion (

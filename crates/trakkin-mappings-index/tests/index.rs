@@ -3,8 +3,8 @@ mod support;
 use std::fs;
 
 use support::with_index;
-use trakkin_mappings_corpus::{Corpus, testing::Repository};
-use trakkin_mappings_index::{Browse, Index};
+use trakkin_mappings_corpus::{Corpus, Location, testing::Repository};
+use trakkin_mappings_index::{Browse, Error, Index};
 use trakkin_mappings_language::{Digest, parse};
 
 const A: &str = "a://1 <=> b://1\n";
@@ -16,17 +16,31 @@ fn id(text: &str) -> Digest {
     parse(text).unwrap().records()[0].assertion_id()
 }
 
+fn shard(records: &[&str]) -> String {
+    let mut records = records.to_vec();
+    records.sort_unstable_by_key(|s| id(s));
+    records.join("\n")
+}
+
 #[test]
-fn an_index_holds_one_revision_of_a_corpus() {
+fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
     with_index(async |index, pool| {
         let repo = Repository::example();
         repo.write(SHARD, A);
         let first = repo.commit();
         let mut corpus = Corpus::local(repo.git.clone(), "refs/heads/main", "example").unwrap();
         let base = corpus.refresh().unwrap();
-        index.publish(&base).await.unwrap();
+        assert!(matches!(
+            index.observe("example", &first).await,
+            Err(Error::Unbound)
+        ));
+        index
+            .bind("example", &corpus.location(), false)
+            .await
+            .unwrap();
         Index::install(&pool).await.unwrap();
-        index.publish(&base).await.unwrap();
+        index.publish(None, &base).await.unwrap();
+        index.publish(None, &base).await.unwrap();
         for (query, count) in [("b://1", 1), ("b://2", 0), (A, 1)] {
             let page = index
                 .browse(
@@ -50,11 +64,16 @@ fn an_index_holds_one_revision_of_a_corpus() {
         fs::remove_file(repo.path(SHARD)).unwrap();
         repo.write(MOVED, B);
         let second = repo.commit();
-        index.publish(&corpus.refresh().unwrap()).await.unwrap();
-        let status = index.status().await.unwrap().unwrap();
+        let status = index.refresh(&mut corpus, false).await.unwrap();
         assert_eq!(status.instance, "example");
         assert_eq!(status.assertion_count, 1);
         assert_eq!(status.visible, Some(second.clone()));
+        assert_eq!(status.observed, Some(second.clone()));
+        assert_eq!(status.location, corpus.location());
+        assert!(matches!(
+            index.publish(Some(&base), &base).await,
+            Err(Error::Conflict(_))
+        ));
         assert!(
             index
                 .browse(
@@ -70,5 +89,37 @@ fn an_index_holds_one_revision_of_a_corpus() {
         assert!(index.get(&id(A), Some(&second)).await.unwrap().1.is_none());
         let moved = index.get(&id(B), Some(&second)).await.unwrap().1.unwrap();
         assert_eq!(moved.path, MOVED);
+
+        repo.write(MOVED, "not a relationship\n");
+        let invalid = repo.commit();
+        assert!(index.refresh(&mut corpus, false).await.is_err());
+        let status = index.status().await.unwrap().unwrap();
+        assert_eq!(status.visible, Some(second.clone()));
+        assert_eq!(status.observed, Some(invalid));
+
+        let revised = format!("# Updated provenance\n{A}");
+        repo.write(MOVED, shard(&[&revised, B]));
+        let third = repo.commit();
+        let status = index.refresh(&mut corpus, true).await.unwrap();
+        assert_eq!(status.assertion_count, 2);
+        let (_, row) = index.get(&id(A), Some(&third)).await.unwrap();
+        assert_eq!(row.unwrap().source, revised);
+    });
+}
+
+#[test]
+fn an_index_stays_with_its_instance_and_moves_only_when_asked() {
+    with_index(async |index, _| {
+        let recorded = Location::new("https://example.invalid/mappings.git", "main").unwrap();
+        let moved = Location::new("https://example.invalid/moved.git", "main").unwrap();
+        index.bind("example", &recorded, false).await.unwrap();
+        assert!(matches!(
+            index.bind("example", &moved, false).await,
+            Err(Error::Relocated { recorded: old, requested })
+                if old == recorded && requested == moved
+        ));
+        assert!(index.bind("elsewhere", &moved, true).await.is_err());
+        index.bind("example", &moved, true).await.unwrap();
+        assert_eq!(index.status().await.unwrap().unwrap().location, moved);
     });
 }
