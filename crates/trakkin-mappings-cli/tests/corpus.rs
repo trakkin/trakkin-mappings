@@ -1,6 +1,9 @@
-use std::process::{Command, Output};
+use std::{
+    fs,
+    process::{Command, Output},
+};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use trakkin_mappings_corpus::testing::{Repository, git};
 use trakkin_mappings_index::testing::Database;
 use trakkin_mappings_language::parse;
@@ -50,20 +53,58 @@ fn success(output: Output) -> Value {
 }
 
 #[test]
-fn checks_a_corpus_and_shows_its_mappings() {
+fn checks_candidate_and_plans_metadata_changes_without_writing() {
     let repo = fixture();
-    let revision = repo.commit().to_string();
+    let base = repo.commit().to_string();
     let checked = success(run(&repo, "check", &[]));
-    assert_eq!(checked["revision"], revision);
+    assert_eq!(checked["revision"], base);
     assert_eq!(checked["assertion_count"], 1);
-    let id = parse(SOURCE).unwrap().records()[0].assertion_id();
-    let shown = success(run(&repo, "show", &[&id.to_string()]));
-    assert_eq!(shown["source"], SOURCE);
-    assert_eq!(shown["path"], SHARD);
+    let parsed = parse(SOURCE).unwrap();
+    let record = &parsed.records()[0];
+    let id = record.assertion_id();
+    repo.write(
+        "draft.json",
+        json!({"edits": [{
+            "action": "replace",
+            "id": id,
+            "expected": record.revision(),
+            "text": format!("# Updated citation\n#[source \"dataset:v1\"]\n{SOURCE}"),
+        }]})
+        .to_string(),
+    );
+    let draft = repo.path("draft.json");
+    let plan = success(run(&repo, "plan", &[draft.to_str().unwrap()]));
+    assert_eq!(plan["base"], base);
+    assert_eq!(
+        plan["records"][0]["before"]["fingerprint"],
+        plan["records"][0]["after"]["fingerprint"]
+    );
+    assert_eq!(fs::read_to_string(repo.path(SHARD)).unwrap(), SOURCE);
+    fs::remove_file(draft).unwrap();
 
-    repo.write(SHARD, "not a relationship\n");
-    repo.commit();
-    assert!(!run(&repo, "check", &[]).status.success());
+    repo.run(&["checkout", "-b", "candidate"]);
+    repo.write(SHARD, plan["files"][0]["content"].as_str().unwrap());
+    let candidate = repo.commit().to_string();
+    let checked = success(run(&repo, "check", &["--candidate", &candidate]));
+    assert_eq!(checked["revision"], candidate);
+    assert_eq!(checked["accepted_base"], base);
+    assert_eq!(
+        success(run(&repo, "show", &[&id.to_string()]))["source"],
+        SOURCE
+    );
+
+    repo.run(&["checkout", "main"]);
+    repo.run(&["merge", "--ff-only", "candidate"]);
+    let diff = success(run(&repo, "diff", &["--base", &base]));
+    assert_eq!(diff["records"][0], plan["records"][0]);
+    assert_eq!(
+        success(run(
+            &repo,
+            "show",
+            &[&id.to_string(), "--at", &base, "--path", SHARD]
+        ))["source"],
+        SOURCE
+    );
 }
 
 #[test]
