@@ -13,6 +13,7 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1.0.104"
+axum = "0.8.9"
 clap = { version = "4.6.7", features = ["derive"] }
 fs2 = "0.4.3"
 postgresql_embedded = { version = "0.21.0", default-features = false, features = [
@@ -25,11 +26,15 @@ serde_json = "1.0.151"
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
 thiserror = "2.0.20"
-tokio = { version = "1.53.1", features = ["rt"] }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "66657d3dd6abd31d9e0a0a4bbc24671000e9389d" }
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "time"] }
+trakkin-fixtures = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
 trakkin-mappings-index = { path = "trakkin-mappings-index" }
-trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "66657d3dd6abd31d9e0a0a4bbc24671000e9389d" }
+trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
+trakkin-mappings-web = { path = "trakkin-mappings-web", default-features = false }
+trakkin-web = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
 url = "2.5.8"
+utoipa = "5.5.0"
 
 [profile.dev]
 debug = "line-tables-only"

@@ -36,7 +36,7 @@ fn success(output: Output) -> Vec<u8> {
 #[test]
 fn help_lists_every_command() {
     let help = String::from_utf8(success(run(&["--help"], ""))).unwrap();
-    for name in ["language", "corpus"] {
+    for name in ["language", "corpus", "serve"] {
         assert!(help.contains(name));
     }
 }

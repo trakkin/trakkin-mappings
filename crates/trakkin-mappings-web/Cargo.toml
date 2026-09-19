@@ -1,0 +1,28 @@
+[package]
+name = "trakkin-mappings-web"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Mappings web app for Trakkin"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, features = ["runtime-tokio", "tls-rustls-ring-native-roots"] }
+tokio = { workspace = true, features = ["net", "signal"] }
+tower-http = { version = "0.7.1", features = ["set-header"] }
+trakkin-mappings-corpus.workspace = true
+trakkin-mappings-index.workspace = true
+trakkin-mappings-language.workspace = true
+trakkin-web.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+trakkin-fixtures.workspace = true
+trakkin-mappings-index = { workspace = true, features = ["testing"] }

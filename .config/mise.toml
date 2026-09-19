@@ -22,7 +22,7 @@ CARGO_TARGET_DIR = "{{config_root}}/target"
 "npm:oxfmt" = "0.68.0"
 
 [tasks.build]
-description = "Build the mappings CLI"
+description = "Build the mappings CLI and web server"
 depends = ["//...:build"]
 
 [tasks.check]

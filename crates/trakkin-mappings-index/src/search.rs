@@ -51,7 +51,7 @@ impl<'a> Term<'a> {
     }
 }
 
-fn search_term(text: &str) -> Result<&str> {
+pub fn search_term(text: &str) -> Result<&str> {
     if text.len() > 2048 || text.contains('\0') {
         return Err(Error::Invalid(
             "Search is too long or contains an invalid character.".into(),

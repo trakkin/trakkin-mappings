@@ -1,6 +1,7 @@
 mod corpus;
 mod io;
 mod language;
+mod serve;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -18,12 +19,15 @@ enum Operation {
     Language(language::Command),
     #[command(about = "Work with a Git repository of reviewed mappings")]
     Corpus(corpus::Command),
+    #[command(about = "Start the web application")]
+    Serve(serve::Command),
 }
 
 pub(super) fn run() -> Result<()> {
     match Cli::parse().command {
         Operation::Language(command) => command.run(),
         Operation::Corpus(command) => command.run(),
+        Operation::Serve(command) => command.run(),
     }
 }
 

@@ -24,6 +24,7 @@ tokio.workspace = true
 trakkin-mappings-corpus.workspace = true
 trakkin-mappings-index.workspace = true
 trakkin-mappings-language.workspace = true
+trakkin-mappings-web.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -6,6 +6,7 @@ pub mod testing;
 
 pub use error::{Error, Result};
 pub use read::{Browse, BrowsePage, BrowseRow};
+pub use search::search_term;
 
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_corpus::{Assertion, Commit, Corpus, Location, Snapshot, indexed_references};
