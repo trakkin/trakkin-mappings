@@ -12,14 +12,14 @@ npm.package_manager = "pnpm"
 CARGO_TARGET_DIR = "{{config_root}}/target"
 
 [tools]
-"aqua:evilmartians/lefthook" = "2.1.12"
-"aqua:pnpm/pnpm" = "11.24.0"
+"aqua:evilmartians/lefthook" = "2.1.14"
+"aqua:pnpm/pnpm" = "12.4.2"
 "aqua:quarylabs/sqruff" = "0.38.0"
 "cargo:cargo-edit" = "0.13.13"
 "conda:postgresql" = "18.6"
-"core:node" = "26.8.1"
+"core:node" = "26.9.0"
 "core:rust" = { version = "1.97.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
-"npm:oxfmt" = "0.65.0"
+"npm:oxfmt" = "0.68.0"
 
 [tasks.build]
 description = "Build the mappings CLI"
