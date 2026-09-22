@@ -5,7 +5,7 @@ use crate::explore;
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Trakkin Mappings API", description = "Browse mappings."),
-    paths(explore::explore)
+    paths(explore::explore, explore::mapping)
 )]
 struct Api;
 

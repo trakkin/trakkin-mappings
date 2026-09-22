@@ -32,6 +32,10 @@ impl WebError {
     pub(crate) fn conflict(error: impl ToString) -> Self {
         Self::new(StatusCode::CONFLICT, error.to_string())
     }
+
+    pub(crate) fn unavailable(error: impl ToString) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
+    }
 }
 
 impl<E: Into<anyhow::Error>> From<E> for WebError {

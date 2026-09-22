@@ -8,12 +8,13 @@ import { EmptyState } from "@trakkin/svelte";
 type Props = {
   rows: Row[];
   total?: number | null;
+  selected: string;
   next: string | null;
   back: string;
   empty?: string;
 };
 
-let { rows, total, back, next, empty = "No results" }: Props = $props();
+let { rows, total, selected, back, next, empty = "No results" }: Props = $props();
 </script>
 
 <PagedList
@@ -22,6 +23,7 @@ let { rows, total, back, next, empty = "No results" }: Props = $props();
   {back}
   count={rows.length}
   {total}
+  pinned={!!selected}
 >
   {#if rows.length}
     <div class="@container">
@@ -40,7 +42,10 @@ let { rows, total, back, next, empty = "No results" }: Props = $props();
           {#each rows as row (row.key)}
             <tr
               data-page-row
-              class="border-b border-border-subtle"
+              class={[
+                "interactive-row border-b border-border-subtle",
+                row.key === selected && "bg-accent/5 shadow-[inset_2px_0_var(--accent)]",
+              ]}
             >
               <th
                 scope="row"
@@ -48,6 +53,8 @@ let { rows, total, back, next, empty = "No results" }: Props = $props();
               >
                 <Result
                   content={row.content}
+                  href={row.href}
+                  selected={row.key === selected}
                   detail={row.detail}
                 />
               </th>

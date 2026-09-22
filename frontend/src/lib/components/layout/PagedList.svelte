@@ -11,10 +11,11 @@ type Props = {
   total?: number | null;
   back: string;
   next?: string | null;
+  pinned?: boolean;
   children: Snippet;
 };
 
-let { label, count, total, back, next, children }: Props = $props();
+let { label, count, total, back, next, pinned, children }: Props = $props();
 
 const current = $derived(new URL(back, page.url));
 const pages = $derived(pagination(current, count, next));
@@ -25,7 +26,7 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (!count || navigating.to) return;
+  if (pinned || !count || navigating.to) return;
   const limit = Number(current.searchParams.get("limit"));
   const row = list.querySelector("[data-page-row]");
   if (!row || !limit) return;

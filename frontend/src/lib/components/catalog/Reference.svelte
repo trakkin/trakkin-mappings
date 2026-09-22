@@ -5,9 +5,10 @@ type Props = {
   reference: string;
   detail?: string;
   additional?: number;
+  expanded?: boolean;
 };
 
-let { reference, detail, additional = 0 }: Props = $props();
+let { reference, detail, additional = 0, expanded = false }: Props = $props();
 
 const suffix = $derived(reference.lastIndexOf("/"));
 </script>
@@ -17,7 +18,7 @@ const suffix = $derived(reference.lastIndexOf("/"));
     class="flex min-w-0 wrap-anywhere"
     title={reference}
   >
-    {#if suffix > 0}
+    {#if !expanded && suffix > 0}
       <span class="truncate">{reference.slice(0, suffix)}</span><span class="max-w-1/2 shrink-0 truncate"
         >{reference.slice(suffix)}</span
       >
@@ -36,7 +37,9 @@ const suffix = $derived(reference.lastIndexOf("/"));
   {/if}
   <CopyButton
     iconOnly
-    class="pointer-fine:opacity-0 pointer-fine:group-hover/result:opacity-100 pointer-fine:group-focus-within/result:opacity-100"
+    class={expanded
+      ? undefined
+      : "z-1 pointer-fine:opacity-0 pointer-fine:group-hover/result:opacity-100 pointer-fine:group-focus-within/result:opacity-100"}
     value={reference}
     label={`Copy reference: ${reference}`}
   />

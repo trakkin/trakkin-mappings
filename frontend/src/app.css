@@ -1,2 +1,9 @@
 @import "tailwindcss" source("..");
 @import "@trakkin/svelte/styles.css";
+
+@layer components {
+  #workspace:has(.inspector) {
+    --inspector-width: clamp(27rem, 36vw, 40rem);
+    margin-inline-end: var(--inspector-width);
+  }
+}

@@ -26,7 +26,9 @@ pub struct Server {
 }
 
 pub(crate) fn router(app: WebState) -> Router {
-    let router = Router::new().route("/api/explore", get(explore::explore));
+    let router = Router::new()
+        .route("/api/explore", get(explore::explore))
+        .route("/api/mapping/{id}", get(explore::mapping));
     app.public_url
         .mount(router)
         .route("/livez", get(health::livez))
