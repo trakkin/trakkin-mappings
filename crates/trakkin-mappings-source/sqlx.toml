@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["ingestion"]
+table-name = "ingestion._sqlx_migrations"

@@ -1,8 +1,6 @@
 mod error;
 mod read;
 mod search;
-#[cfg(feature = "testing")]
-pub mod testing;
 
 pub use error::{Error, Result};
 pub use read::{Browse, BrowsePage, BrowseRow};

@@ -26,4 +26,4 @@ utoipa.workspace = true
 
 [dev-dependencies]
 trakkin-fixtures.workspace = true
-trakkin-mappings-index = { workspace = true, features = ["testing"] }
+trakkin-mappings-source = { workspace = true, features = ["testing"] }

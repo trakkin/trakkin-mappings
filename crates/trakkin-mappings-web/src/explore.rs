@@ -229,7 +229,9 @@ async fn page(app: WebState, search: Search, id: Option<Digest>) -> WebResult<Js
 
 #[cfg(test)]
 mod tests {
-    use trakkin_mappings_index::{Index, testing::Database};
+    use trakkin_mappings_index::Index;
+    use trakkin_mappings_source::testing::Database;
+
     use trakkin_web::PublicUrl;
 
     use super::*;

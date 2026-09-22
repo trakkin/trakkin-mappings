@@ -5,8 +5,8 @@ use std::{
 
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::testing::{Repository, git};
-use trakkin_mappings_index::testing::Database;
 use trakkin_mappings_language::parse;
+use trakkin_mappings_source::testing::Database;
 
 const SOURCE: &str = "a://one => b://one\n";
 const SHARD: &str = "mappings/a+b/ab/c.trk";

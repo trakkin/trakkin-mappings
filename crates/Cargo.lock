@@ -2068,6 +2068,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx-core",
+ "sqlx-mysql",
  "sqlx-postgres",
  "sqlx-sqlite",
  "syn 2.0.119",
@@ -2579,6 +2580,7 @@ dependencies = [
  "trakkin-mappings-corpus",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
+ "trakkin-mappings-source",
  "trakkin-mappings-web",
 ]
 
@@ -2602,17 +2604,13 @@ dependencies = [
 name = "trakkin-mappings-index"
 version = "0.0.0"
 dependencies = [
- "anyhow",
- "fs2",
- "postgresql_embedded",
  "serde",
  "sqlx",
- "tempfile",
  "thiserror",
  "tokio",
  "trakkin-mappings-corpus",
  "trakkin-mappings-language",
- "url",
+ "trakkin-mappings-source",
 ]
 
 [[package]]
@@ -2627,6 +2625,23 @@ dependencies = [
  "thiserror",
  "trakkin-identifiers",
  "utoipa",
+]
+
+[[package]]
+name = "trakkin-mappings-source"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "fs2",
+ "hex",
+ "postgresql_embedded",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -2645,6 +2660,7 @@ dependencies = [
  "trakkin-mappings-corpus",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
+ "trakkin-mappings-source",
  "trakkin-web",
  "utoipa",
 ]

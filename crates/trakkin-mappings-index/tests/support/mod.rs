@@ -1,5 +1,6 @@
 use sqlx::PgPool;
-use trakkin_mappings_index::{Index, testing::Database};
+use trakkin_mappings_index::Index;
+use trakkin_mappings_source::testing::Database;
 
 pub fn with_index(check: impl AsyncFnOnce(Index, PgPool)) {
     let database = Database::start();

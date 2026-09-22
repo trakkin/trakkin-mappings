@@ -29,4 +29,4 @@ trakkin-mappings-web.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
-trakkin-mappings-index = { workspace = true, features = ["testing"] }
+trakkin-mappings-source = { workspace = true, features = ["testing"] }
