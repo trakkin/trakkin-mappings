@@ -3,5 +3,23 @@
   "printWidth": 120,
   "tabWidth": 2,
   "useTabs": false,
+  "singleQuote": false,
+  "sortImports": {
+    "newlinesBetween": false
+  },
+  "sortPackageJson": {
+    "sortScripts": true
+  },
+  "overrides": [
+    {
+      "files": ["**/*.svelte"],
+      "options": {
+        "singleAttributePerLine": true,
+        "svelte": {
+          "indentScriptAndStyle": false
+        }
+      }
+    }
+  ],
   "ignorePatterns": ["**/mise.lock", "LICENSE"]
 }

@@ -1,0 +1,56 @@
+[env]
+NODE_PATH = "{{config_root}}/node_modules"
+
+[tasks.build]
+sources = ["src/**/*", "*.json", "*.yaml", "vite.config.ts"]
+outputs = ["build/index.html"]
+run = "pnpm build"
+
+[tasks.check]
+depends = [":check:api"]
+run = [{ task = ":check:format" }, "oxlint .", "pnpm exec svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"]
+
+[tasks."check:api"]
+description = "Verify the generated client against Rust"
+depends = [":generate:types", "//crates:export:api"]
+shell = "bash -c"
+run = '''
+set -euo pipefail
+target=$(mktemp src/lib/api/generated/.client-check-XXXXXX.ts)
+trap 'rm -f "$target"' EXIT
+TRAKKIN_MAPPINGS_API_GENERATION_TARGET="$target" pnpm exec orval --config orval.config.ts
+diff -u src/lib/api/generated/client.ts "$target"
+'''
+
+[tasks."check:format"]
+run = "oxfmt --check ."
+
+[tasks.clean]
+run = "pnpm clean"
+
+[tasks.dev]
+run = "pnpm dev"
+
+[tasks.fix]
+depends = [":generate:types"]
+run = "oxlint --fix ."
+
+[tasks.format]
+run = "oxfmt ."
+
+[tasks."generate:api"]
+description = "Generate the Rust-derived client"
+depends = [":generate:types", "//crates:export:api"]
+run = "pnpm exec orval --config orval.config.ts"
+
+[tasks."generate:types"]
+run = "pnpm exec svelte-kit sync"
+
+[tasks.setup]
+run = "pnpm install --frozen-lockfile"
+
+[tasks.test]
+run = "pnpm test"
+
+[tasks.update]
+run = "pnpm update --latest"

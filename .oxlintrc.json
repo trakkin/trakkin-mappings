@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    "denyWarnings": true,
+    "typeAware": true
+  },
+  "rules": {
+    "no-undef": "error",
+    "typescript/no-deprecated": "error",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          {
+            "from": "package",
+            "name": "test",
+            "package": "node:test"
+          }
+        ]
+      }
+    ]
+  },
+  "ignorePatterns": ["frontend/src/lib/api/generated/**"],
+  "overrides": [
+    {
+      "files": ["frontend/src/**/*.{ts,svelte}", "frontend/tests/**/*.ts"],
+      "env": {
+        "browser": true
+      }
+    },
+    {
+      "files": ["frontend/**/*.svelte", "frontend/**/*.svelte.ts"],
+      "env": {
+        "svelte": true
+      }
+    },
+    {
+      "files": ["frontend/**/*.svelte"],
+      "rules": {
+        "no-undef": "off"
+      }
+    },
+    {
+      "files": ["frontend/tests/**/*.ts", "frontend/src/**/*.test.ts", "frontend/*.config.ts"],
+      "env": {
+        "node": true
+      }
+    }
+  ]
+}

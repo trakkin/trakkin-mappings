@@ -11,6 +11,10 @@ run = "cargo fmt --all --check"
 [tasks.clean]
 run = "cargo clean"
 
+[tasks."export:api"]
+description = "Export the mappings OpenAPI document"
+run = "cargo run --locked --quiet -p trakkin-mappings-web --bin export_openapi -- ../target/openapi/mappings.openapi.json"
+
 [tasks.fix]
 run = "cargo clippy --fix --locked --workspace --all-targets --all-features --allow-dirty"
 

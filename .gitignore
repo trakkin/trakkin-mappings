@@ -16,3 +16,6 @@ node_modules/
 target/
 *.rs.bk
 rustc-ice-*.txt
+
+frontend/.svelte-kit/
+frontend/build/

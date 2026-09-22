@@ -1102,6 +1102,14 @@ url = "https://nodejs.org/dist/v26.9.0/node-v26.9.0-win-x64.zip"
 version = "0.68.0"
 backend = "npm:oxfmt"
 
+[[tools."npm:oxlint"]]
+version = "1.83.0"
+backend = "npm:oxlint"
+
+[[tools."npm:oxlint-tsgolint"]]
+version = "7.0.2002"
+backend = "npm:oxlint-tsgolint"
+
 [[tools.rust]]
 version = "1.97.1"
 backend = "core:rust"

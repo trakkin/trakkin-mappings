@@ -1,0 +1,80 @@
+<script lang="ts">
+import { pageSize, pagination, resultRange } from "$/lib/state/pagination";
+import { goto } from "$app/navigation";
+import { navigating, page } from "$app/state";
+import { Pagination } from "@trakkin/svelte";
+import type { Snippet } from "svelte";
+
+type Props = {
+  label: string;
+  count: number;
+  total?: number | null;
+  back: string;
+  next?: string | null;
+  children: Snippet;
+};
+
+let { label, count, total, back, next, children }: Props = $props();
+
+const current = $derived(new URL(back, page.url));
+const pages = $derived(pagination(current, count, next));
+let list: HTMLDivElement;
+
+$effect(() => {
+  pages.remember();
+});
+
+$effect(() => {
+  if (!count || navigating.to) return;
+  const limit = Number(current.searchParams.get("limit"));
+  const row = list.querySelector("[data-page-row]");
+  if (!row || !limit) return;
+  let timer: ReturnType<typeof setTimeout>;
+  const observer = new ResizeObserver(() => {
+    clearTimeout(timer);
+    const height = list.clientHeight - (list.querySelector("thead")?.getBoundingClientRect().height ?? 0);
+    const rowHeight = Math.ceil(row.getBoundingClientRect().height);
+    if (!rowHeight || height <= 0) return;
+    const size = pageSize(height, rowHeight);
+    if (size === limit || (!pages.next && size >= count && !pages.previous)) return;
+    timer = setTimeout(() => {
+      const target = new URL(current);
+      target.searchParams.set("limit", String(size));
+      void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
+    }, 120);
+  });
+  observer.observe(list);
+  observer.observe(row);
+  return () => {
+    clearTimeout(timer);
+    observer.disconnect();
+  };
+});
+</script>
+
+<div
+  bind:this={list}
+  data-page-scroll
+  class="min-h-0 flex-1 overflow-auto overscroll-contain"
+>
+  {@render children()}
+</div>
+{#if count || pages.previous || pages.next}
+  <footer
+    class="page-gutter flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border-subtle py-2 text-meta text-text-muted"
+  >
+    <span
+      aria-live="polite"
+      class="tabular-nums">{resultRange(pages, count, total)}</span
+    >
+    <Pagination
+      {label}
+      class="ml-auto"
+      pageIndex={pages.pageIndex}
+      loading={!!navigating.to}
+      hasNext={!!pages.next}
+      onprevious={() => pages.previous && goto(pages.previous)}
+      onnext={() => pages.next && goto(pages.next)}
+    />
+  </footer>
+{/if}

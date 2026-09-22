@@ -1,0 +1,85 @@
+import { preference } from "@trakkin/svelte/preferences";
+
+type Position = { pageIndex: number; offset: number | null; previous: string };
+
+type Pages = {
+  pageIndex: number;
+  offset: number | null;
+  previous?: URL;
+  next?: URL;
+  remember: () => void;
+};
+
+function isPosition(value: unknown): value is Position {
+  const item = value as Partial<Position> | null;
+  return (
+    typeof item?.previous === "string" &&
+    Number.isSafeInteger(item.pageIndex) &&
+    (item.offset === null || Number.isSafeInteger(item.offset))
+  );
+}
+
+export function pageSize(height: number, rowHeight: number) {
+  return Math.max(1, Math.min(100, Math.floor(height / rowHeight)));
+}
+
+export function tableParams(url: URL) {
+  const params = Object.fromEntries(url.searchParams);
+  const requested = Number(params.limit);
+  if (Number.isInteger(requested) && requested > 0) return { ...params, limit: Math.min(requested, 100) };
+
+  // Estimate the first request before the workspace and its rows have mounted.
+  const { controls, row } = window.matchMedia("(width < 40rem)").matches
+    ? { controls: 285, row: 135 }
+    : { controls: 181, row: 55 };
+  return { ...params, limit: pageSize(window.innerHeight - controls, row) };
+}
+
+function searchScope(url: URL) {
+  const query = new URLSearchParams(url.search);
+  query.delete("cursor");
+  query.delete("limit");
+  return query.toString();
+}
+
+export function pagination(url: URL, count: number, next?: string | null): Pages {
+  const cursor = url.searchParams.get("cursor") ?? "";
+  const query = searchScope(url);
+  const position = (id: string) =>
+    preference({
+      storage: "sessionStorage",
+      base: url.pathname,
+      name: `page:${query}:${id}`,
+      valid: isPosition,
+    });
+  const current = cursor ? position(cursor).read() : undefined;
+  const pageIndex = current?.pageIndex ?? (cursor ? 1 : 0);
+  const offset = cursor ? (current?.offset ?? null) : 0;
+  const previous = cursor ? new URL(url) : undefined;
+  if (current?.previous) previous?.searchParams.set("cursor", current.previous);
+  else previous?.searchParams.delete("cursor");
+  const target = next ? new URL(next, url) : undefined;
+  const following = target?.searchParams.get("cursor");
+  return {
+    pageIndex,
+    offset,
+    previous,
+    next: target,
+    remember() {
+      if (following)
+        position(following).write({
+          pageIndex: pageIndex + 1,
+          offset: offset === null ? null : offset + count,
+          previous: cursor,
+        });
+    },
+  };
+}
+
+export function resultRange({ offset, next }: Pages, count: number, total?: number | null) {
+  if (!count || offset === null) return `${count} ${count === 1 ? "result" : "results"}`;
+  const end = offset + count;
+  const range = count === 1 ? end.toLocaleString() : `${(offset + 1).toLocaleString()}\u2013${end.toLocaleString()}`;
+  if (!next) return `${range} of ${end.toLocaleString()}`;
+  return total != null && total > end ? `${range} of ${total.toLocaleString()}` : `${range} \u00b7 More results`;
+}

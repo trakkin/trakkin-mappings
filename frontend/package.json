@@ -1,0 +1,39 @@
+{
+  "name": "@trakkin/mappings",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mappings frontend for Trakkin",
+  "license": "Apache-2.0",
+  "author": "Elias Benbourenane",
+  "repository": "https://github.com/trakkin/trakkin-mappings",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "clean": "rm -rf .svelte-kit build",
+    "dev": "vite dev --host",
+    "start": "vite build && vite preview",
+    "test": "svelte-kit sync && node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@lucide/svelte": "1.47.0",
+    "@trakkin/brand": "github:trakkin/trakkin-design#06ba84728d74ae5e223ca1884199a3de1e8f1493&path:/packages/brand",
+    "@trakkin/svelte": "github:trakkin/trakkin-design#06ba84728d74ae5e223ca1884199a3de1e8f1493&path:/packages/svelte",
+    "@trakkin/tokens": "github:trakkin/trakkin-design#06ba84728d74ae5e223ca1884199a3de1e8f1493&path:/packages/tokens"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "3.0.10",
+    "@sveltejs/kit": "2.70.3",
+    "@sveltejs/vite-plugin-svelte": "7.3.0",
+    "@tailwindcss/vite": "4.3.3",
+    "@types/node": "26.6.2",
+    "orval": "8.34.0",
+    "svelte": "5.57.1",
+    "svelte-check": "4.7.6",
+    "tailwindcss": "4.3.3",
+    "tsx": "4.23.13",
+    "typescript": "5.9.3",
+    "vite": "8.3.0"
+  }
+}

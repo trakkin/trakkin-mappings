@@ -11,7 +11,7 @@ use sqlx::postgres::PgPoolOptions;
 use tokio::signal::unix::{SignalKind, signal};
 use tower_http::set_header::SetResponseHeaderLayer;
 use trakkin_mappings_index::Index;
-use trakkin_web::{LIVE_PATH, PublicUrl, READY_PATH};
+use trakkin_web::PublicUrl;
 
 use crate::{
     explore, health,
@@ -29,8 +29,8 @@ pub(crate) fn router(app: WebState) -> Router {
     let router = Router::new().route("/api/explore", get(explore::explore));
     app.public_url
         .mount(router)
-        .route(LIVE_PATH, get(health::livez))
-        .route(READY_PATH, get(health::readyz))
+        .route("/livez", get(health::livez))
+        .route("/readyz", get(health::readyz))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),

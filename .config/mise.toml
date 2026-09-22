@@ -1,7 +1,7 @@
 monorepo_root = true
 
 [monorepo]
-config_roots = ["crates"]
+config_roots = ["crates", "frontend"]
 
 [settings]
 lockfile = true
@@ -20,14 +20,20 @@ CARGO_TARGET_DIR = "{{config_root}}/target"
 "core:node" = "26.9.0"
 "core:rust" = { version = "1.97.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
 "npm:oxfmt" = "0.68.0"
+"npm:oxlint" = "1.83.0"
+"npm:oxlint-tsgolint" = "7.0.2002"
 
 [tasks.build]
-description = "Build the mappings CLI and web server"
+description = "Build the mappings CLI and web app"
 depends = ["//...:build"]
 
 [tasks.check]
 description = "Run all project checks"
 depends = [":check:config", ":check:sql", "//...:check"]
+
+[tasks."check:api"]
+description = "Verify the generated client against the Rust API"
+run = { task = "//frontend:check:api" }
 
 [tasks."check:config"]
 description = "Check configuration formatting"
@@ -49,6 +55,10 @@ depends = ["//...:clean"]
 description = "Run the mappings CLI"
 run = "cargo run --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --"
 
+[tasks.dev]
+description = "Start the frontend development server against the mappings API"
+run = { task = "//frontend:dev" }
+
 [tasks.fix]
 description = "Apply lint fixes across the project"
 depends = [":fix:sql", "//...:fix"]
@@ -65,6 +75,14 @@ depends = [":format:config", "//...:format"]
 description = "Format configuration files"
 run = 'oxfmt "**/*.{toml,yaml,yml,json,jsonc,code-workspace,graphql}"'
 
+[tasks.generate]
+description = "Regenerate the frontend API client"
+run = { task = ":generate:api" }
+
+[tasks."generate:api"]
+description = "Generate the mappings client from OpenAPI"
+run = { task = "//frontend:generate:api" }
+
 [tasks.setup]
 description = "Install dependencies and Git hooks"
 depends = [":setup:hooks", "//...:setup"]
@@ -75,11 +93,11 @@ run = "lefthook install"
 
 [tasks.test]
 description = "Run the full test suite"
-depends = ["//...:test"]
+run = [{ task = "//crates:test" }, { task = "//frontend:test" }]
 
 [tasks.update]
 description = "Update project tools and dependencies"
-run = [{ task = ":update:tools" }, { task = "//crates:update" }]
+run = [{ task = ":update:tools" }, { tasks = ["//crates:update", "//frontend:update"] }]
 
 [tasks."update:tools"]
 description = "Update mise-managed tools"
