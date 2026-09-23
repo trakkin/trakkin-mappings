@@ -17,9 +17,12 @@ required-features = ["testing"]
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 fs2 = { workspace = true, optional = true }
 hex.workspace = true
+httpdate.workspace = true
 postgresql_embedded = { workspace = true, optional = true }
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -39,6 +42,7 @@ url.workspace = true
 fs2.workspace = true
 postgresql_embedded.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [features]
 testing = ["dep:fs2", "dep:postgresql_embedded", "dep:tempfile"]

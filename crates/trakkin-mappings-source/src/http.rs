@@ -1,0 +1,396 @@
+use std::{
+    fmt,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
+};
+
+use anyhow::{Context, Result, bail};
+use reqwest::{Client, RequestBuilder, Response};
+use serde_json::Value;
+use tokio::{runtime::Runtime, time::Instant};
+
+const JSON_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_REQUEST_ATTEMPTS: usize = 6;
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(120);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(90);
+const RETRY_BUDGET: Duration = Duration::from_secs(240);
+const USER_AGENT: &str = "trakkin-mappings-source/1";
+
+#[derive(Debug)]
+struct BodyLimit;
+
+#[derive(Debug)]
+struct HttpStatusError(reqwest::StatusCode);
+
+#[derive(Clone)]
+pub struct Http {
+    pub client: Client,
+    pub requests: crate::RequestCounter,
+    runtime: Arc<Runtime>,
+    pacing: Arc<Pacing>,
+}
+
+struct Pacing {
+    interval: Duration,
+    next: Mutex<Instant>,
+}
+
+struct RetryBudget {
+    deadline: Instant,
+    delay: Duration,
+}
+
+impl fmt::Display for BodyLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Upstream JSON response exceeds its byte limit")
+    }
+}
+
+impl std::error::Error for BodyLimit {}
+
+impl fmt::Display for HttpStatusError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "Upstream HTTP {} (response body suppressed)",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for HttpStatusError {}
+
+impl Pacing {
+    fn new(interval: Duration) -> Self {
+        Self {
+            interval,
+            next: Mutex::new(Instant::now()),
+        }
+    }
+
+    async fn wait_for_slot(&self, deadline: Instant) -> Result<Instant> {
+        loop {
+            let wait = {
+                let mut next = self
+                    .next
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("HTTP limiter poisoned"))?;
+                let now = Instant::now();
+                anyhow::ensure!(
+                    now < deadline && *next < deadline,
+                    "Upstream retry budget exhausted while waiting for a request slot"
+                );
+                if *next <= now {
+                    *next = now + self.interval;
+                    return Ok(now);
+                }
+                next.saturating_duration_since(now)
+            };
+            anyhow::ensure!(
+                wait <= MAX_RETRY_DELAY,
+                "Upstream cooldown exceeds the acquisition retry budget"
+            );
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    fn defer_until(&self, deadline: Instant) -> Result<()> {
+        let mut next = self
+            .next
+            .lock()
+            .map_err(|_| anyhow::anyhow!("HTTP limiter poisoned"))?;
+        *next = (*next).max(deadline);
+        Ok(())
+    }
+}
+
+impl RetryBudget {
+    fn new() -> Self {
+        Self {
+            deadline: Instant::now() + RETRY_BUDGET,
+            delay: Duration::ZERO,
+        }
+    }
+
+    fn delay(&self) -> Result<Duration> {
+        anyhow::ensure!(
+            self.delay < self.deadline.saturating_duration_since(Instant::now()),
+            "Upstream retry budget exhausted"
+        );
+        Ok(self.delay)
+    }
+
+    fn timeout(&self, slot: Instant) -> Duration {
+        REQUEST_TIMEOUT.min(self.deadline.saturating_duration_since(slot))
+    }
+
+    fn apply_retry_after(
+        &mut self,
+        attempt: usize,
+        status: reqwest::StatusCode,
+        headers: &reqwest::header::HeaderMap,
+        url: &reqwest::Url,
+        pacing: &Pacing,
+    ) -> Result<()> {
+        if let Some(header) = headers
+            .get("retry-after")
+            .and_then(|header| header.to_str().ok())
+        {
+            self.delay = header
+                .parse::<u64>()
+                .map(Duration::from_secs)
+                .ok()
+                .or_else(|| {
+                    httpdate::parse_http_date(header)
+                        .ok()
+                        .map(|date| date.duration_since(SystemTime::now()).unwrap_or_default())
+                })
+                .unwrap_or(self.delay);
+        }
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            pacing.defer_until(
+                Instant::now()
+                    .checked_add(self.delay)
+                    .context("Upstream retry delay exceeds supported range")?,
+            )?;
+            eprintln!(
+                "Warning: rate limit (HTTP 429) from {}; applying {:.3}s shared cooldown (attempt {}/{MAX_REQUEST_ATTEMPTS})",
+                url.host_str().unwrap_or("upstream"),
+                self.delay.as_secs_f64(),
+                attempt + 1
+            );
+        }
+        if self.delay > MAX_RETRY_DELAY {
+            bail!("Upstream requested a retry delay beyond the acquisition retry budget");
+        }
+        Ok(())
+    }
+}
+
+fn retryable(status: reqwest::StatusCode) -> bool {
+    status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
+}
+
+impl Http {
+    pub fn new(interval: Duration) -> Result<Self> {
+        Ok(Self {
+            client: Client::builder()
+                .timeout(REQUEST_TIMEOUT)
+                .connect_timeout(CONNECT_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(USER_AGENT)
+                .build()?,
+            requests: crate::RequestCounter::default(),
+            runtime: Arc::new(
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .enable_all()
+                    .build()?,
+            ),
+            pacing: Arc::new(Pacing::new(interval)),
+        })
+    }
+
+    pub fn json_response(&self, route: &str, request: RequestBuilder) -> Result<(u16, Value)> {
+        let (status, body) =
+            self.runtime
+                .block_on(self.send_and_read(route, request, async |response| {
+                    let status = response.status().as_u16();
+                    Ok((status, read_body(response).await?))
+                }))?;
+        Ok((
+            status,
+            serde_json::from_slice(&body).context("Decode upstream JSON")?,
+        ))
+    }
+
+    #[cfg(test)]
+    fn wait_for_slot(&self, deadline: Instant) -> Result<Instant> {
+        self.runtime.block_on(self.pacing.wait_for_slot(deadline))
+    }
+
+    async fn send_and_read<T>(
+        &self,
+        route: &str,
+        request: RequestBuilder,
+        read: impl AsyncFn(Response) -> Result<T>,
+    ) -> Result<T> {
+        let mut budget = RetryBudget::new();
+        for attempt in 0..MAX_REQUEST_ATTEMPTS {
+            let delay = budget.delay()?;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            let slot = self.pacing.wait_for_slot(budget.deadline).await?;
+            self.requests.record(route);
+            let result = request
+                .try_clone()
+                .context("Clone API request")?
+                .timeout(budget.timeout(slot))
+                .send()
+                .await;
+            budget.delay = Duration::from_secs(1 << attempt);
+            match result {
+                Ok(response) if retryable(response.status()) => budget.apply_retry_after(
+                    attempt,
+                    response.status(),
+                    response.headers(),
+                    response.url(),
+                    &self.pacing,
+                )?,
+                Ok(response)
+                    if response.status().is_success()
+                        || response.status() == reqwest::StatusCode::NOT_FOUND =>
+                {
+                    match read(response).await {
+                        Ok(result) => return Ok(result),
+                        Err(error) if error.is::<BodyLimit>() => return Err(error),
+                        Err(_) if attempt + 1 < MAX_REQUEST_ATTEMPTS => {}
+                        Err(_) => bail!("Upstream response body failed after retries"),
+                    }
+                }
+                Ok(response) => return Err(HttpStatusError(response.status()).into()),
+                Err(_) if attempt + 1 < MAX_REQUEST_ATTEMPTS => {}
+                Err(_) => bail!("Upstream transport failed after retries"),
+            }
+        }
+        bail!("Upstream retry budget exhausted")
+    }
+}
+
+async fn read_body(mut response: Response) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() as u64 > JSON_BYTES - body.len() as u64 {
+            return Err(BodyLimit.into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+pub fn id(record: &Value, field: &str) -> Result<u64> {
+    record[field]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .context("Missing positive upstream record ID")
+}
+
+pub fn array<'a>(record: &'a Value, field: &str) -> Result<&'a Vec<Value>> {
+    record[field]
+        .as_array()
+        .context("Missing upstream catalogue array")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+
+    use super::*;
+
+    #[test]
+    fn cooldown_cannot_extend_the_operation_budget() {
+        let http = Http::new(Duration::ZERO).unwrap();
+        let now = Instant::now();
+        http.pacing
+            .defer_until(now + Duration::from_secs(30))
+            .unwrap();
+        assert!(http.wait_for_slot(now + Duration::from_secs(1)).is_err());
+        assert_eq!(http.requests.used(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn async_slots_share_spacing_and_retry_after_within_the_budget() {
+        let pacing = Pacing::new(Duration::from_secs(2));
+        let mut budget = RetryBudget::new();
+        let first = pacing.wait_for_slot(budget.deadline).await.unwrap();
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("retry-after", "5".parse().unwrap());
+        budget
+            .apply_retry_after(
+                0,
+                reqwest::StatusCode::TOO_MANY_REQUESTS,
+                &headers,
+                &reqwest::Url::parse("http://127.0.0.1").unwrap(),
+                &pacing,
+            )
+            .unwrap();
+        assert_eq!(budget.delay().unwrap(), Duration::from_secs(5));
+        assert!(
+            pacing
+                .wait_for_slot(first + Duration::from_secs(3))
+                .await
+                .is_err()
+        );
+        let (left, right) = tokio::join!(
+            pacing.wait_for_slot(budget.deadline),
+            pacing.wait_for_slot(budget.deadline),
+        );
+        let mut slots = [left.unwrap(), right.unwrap()];
+        slots.sort();
+        assert!(slots[0].duration_since(first) >= Duration::from_secs(5));
+        assert!(slots[1].duration_since(slots[0]) >= Duration::from_secs(2));
+    }
+
+    #[test]
+    fn cloned_clients_share_request_spacing_and_cooldowns() {
+        let interval = Duration::from_millis(2);
+        let http = Http::new(interval).unwrap();
+        let clients = [http.clone(), http.clone(), http.clone(), http.clone()];
+        let barrier = Barrier::new(clients.len());
+        let mut slots = std::thread::scope(|scope| {
+            let workers = clients
+                .iter()
+                .map(|client| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        client.wait_for_slot(Instant::now() + RETRY_BUDGET).unwrap()
+                    })
+                })
+                .collect::<Vec<_>>();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        slots.sort();
+        assert!(
+            slots
+                .windows(2)
+                .all(|pair| pair[1].duration_since(pair[0]) >= interval)
+        );
+        let deadline = Instant::now() + interval;
+        http.pacing.defer_until(deadline).unwrap();
+        assert!(
+            clients[0]
+                .wait_for_slot(Instant::now() + RETRY_BUDGET)
+                .unwrap()
+                >= deadline
+        );
+    }
+
+    #[test]
+    fn concurrent_unpaced_clients_observe_the_same_cooldown() {
+        let http = Http::new(Duration::ZERO).unwrap();
+        let clients = [http.clone(), http.clone(), http.clone(), http.clone()];
+        let barrier = Barrier::new(clients.len());
+        let deadline = Instant::now() + Duration::from_millis(20);
+        http.pacing.defer_until(deadline).unwrap();
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = clients
+                .iter()
+                .map(|client| {
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        client.wait_for_slot(Instant::now() + RETRY_BUDGET).unwrap()
+                    })
+                })
+                .collect();
+            for worker in workers {
+                assert!(worker.join().unwrap() >= deadline);
+            }
+        });
+    }
+}

@@ -14,6 +14,15 @@ use crate::Content;
 
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct Entry {
+    pub revision: i64,
+    pub hash: String,
+    pub deleted: bool,
+    pub metadata: Value,
+    pub seen_run: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Update {
     pub content: Option<Content>,
@@ -25,6 +34,13 @@ pub struct Batch {
     pub updates: BTreeMap<String, Update>,
 }
 
+pub struct Commit<'a, State = Value> {
+    pub state: &'a State,
+    pub batch: &'a Batch,
+    pub seen: &'a [String],
+    pub run_id: &'a str,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Record {
     pub key: String,
@@ -33,6 +49,12 @@ pub struct Record {
     pub deleted: bool,
     pub payload: Value,
     pub metadata: Value,
+}
+
+impl Entry {
+    pub fn matches(&self, content: &Content) -> bool {
+        self.hash == content.hash() && self.deleted == content.deleted()
+    }
 }
 
 impl Update {
@@ -52,6 +74,13 @@ impl Update {
 }
 
 impl Batch {
+    pub fn content_changes(&self) -> usize {
+        self.updates
+            .values()
+            .filter(|update| update.content.is_some())
+            .count()
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(self.updates.len() <= 1000, "Commit exceeds 1000 records");
         let mut remaining = MAX_BATCH_BYTES;

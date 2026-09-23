@@ -14,9 +14,13 @@ CREATE TABLE ingestion.records (
     payload json NOT NULL,
     deleted boolean NOT NULL,
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
+    seen_run text,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (source, key)
 );
+
+CREATE INDEX records_reconciliation
+ON ingestion.records (source, domain, key) WHERE NOT deleted;
 
 CREATE TABLE ingestion.sync_state (
     source text NOT NULL REFERENCES ingestion.sources (source),
@@ -24,3 +28,16 @@ CREATE TABLE ingestion.sync_state (
     value jsonb NOT NULL,
     PRIMARY KEY (source, scope)
 );
+
+CREATE TABLE ingestion.pending_discovery (
+    source text NOT NULL,
+    scope text NOT NULL,
+    run text NOT NULL,
+    position bigint NOT NULL,
+    payload text NOT NULL,
+    PRIMARY KEY (source, scope, run, position),
+    FOREIGN KEY (source, scope) REFERENCES ingestion.sync_state (
+        source, scope
+    )
+);
+

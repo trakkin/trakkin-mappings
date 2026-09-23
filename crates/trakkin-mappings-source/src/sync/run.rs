@@ -1,0 +1,274 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+
+use super::{
+    ActiveRun, BATCH_SIZE, Checkpoint, Observation, Phase, Report, RequestUsage, RunProgress,
+    RunSummary, SyncOptions, load_checkpoint, persist, saved, select_mode,
+};
+use crate::{
+    Content, Discovered, Discovery, Mode, Source,
+    storage::{Batch, Commit, PostgresStore, Update},
+};
+
+pub(super) fn sync(
+    provider: &mut (impl Source + ?Sized),
+    storage: &mut PostgresStore,
+    options: SyncOptions,
+    now: i64,
+    mut progress: impl FnMut(Phase, &Report),
+) -> Result<RunSummary> {
+    let batch_size = provider.fetch_batch_size().min(BATCH_SIZE);
+    ensure!(batch_size > 0, "Source fetch batch size must be positive");
+    let requests = provider.request_counter();
+    let mut report = Report::default();
+    progress(Phase::Loading, &report);
+    let mut checkpoint: Checkpoint = load_checkpoint(storage)?;
+    let mode = select_mode(
+        checkpoint.watermark,
+        checkpoint.run.as_ref().map(|run| run.mode),
+        options,
+    )?;
+    if options.restart {
+        checkpoint.run = None;
+    }
+    let mut active = checkpoint.run.take().unwrap_or_else(|| ActiveRun {
+        id: format!(
+            "{}-{}-{}",
+            provider.source(),
+            mode.name(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap()
+        ),
+        mode,
+        started_at: now,
+        provider: checkpoint.provider.clone(),
+        report: Report::default(),
+        domains: BTreeSet::new(),
+        progress: RunProgress::Discover {
+            cursor: Value::Null,
+        },
+    });
+    ensure!(
+        !active.id.is_empty() && active.started_at >= 0 && active.started_at <= now,
+        "Invalid active run"
+    );
+    let started = active.started_at;
+    report = active.report.clone();
+    let mut requests = RequestUsage::new(requests, &report);
+    let source = provider.source().to_owned();
+    let observation = Observation {
+        now,
+        started,
+        run_id: &active.id,
+        mode,
+        source: &source,
+    };
+    let watermark = checkpoint.watermark;
+    if let Some(watermark) = watermark {
+        ensure!(
+            watermark >= 0 && watermark <= started,
+            "Invalid synchronization watermark"
+        );
+    }
+    provider.restore(&active.provider)?;
+    persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
+    loop {
+        let mut sweeping = false;
+        let mut consumed = None;
+        let changes = match &active.progress {
+            RunProgress::Discover { cursor } => {
+                progress(Phase::Discovering, &report);
+                let page = match provider.discover(mode, watermark, cursor, started) {
+                    Ok(page) => page,
+                    Err(error) => {
+                        requests.update(&mut active.report, "discovery");
+                        persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
+                        return Err(error);
+                    }
+                };
+                ensure!(
+                    page.next.as_ref() != Some(cursor),
+                    "Source pagination did not advance"
+                );
+                requests.update(&mut report, "discovery");
+                let changes: BTreeMap<_, _> = page
+                    .changes
+                    .into_iter()
+                    .map(|change| (change.key.clone(), change))
+                    .collect();
+                active.progress = RunProgress::Batch { next: page.next };
+                active.provider = provider.checkpoint();
+                active.report = report.clone();
+                storage.stage_discovery(
+                    &active.id,
+                    &saved(&checkpoint, Some(&active)),
+                    changes.into_values(),
+                )?;
+                continue;
+            }
+            RunProgress::Batch { next } => {
+                if let Some((through, batch)) = storage.pending_discovery(&active.id, batch_size)? {
+                    consumed = Some((through, batch.len() as u64));
+                    batch
+                } else {
+                    if let Some(cursor) = next {
+                        active.progress = RunProgress::Discover {
+                            cursor: cursor.clone(),
+                        };
+                    } else if mode == Mode::Full {
+                        ensure!(
+                            !active.domains.is_empty(),
+                            "Refusing to reconcile an empty catalogue"
+                        );
+                        for domain in provider.required_catalogue_domains() {
+                            ensure!(
+                                active.domains.contains(domain),
+                                "Refusing to reconcile an empty {domain} catalogue"
+                            );
+                        }
+                        active.progress = RunProgress::Absence {
+                            after: String::new(),
+                        };
+                    } else {
+                        break;
+                    }
+                    persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
+                    continue;
+                }
+            }
+            RunProgress::Absence { after } => {
+                sweeping = true;
+                let keys = storage.unseen(&active.id, after)?;
+                if keys.is_empty() {
+                    break;
+                }
+                keys.into_iter()
+                    .take(batch_size)
+                    .map(Discovered::fetch)
+                    .collect()
+            }
+        };
+        let keys: Vec<_> = changes.iter().map(|change| change.key.clone()).collect();
+        let entries = storage.entries(&keys)?;
+        let mut fetch = Vec::new();
+        let mut skipped = BTreeSet::new();
+        for change in &changes {
+            let key = &change.key;
+            let entry = entries.get(key);
+            match &change.action {
+                Discovery::Fetch
+                    if mode == Mode::Full
+                        && !sweeping
+                        && entry.is_some_and(|entry| {
+                            !entry.deleted && entry.seen_run.as_deref() == Some(&active.id)
+                        }) =>
+                {
+                    skipped.insert(key);
+                }
+                Discovery::Fetch => fetch.push(key.clone()),
+                Discovery::Observe { .. } => {}
+            }
+        }
+        let reason = if sweeping {
+            "confirm_absence"
+        } else {
+            "acquisition"
+        };
+        progress(Phase::Fetching, &report);
+        let mut fetched = BTreeMap::new();
+        for batch in fetch.chunks(batch_size) {
+            let records = match provider.fetch(batch) {
+                Ok(records) => records,
+                Err(error) => {
+                    requests.update(&mut active.report, reason);
+                    persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
+                    return Err(error);
+                }
+            };
+            requests.update(&mut report, reason);
+            ensure!(
+                records.len() == batch.len(),
+                "Source returned incomplete batch"
+            );
+            report.fetched += batch.len() as u64;
+            fetched.extend(batch.iter().zip(records));
+        }
+        progress(Phase::Preparing, &report);
+        let mut batch = Batch::default();
+        let mut seen = Vec::new();
+        for change in &changes {
+            let key = &change.key;
+            if skipped.contains(key) {
+                continue;
+            }
+            let record = match &change.action {
+                Discovery::Observe { payload } => {
+                    report.fetched += 1;
+                    Some(payload)
+                }
+                Discovery::Fetch => fetched
+                    .get(key)
+                    .context("Missing acquired record")?
+                    .as_ref(),
+            };
+            let entry = entries.get(key);
+            let content = match record {
+                Some(payload) => Content::new(payload, false)?,
+                None => Content::new(&json!({"reason":"not_found"}), true)?,
+            };
+            let changed = !entry.is_some_and(|entry| entry.matches(&content));
+            let metadata = observation.metadata(provider.record_domain(key), entry, changed);
+            let metadata_changed = entry.map(|entry| &entry.metadata) != Some(&metadata);
+            report.unchanged += u64::from(!changed);
+            if changed || metadata_changed {
+                batch.updates.insert(
+                    key.clone(),
+                    Update {
+                        content: changed.then_some(content),
+                        metadata,
+                    },
+                );
+            }
+            seen.push(key.clone());
+            if entry.is_none_or(|entry| entry.seen_run.as_deref() != Some(&active.id)) {
+                report.discovered += 1;
+            }
+            if !sweeping && let Some(domain) = provider.record_domain(key) {
+                active.domains.insert(domain.into());
+            }
+        }
+        if sweeping {
+            active.progress = RunProgress::Absence {
+                after: keys.last().unwrap().clone(),
+            };
+        }
+        report.changed += batch.content_changes() as u64;
+        active.report = report.clone();
+        progress(Phase::Committing, &report);
+        storage.commit_batch(
+            Commit {
+                state: &saved(&checkpoint, Some(&active)),
+                batch: &batch,
+                seen: &seen,
+                run_id: &active.id,
+            },
+            consumed,
+        )?;
+        progress(Phase::Committed, &report);
+    }
+    report.complete = true;
+    checkpoint.watermark = Some(started);
+    checkpoint.provider = active.provider;
+    let summary = RunSummary {
+        id: active.id,
+        mode,
+        started_at: started,
+        completed_at: chrono::Utc::now().timestamp(),
+        report,
+    };
+    checkpoint.last_run = Some(summary.clone());
+    persist(storage, &checkpoint, None, &Batch::default(), &[])?;
+    progress(Phase::Complete, &summary.report);
+    Ok(summary)
+}

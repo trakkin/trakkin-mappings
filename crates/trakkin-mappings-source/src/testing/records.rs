@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::storage::{Batch, PostgresStore, Update};
+use crate::storage::{Batch, Commit, PostgresStore, Update};
 
 pub fn publish(store: &mut PostgresStore, records: &[(&str, Value)]) {
     let updates = records
@@ -12,5 +12,12 @@ pub fn publish(store: &mut PostgresStore, records: &[(&str, Value)]) {
             )
         })
         .collect();
-    store.commit(&json!({}), &Batch { updates }).unwrap();
+    store
+        .commit(Commit {
+            state: &json!({}),
+            batch: &Batch { updates },
+            seen: &[],
+            run_id: "fixture",
+        })
+        .unwrap();
 }

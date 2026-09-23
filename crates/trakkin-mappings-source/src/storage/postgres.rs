@@ -1,16 +1,42 @@
+use std::collections::BTreeMap;
+
 use anyhow::{Context, Result, ensure};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::{Row as _, types::Json};
 
-use super::{Batch, session::Session};
+use super::{
+    Commit, Entry,
+    session::{Session, Transaction},
+};
 use crate::Content;
+
+const SAVE_STATE: &str = "INSERT INTO ingestion.sync_state(source,scope,value) VALUES($1,$2,$3)
+     ON CONFLICT(source,scope) DO UPDATE SET value=EXCLUDED.value";
 
 pub struct PostgresStore {
     pub(super) client: Session,
     pub(super) source: String,
     pub(super) domains: Vec<String>,
-    scope: String,
-    locked: bool,
+    pub(super) scope: String,
+    pub(super) locked: bool,
+}
+
+fn stage_rows(
+    tx: &mut Transaction<'_>,
+    source: &str,
+    scope: &str,
+    run: &str,
+    position: i64,
+    payloads: &[String],
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO ingestion.pending_discovery (source, scope, run, position, payload)
+         SELECT $1, $2, $3, $4 + ordinal, payload
+         FROM unnest($5::text[]) WITH ORDINALITY AS observations (payload, ordinal)",
+        &[&source, &scope, &run, &position, &payloads],
+    )?;
+    Ok(())
 }
 
 impl PostgresStore {
@@ -71,6 +97,21 @@ impl PostgresStore {
         Ok(())
     }
 
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub(crate) fn ingestion_bytes(&mut self) -> Result<i64> {
+        self.client
+            .query_one(
+                "SELECT COALESCE(sum(pg_total_relation_size(oid)), 0)::bigint
+             FROM pg_class WHERE relnamespace='ingestion'::regnamespace AND relkind='r'",
+                &[],
+            )?
+            .try_get(0)
+            .map_err(Into::into)
+    }
+
     pub fn begin(&mut self) -> Result<()> {
         let already_locked = self.locked;
         self.lock()?;
@@ -109,24 +150,163 @@ impl PostgresStore {
         Ok(())
     }
 
-    pub fn state(&mut self) -> Result<Value> {
+    pub(crate) fn with_writer<T>(&mut self, run: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let already_locked = self.locked;
+        self.begin()?;
+        let result = run(self);
+        if already_locked {
+            return result;
+        }
+        let release = self.finish();
+        result.and_then(|value| release.map(|()| value))
+    }
+
+    pub fn entries(&mut self, keys: &[String]) -> Result<BTreeMap<String, Entry>> {
+        ensure!(keys.len() <= 1000, "Record lookup exceeds 1000 keys");
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let statement = "SELECT key,encode(hash,'hex'),deleted,metadata,seen_run,revision FROM ingestion.records WHERE source=$1 AND key=ANY($2) AND domain=ANY($3)";
         Ok(self
             .client
+            .query(statement, &[&self.source, &keys, &self.domains])
+            .context("Read ingestion batch entries")?
+            .into_iter()
+            .map(|row| {
+                (
+                    row.get(0),
+                    Entry {
+                        hash: row.get(1),
+                        deleted: row.get(2),
+                        metadata: row.get(3),
+                        seen_run: row.get(4),
+                        revision: row.get(5),
+                    },
+                )
+            })
+            .collect())
+    }
+
+    pub fn unseen(&mut self, run_id: &str, after: &str) -> Result<Vec<String>> {
+        let statement =
+            "SELECT key FROM ingestion.records WHERE source=$1 AND domain=ANY($2) AND NOT deleted
+             AND seen_run IS DISTINCT FROM $3 AND key>$4 ORDER BY key LIMIT 1000";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &self.domains, &run_id, &after])
+            .context("Read ingestion unseen records for reconciliation")?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect())
+    }
+
+    pub fn state(&mut self) -> Result<Value> {
+        Ok(self.read_state()?.unwrap_or_else(|| json!({})))
+    }
+
+    pub(crate) fn read_state<T: DeserializeOwned>(&mut self) -> Result<Option<T>> {
+        self.client
             .query_opt(
-                "SELECT value FROM ingestion.sync_state WHERE source=$1 AND scope=$2",
+                "SELECT value FROM ingestion.sync_state WHERE source=$1 AND scope=$2 AND value<>'{}'::jsonb",
                 &[&self.source, &self.scope],
             )
             .context("Load ingestion synchronization checkpoint")?
-            .map_or_else(|| json!({}), |row| row.get(0)))
+            .map(|row| row.try_get::<Json<T>, _>(0).map(|value| value.0))
+            .transpose()
+            .context("Decode ingestion synchronization checkpoint")
     }
 
-    pub fn commit(&mut self, state: &Value, batch: &Batch) -> Result<()> {
+    pub fn states(&mut self) -> Result<Vec<(String, Value)>> {
+        self.read_states()
+    }
+
+    pub(crate) fn read_states<T: DeserializeOwned>(&mut self) -> Result<Vec<(String, T)>> {
+        self.client
+            .query(
+                "SELECT scope,value FROM ingestion.sync_state WHERE source=$1 ORDER BY scope",
+                &[&self.source],
+            )?
+            .into_iter()
+            .map(|row| Ok((row.try_get(0)?, row.try_get::<Json<T>, _>(1)?.0)))
+            .collect()
+    }
+
+    pub(crate) fn stage_discovery(
+        &mut self,
+        run: &str,
+        state: &impl Serialize,
+        observations: impl Iterator<Item = crate::Discovered>,
+    ) -> Result<()> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before staging discovery"
+        );
+        let mut tx = self.client.transaction()?;
+        tx.execute(
+            "DELETE FROM ingestion.pending_discovery WHERE source = $1 AND scope = $2",
+            &[&self.source, &self.scope],
+        )?;
+        tx.execute(SAVE_STATE, &[&self.source, &self.scope, &Json(state)])?;
+        let mut position = 0i64;
+        let mut payloads = Vec::with_capacity(64);
+        for observation in observations {
+            payloads.push(serde_json::to_string(&observation)?);
+            if payloads.len() == 64 {
+                stage_rows(&mut tx, &self.source, &self.scope, run, position, &payloads)?;
+                position += payloads.len() as i64;
+                payloads.clear();
+            }
+        }
+        if !payloads.is_empty() {
+            stage_rows(&mut tx, &self.source, &self.scope, run, position, &payloads)?;
+        }
+        tx.commit()
+    }
+
+    pub(crate) fn pending_discovery(
+        &mut self,
+        run: &str,
+        limit: usize,
+    ) -> Result<Option<(i64, Vec<crate::Discovered>)>> {
+        ensure!((1..=1000).contains(&limit), "Invalid discovery batch size");
+        let rows = self.client.query(
+            "SELECT position, payload FROM ingestion.pending_discovery
+             WHERE source = $1 AND scope = $2 AND run = $3 ORDER BY position LIMIT $4",
+            &[&self.source, &self.scope, &run, &(limit as i64)],
+        )?;
+        let Some(last) = rows.last() else {
+            return Ok(None);
+        };
+        let through = last.try_get(0)?;
+        let observations = rows
+            .into_iter()
+            .map(|row| {
+                let payload: &str = row.try_get(1)?;
+                serde_json::from_str(payload).context("Decode staged discovery observation")
+            })
+            .collect::<Result<_>>()?;
+        Ok(Some((through, observations)))
+    }
+
+    pub fn commit(&mut self, commit: Commit<'_, impl Serialize>) -> Result<()> {
+        self.commit_batch(commit, None)
+    }
+
+    pub(crate) fn commit_batch(
+        &mut self,
+        commit: Commit<'_, impl Serialize>,
+        consumed: Option<(i64, u64)>,
+    ) -> Result<()> {
         ensure!(
             self.locked,
             "Acquire the source writer lock before committing"
         );
-        batch.validate()?;
-        for key in batch.updates.keys() {
+        commit.batch.validate()?;
+        ensure!(
+            commit.seen.len() <= 1000,
+            "Observation batch exceeds 1000 records"
+        );
+        for key in commit.batch.updates.keys().chain(commit.seen) {
             let (domain, native) = key.split_once(':').context("Unqualified record key")?;
             ensure!(
                 self.domains.iter().any(|selected| selected == domain) && !native.is_empty(),
@@ -137,8 +317,9 @@ impl PostgresStore {
             .client
             .transaction()
             .context("Begin ingestion batch transaction")?;
-        if !batch.updates.is_empty() {
-            let updates = batch
+        if !commit.batch.updates.is_empty() {
+            let updates = commit
+                .batch
                 .updates
                 .iter()
                 .map(|(key, update)| {
@@ -150,7 +331,8 @@ impl PostgresStore {
                     })
                 })
                 .collect::<Vec<_>>();
-            let (keys, payloads): (Vec<_>, Vec<_>) = batch
+            let (keys, payloads): (Vec<_>, Vec<_>) = commit
+                .batch
                 .updates
                 .iter()
                 .filter_map(|(key, update)| Some((key, update.content.as_ref()?.payload())))
@@ -163,25 +345,56 @@ impl PostgresStore {
                         key text, hash text, deleted boolean, metadata jsonb
                     )
                  ), written AS (
-                    INSERT INTO ingestion.records(source, key, revision, hash, payload, deleted, metadata)
+                    INSERT INTO ingestion.records(source, key, revision, hash, payload, deleted, metadata, seen_run)
                     SELECT $1, i.key, (SELECT revision FROM next_revision), coalesce(decode(i.hash,'hex'), r.hash),
-                           coalesce(b.payload::json, r.payload), coalesce(i.deleted, r.deleted), i.metadata
+                           coalesce(b.payload::json, r.payload), coalesce(i.deleted, r.deleted), i.metadata,
+                           CASE WHEN i.key = ANY($5) THEN $6 END
                     FROM incoming i
                     LEFT JOIN unnest($3::text[], $4::text[]) AS b(key, payload) USING (key)
                     LEFT JOIN ingestion.records r ON i.hash IS NULL AND r.source=$1 AND r.key=i.key
                     ON CONFLICT (source, key) DO UPDATE SET
                         revision=excluded.revision, recorded_at=excluded.recorded_at,
-                        hash=excluded.hash, payload=excluded.payload, deleted=excluded.deleted, metadata=excluded.metadata
+                        hash=excluded.hash, payload=excluded.payload, deleted=excluded.deleted, metadata=excluded.metadata,
+                        seen_run=coalesce(excluded.seen_run, ingestion.records.seen_run)
                  )
                  UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision) WHERE source=$1",
-                &[&self.source, &Json(updates), &keys, &payloads],
-            ).with_context(|| format!("Write ingestion record batch ({} updates)", batch.updates.len()))?;
+                &[&self.source, &Json(updates), &keys, &payloads, &commit.seen, &commit.run_id],
+            ).with_context(|| format!("Write ingestion record batch ({} updates)", commit.batch.updates.len()))?;
+        }
+        let seen = commit
+            .seen
+            .iter()
+            .filter(|key| !commit.batch.updates.contains_key(*key))
+            .collect::<Vec<_>>();
+        if !seen.is_empty() {
+            transaction
+                .execute(
+                    "UPDATE ingestion.records SET seen_run=$3 WHERE source=$1 AND key=ANY($2)
+                     AND seen_run IS DISTINCT FROM $3",
+                    &[&self.source, &seen, &commit.run_id],
+                )
+                .with_context(|| {
+                    format!(
+                        "Mark ingestion batch observed ({} records)",
+                        commit.seen.len()
+                    )
+                })?;
+        }
+        if let Some((through, expected)) = consumed {
+            let deleted = transaction.execute(
+                "DELETE FROM ingestion.pending_discovery
+                 WHERE source = $1 AND scope = $2 AND run = $3 AND position <= $4",
+                &[&self.source, &self.scope, &commit.run_id, &through],
+            )?;
+            ensure!(
+                deleted == expected,
+                "The pending discovery batch changed before commit"
+            );
         }
         transaction
             .execute(
-                "INSERT INTO ingestion.sync_state(source,scope,value) VALUES($1,$2,$3)
-                 ON CONFLICT(source,scope) DO UPDATE SET value=EXCLUDED.value",
-                &[&self.source, &self.scope, &state],
+                SAVE_STATE,
+                &[&self.source, &self.scope, &Json(commit.state)],
             )
             .context("Persist ingestion synchronization checkpoint")?;
         transaction
@@ -203,8 +416,6 @@ impl PostgresStore {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use serde_json::json;
 
     use super::*;
@@ -223,14 +434,20 @@ mod tests {
              FOR EACH ROW EXECUTE FUNCTION ingestion.delay_checkpoint();
              SET statement_timeout = '100ms';",
         ).unwrap();
-        let batch = Batch {
+        let batch = super::super::Batch {
             updates: BTreeMap::from([(
                 "anime:1".into(),
                 Update::record(&json!({"id":1}), json!({})).unwrap(),
             )]),
         };
         let checkpoint = json!({"private_checkpoint":"not-for-diagnostics"});
-        let error = storage.commit(&checkpoint, &batch).unwrap_err();
+        let commit = Commit {
+            state: &checkpoint,
+            batch: &batch,
+            seen: &["anime:1".into()],
+            run_id: "fixture",
+        };
+        let error = storage.commit(commit).unwrap_err();
         assert_eq!(
             error.to_string(),
             "Persist ingestion synchronization checkpoint"
@@ -250,7 +467,14 @@ mod tests {
         assert_eq!(storage.revision().unwrap(), 0);
         assert!(storage.inspect("", 10, true).unwrap().is_empty());
         assert_eq!(storage.state().unwrap(), json!({}));
-        storage.commit(&checkpoint, &batch).unwrap();
+        storage
+            .commit(Commit {
+                state: &checkpoint,
+                batch: &batch,
+                seen: &["anime:1".into()],
+                run_id: "fixture",
+            })
+            .unwrap();
         assert_eq!(storage.revision().unwrap(), 1);
         assert!(storage.get("anime:1").unwrap().is_some());
         assert_eq!(storage.state().unwrap(), checkpoint);
