@@ -1,0 +1,5 @@
+query LatestId {
+  Media(type: ANIME, sort: ID_DESC) {
+    id
+  }
+}

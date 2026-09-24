@@ -34,11 +34,13 @@ fn success(output: Output) -> Vec<u8> {
 }
 
 #[test]
-fn help_lists_every_command() {
+fn standalone_cli_does_not_advertise_or_silently_skip_source_operations() {
     let help = String::from_utf8(success(run(&["--help"], ""))).unwrap();
     for name in ["language", "corpus", "serve"] {
         assert!(help.contains(name));
     }
+    assert!(!help.contains("  source "));
+    assert!(!run(&["source", "sync", "a"], "").status.success());
 }
 
 #[test]

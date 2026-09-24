@@ -1,0 +1,28 @@
+use trakkin_mappings_cli::testing::Runner;
+
+const RUNNER: Runner = Runner {
+    binary: env!("CARGO_BIN_EXE_trakkin-mappings-video"),
+    sources: &trakkin_mappings_video::SOURCES,
+};
+
+#[test]
+fn status_and_show_read_live_and_deleted_records_without_credentials() {
+    RUNNER.check_reads();
+}
+
+#[test]
+fn invalid_keys_fail_before_connecting() {
+    for key in ["123", "episode:", "movie:123"] {
+        let output = RUNNER
+            .source()
+            .args(["show", "co.anilist", key])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("qualified native key") || error.contains("Unsupported domain"),
+            "{error}"
+        );
+    }
+}

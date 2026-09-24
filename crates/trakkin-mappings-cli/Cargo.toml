@@ -8,6 +8,10 @@ description = "Mappings CLI for Trakkin"
 repository.workspace = true
 license.workspace = true
 publish.workspace = true
+autobins = false
+
+[lib]
+path = "src/lib.rs"
 
 [[bin]]
 name = "trakkin-mappings"
@@ -15,7 +19,9 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 clap = { workspace = true, features = ["env"] }
+indicatif.workspace = true
 mimalloc = "0.1.52"
 serde.workspace = true
 serde_json.workspace = true
@@ -24,9 +30,13 @@ tokio.workspace = true
 trakkin-mappings-corpus.workspace = true
 trakkin-mappings-index.workspace = true
 trakkin-mappings-language.workspace = true
+trakkin-mappings-source.workspace = true
 trakkin-mappings-web.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
+
+[features]
+testing = ["trakkin-mappings-source/testing"]

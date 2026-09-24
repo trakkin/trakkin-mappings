@@ -19,6 +19,7 @@ clap = { version = "4.6.7", features = ["derive"] }
 fs2 = "0.4.3"
 hex = "0.4.3"
 httpdate = "1.0.3"
+indicatif = "0.18.6"
 num-traits = "0.2.19"
 postgresql_embedded = { version = "0.21.0", default-features = false, features = [
   "blocking",
@@ -38,7 +39,7 @@ trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev 
 trakkin-mappings-index = { path = "trakkin-mappings-index" }
 trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
 trakkin-mappings-source = { path = "trakkin-mappings-source" }
-trakkin-mappings-web = { path = "trakkin-mappings-web", default-features = false }
+trakkin-mappings-web = { path = "trakkin-mappings-web" }
 trakkin-web = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
 url = "2.5.8"
 utoipa = "5.5.0"

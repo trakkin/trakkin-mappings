@@ -1,7 +1,7 @@
 monorepo_root = true
 
 [monorepo]
-config_roots = ["crates", "frontend"]
+config_roots = ["crates", "frontend", "runners/*"]
 
 [settings]
 lockfile = true
@@ -24,7 +24,7 @@ CARGO_TARGET_DIR = "{{config_root}}/target"
 "npm:oxlint-tsgolint" = "7.0.2002"
 
 [tasks.build]
-description = "Build the mappings CLI and web app"
+description = "Build the mappings CLI, web app and catalog runner"
 depends = ["//...:build"]
 
 [tasks.check]
@@ -93,11 +93,11 @@ run = "lefthook install"
 
 [tasks.test]
 description = "Run the full test suite"
-run = [{ task = "//crates:test" }, { task = "//frontend:test" }]
+run = [{ task = "//crates:test" }, { task = "//runners/...:test" }, { task = "//frontend:test" }]
 
 [tasks.update]
 description = "Update project tools and dependencies"
-run = [{ task = ":update:tools" }, { tasks = ["//crates:update", "//frontend:update"] }]
+run = [{ task = ":update:tools" }, { tasks = ["//crates:update", "//frontend:update", "//runners/...:update"] }]
 
 [tasks."update:tools"]
 description = "Update mise-managed tools"

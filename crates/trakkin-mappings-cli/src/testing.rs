@@ -1,0 +1,110 @@
+use std::{
+    collections::BTreeMap,
+    process::{Command, Output},
+};
+
+use serde_json::{Value, json};
+use trakkin_mappings_source::{
+    registry::SourceDefinition,
+    storage::{Batch, Commit, PostgresStore, Update},
+    testing::{Database, publish},
+};
+
+pub struct Runner {
+    pub binary: &'static str,
+    pub sources: &'static [SourceDefinition],
+}
+
+impl Runner {
+    pub fn command(&self) -> Command {
+        let mut command = Command::new(self.binary);
+        for (key, _) in std::env::vars_os() {
+            if key.as_encoded_bytes().starts_with(b"TRAKKIN_MAPPINGS_") {
+                command.env_remove(key);
+            }
+        }
+        command
+    }
+
+    pub fn cli(&self, url: &str) -> impl Fn(&[&str]) -> Value {
+        move |arguments| {
+            success(
+                self.command()
+                    .args(arguments)
+                    .args(["--database-url", url])
+                    .output()
+                    .unwrap(),
+            )
+        }
+    }
+
+    pub fn source(&self) -> Command {
+        let mut command = self.command();
+        command.arg("source");
+        command
+    }
+
+    pub fn check_reads(&self) {
+        let database = Database::start();
+        let url = database.url.as_str();
+        let read = |args: &[&str]| -> Value {
+            let output = self
+                .source()
+                .env("TRAKKIN_MAPPINGS_DATABASE_URL", url)
+                .args(args)
+                .output()
+                .unwrap();
+            success(output)
+        };
+
+        for source in self.sources {
+            let namespace = source.namespace;
+            let key = format!("{}:1", source.domains[0]);
+            let key = key.as_str();
+            let payload = json!({"id": 1});
+            let mut store = PostgresStore::connect(url, namespace, source.domains).unwrap();
+            store.begin().unwrap();
+
+            let missing = self
+                .source()
+                .env("TRAKKIN_MAPPINGS_DATABASE_URL", url)
+                .args(["show", namespace, key])
+                .output()
+                .unwrap();
+            assert!(!missing.status.success());
+            assert!(String::from_utf8_lossy(&missing.stderr).contains(key));
+
+            publish(&mut store, &[(key, payload.clone())]);
+            let live = read(&["show", namespace, key]);
+            assert_eq!(live["record"]["payload"], payload);
+            assert_eq!(live["record"]["deleted"], false);
+
+            let deletion = Update::deletion(&json!({"reason": "missing"}), json!({})).unwrap();
+            store
+                .commit(Commit {
+                    state: &json!({"version": 1, "watermark": 100}),
+                    batch: &Batch {
+                        updates: BTreeMap::from([(key.to_owned(), deletion)]),
+                    },
+                    seen: &[],
+                    run_id: "cli-fixture",
+                })
+                .unwrap();
+            let status = read(&["status", namespace]);
+            assert_eq!(status["source"], namespace);
+            assert_eq!(status["scopes"][0]["watermark"], 100);
+            let gone = read(&["show", namespace, key]);
+            assert_eq!(gone["record"]["key"], key);
+            assert_eq!(gone["record"]["deleted"], true);
+        }
+    }
+}
+
+pub fn success(output: Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}

@@ -1,5 +1,6 @@
 mod content;
 pub mod http;
+pub mod registry;
 mod requests;
 mod source;
 pub mod storage;

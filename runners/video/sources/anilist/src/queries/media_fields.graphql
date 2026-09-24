@@ -1,0 +1,55 @@
+fragment MediaFields on Media {
+  id
+  idMal
+  title {
+    romaji
+    english
+    native
+  }
+  type
+  format
+  status
+  description
+  coverImage {
+    extraLarge
+    large
+    medium
+    color
+  }
+  startDate {
+    year
+    month
+    day
+  }
+  endDate {
+    year
+    month
+    day
+  }
+  season
+  seasonYear
+  episodes
+  duration
+  nextAiringEpisode {
+    id
+    episode
+    airingAt
+  }
+  countryOfOrigin
+  source
+  genres
+  synonyms
+  isAdult
+  siteUrl
+  bannerImage
+  relations {
+    edges {
+      id
+      relationType(version: 3)
+      node {
+        id
+        type
+      }
+    }
+  }
+}
