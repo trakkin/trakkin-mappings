@@ -1,5 +1,6 @@
 mod acquisition;
 mod client;
+mod projection;
 
 use std::time::Duration;
 
@@ -7,7 +8,9 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Mode, Page, RequestCounter, Source, http::Http, registry::SourceDefinition,
+    Mode, Page, RequestCounter, Source,
+    http::Http,
+    registry::{SourceDefinition, numeric_key},
 };
 
 const NAMESPACE: &str = "co.anilist";
@@ -18,6 +21,14 @@ pub const ANIME: SourceDefinition = SourceDefinition {
     namespace: NAMESPACE,
     domains: DOMAINS,
     open: || Ok(Box::new(AniList::new()?)),
+    record_key: |kind, id| {
+        let key = numeric_key(kind, id)?;
+        media_id(&key)?;
+        Ok(key)
+    },
+    projection: &projection::NativeProjection,
+    projection_id: "anime",
+    projection_revision: 1,
 };
 
 struct AniList {

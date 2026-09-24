@@ -21,7 +21,7 @@ enum Operation {
     Language(language::Command),
     #[command(about = "Work with a Git repository of reviewed mappings")]
     Corpus(corpus::Command),
-    #[command(about = "Sync source catalogs", hide = registered().is_empty())]
+    #[command(about = "Sync and search source catalogs", hide = registered().is_empty())]
     Source(source::Command),
     #[command(about = "Start the web application")]
     Serve(serve::Command),
@@ -31,9 +31,20 @@ pub(super) fn run() -> Result<()> {
     match Cli::parse().command {
         Operation::Language(command) => command.run(),
         Operation::Corpus(command) => command.run(),
-        Operation::Source(command) => command.run(),
+        Operation::Source(command) => {
+            require_sources()?;
+            command.run()
+        }
         Operation::Serve(command) => command.run(),
     }
+}
+
+fn require_sources() -> Result<()> {
+    anyhow::ensure!(
+        !registered().is_empty(),
+        "This command requires a runner with catalog sources"
+    );
+    Ok(())
 }
 
 fn database_url(explicit: Option<String>) -> Result<String> {

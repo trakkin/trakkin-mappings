@@ -38,21 +38,35 @@ fn arguments<'q>(params: &[&'q dyn Parameter<'q>]) -> Result<PgArguments> {
     Ok(arguments)
 }
 
+macro_rules! queries {
+    ($($deref:tt)*) => {
+        pub(crate) fn query<'q>(&mut self, sql: &'static str, params: &[&'q dyn Parameter<'q>]) -> Result<Vec<PgRow>> {
+            Ok(self.runtime.block_on(
+                sqlx::query_with(sql, arguments(params)?).fetch_all(&mut $($deref)* self.connection),
+            )?)
+        }
+
+        pub(super) fn query_opt<'q>(
+            &mut self,
+            sql: &'static str,
+            params: &[&'q dyn Parameter<'q>],
+        ) -> Result<Option<PgRow>> {
+            Ok(self.runtime.block_on(
+                sqlx::query_with(sql, arguments(params)?).fetch_optional(&mut $($deref)* self.connection),
+            )?)
+        }
+
+        pub(crate) fn query_one<'q>(&mut self, sql: &'static str, params: &[&'q dyn Parameter<'q>]) -> Result<PgRow> {
+            Ok(self.runtime.block_on(
+                sqlx::query_with(sql, arguments(params)?).fetch_one(&mut $($deref)* self.connection),
+            )?)
+        }
+    };
+}
+
 impl Session {
     pub(super) fn connect(url: &str) -> Result<Self> {
-        let runtime = Builder::new_current_thread().enable_all().build()?;
-        let connection = runtime
-            .block_on(async {
-                Ok::<_, anyhow::Error>(
-                    tokio::time::timeout(Duration::from_secs(15), PgConnection::connect(url))
-                        .await??,
-                )
-            })
-            .context("Connect to ingestion PostgreSQL")?;
-        let mut session = Self {
-            runtime,
-            connection,
-        };
+        let mut session = Self::open(url, Duration::from_secs(15))?;
         session.batch_execute(
             "SET application_name = 'trakkin-mappings-source'; SET lock_timeout = '10s'; SET idle_in_transaction_session_timeout = '60s'",
         ).context("Configure ingestion PostgreSQL session")?;
@@ -64,6 +78,37 @@ impl Session {
         Ok(session)
     }
 
+    pub(super) fn read_only(url: &str) -> Result<Self> {
+        let mut session = Self::open(url, Duration::from_secs(3))?;
+        session.batch_execute(
+            "SET application_name = 'trakkin-mappings-preview'; SET default_transaction_read_only = on; SET statement_timeout = '2s'",
+        )?;
+        Ok(session)
+    }
+
+    pub(super) fn projector(url: &str) -> Result<Self> {
+        let mut session = Self::open(url, Duration::from_secs(3))?;
+        session.batch_execute(
+            "SET application_name = 'trakkin-mappings-projector'; SET lock_timeout = '1s'; SET statement_timeout = '3s'",
+        )?;
+        Ok(session)
+    }
+
+    fn open(url: &str, timeout: Duration) -> Result<Self> {
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        let connection = runtime
+            .block_on(async {
+                Ok::<_, anyhow::Error>(
+                    tokio::time::timeout(timeout, PgConnection::connect(url)).await??,
+                )
+            })
+            .context("Connect to ingestion PostgreSQL")?;
+        Ok(Self {
+            runtime,
+            connection,
+        })
+    }
+
     pub(super) fn batch_execute(&mut self, sql: &'static str) -> Result<()> {
         self.runtime
             .block_on(sqlx::raw_sql(sql).execute(&mut self.connection))?;
@@ -71,45 +116,27 @@ impl Session {
     }
 
     pub(crate) fn transaction(&mut self) -> Result<Transaction<'_>> {
-        let connection = self.runtime.block_on(self.connection.begin())?;
+        self.begin_with("BEGIN")
+    }
+
+    pub(super) fn snapshot(&mut self) -> Result<Transaction<'_>> {
+        self.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    }
+
+    fn begin_with(&mut self, sql: &'static str) -> Result<Transaction<'_>> {
+        let connection = self.runtime.block_on(self.connection.begin_with(sql))?;
         Ok(Transaction {
             connection,
             runtime: &self.runtime,
         })
     }
 
-    pub(super) fn query<'q>(
-        &mut self,
-        sql: &'static str,
-        params: &[&'q dyn Parameter<'q>],
-    ) -> Result<Vec<PgRow>> {
-        Ok(self
-            .runtime
-            .block_on(sqlx::query_with(sql, arguments(params)?).fetch_all(&mut self.connection))?)
-    }
-
-    pub(super) fn query_opt<'q>(
-        &mut self,
-        sql: &'static str,
-        params: &[&'q dyn Parameter<'q>],
-    ) -> Result<Option<PgRow>> {
-        Ok(self.runtime.block_on(
-            sqlx::query_with(sql, arguments(params)?).fetch_optional(&mut self.connection),
-        )?)
-    }
-
-    pub(super) fn query_one<'q>(
-        &mut self,
-        sql: &'static str,
-        params: &[&'q dyn Parameter<'q>],
-    ) -> Result<PgRow> {
-        Ok(self
-            .runtime
-            .block_on(sqlx::query_with(sql, arguments(params)?).fetch_one(&mut self.connection))?)
-    }
+    queries!();
 }
 
 impl Transaction<'_> {
+    queries!(*);
+
     pub(crate) fn execute<'q>(
         &mut self,
         sql: &'static str,

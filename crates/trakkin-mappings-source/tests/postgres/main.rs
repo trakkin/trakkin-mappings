@@ -1,6 +1,6 @@
 mod acquisition;
+mod catalog;
 mod reconciliation;
-mod status;
 mod sync;
 mod transactions;
 
@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection};
 use trakkin_mappings_source::{
     Discovered, Mode, Page, Report, Source, SyncOptions,
     storage::{Batch, Commit, PostgresStore, Update},
@@ -129,6 +130,7 @@ impl Source for Fixture {
 }
 
 fn database(name: &str) -> (Database, String, PostgresStore) {
+    trakkin_mappings_source::registry::install(&[]);
     let database = Database::start();
     let source = format!("test.{name}");
     let store =
@@ -147,4 +149,15 @@ fn commit(store: &mut PostgresStore, updates: BTreeMap<String, Update>) -> Resul
         seen: &[],
         run_id: "fixture",
     })
+}
+
+fn inspection_connection(database: &Database) -> (tokio::runtime::Runtime, PgConnection) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let connection = runtime
+        .block_on(PgConnection::connect(database.url.as_str()))
+        .unwrap();
+    (runtime, connection)
 }

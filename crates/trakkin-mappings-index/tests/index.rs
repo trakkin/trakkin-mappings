@@ -24,6 +24,7 @@ fn shard(records: &[&str]) -> String {
 
 #[test]
 fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
+    trakkin_mappings_source::registry::install(&[]);
     with_index(async |index, pool| {
         let repo = Repository::example();
         repo.write(SHARD, A);

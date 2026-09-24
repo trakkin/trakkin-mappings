@@ -2,7 +2,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Discovery, Mode, Phase, Source, SyncOptions, status,
+    Discovery, Mode, Phase, Source, SyncOptions,
+    registry::install,
+    status,
     storage::PostgresStore,
     sync,
     testing::{self, Database, Reply, reply, server},
@@ -15,6 +17,7 @@ use crate::{AniList, IDS_PER_PAGE};
 
 #[test]
 fn full_sync_replays_a_cached_partial_page_without_recounting_committed_records() {
+    install(&[crate::ANIME]);
     let database = Database::start();
     let options = SyncOptions::default();
     let first: Vec<_> = (1..=50).map(|id| json!({"id":id})).collect();
@@ -54,6 +57,7 @@ fn full_sync_replays_a_cached_partial_page_without_recounting_committed_records(
 
 #[test]
 fn cached_full_discovery_still_confirms_deletions_during_reconciliation() {
+    install(&[crate::ANIME]);
     let database = Database::start();
     let mut store =
         PostgresStore::connect(database.url.as_str(), "co.anilist", crate::DOMAINS).unwrap();
@@ -107,6 +111,7 @@ fn cached_full_discovery_still_confirms_deletions_during_reconciliation() {
 
 #[test]
 fn invalid_checkpoints_and_cursors_fail_without_requests() {
+    install(&[crate::ANIME]);
     let mut provider = anime_provider("http://127.0.0.1:1");
     for checkpoint in [
         json!({}),
@@ -140,6 +145,7 @@ fn invalid_checkpoints_and_cursors_fail_without_requests() {
 
 #[test]
 fn catalogue_keeps_scanning_across_sparse_and_empty_windows() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         latest_response(10001),
         reply(
@@ -171,6 +177,7 @@ fn catalogue_keeps_scanning_across_sparse_and_empty_windows() {
 
 #[test]
 fn full_pages_advance_to_the_last_record_regardless_of_the_successor_flag() {
+    install(&[crate::ANIME]);
     for has_next in [true, false] {
         let mut records: Vec<_> = (1..=49).map(|id| json!({"id":id})).collect();
         records.push(json!({"id":68}));
@@ -198,6 +205,7 @@ fn full_pages_advance_to_the_last_record_regardless_of_the_successor_flag() {
 
 #[test]
 fn full_final_pages_can_finish_through_an_empty_trailing_query() {
+    install(&[crate::ANIME]);
     let cover = json!({"extraLarge":"https://s4.anilist.co/cover.jpg","color":"#123456"});
     let records: Vec<_> = (1..=50)
         .map(|id| json!({"id":id,"coverImage":cover}))
@@ -224,6 +232,7 @@ fn full_final_pages_can_finish_through_an_empty_trailing_query() {
 
 #[test]
 fn advancing_discovery_preserves_the_observation_on_the_previous_page() {
+    install(&[crate::ANIME]);
     let first: Vec<_> = (1..=50).map(|id| json!({"id":id})).collect();
     let changed = json!({"id":1,"title":{"romaji":"Updated"}});
     let (endpoint, handle) = server(vec![
@@ -253,6 +262,7 @@ fn advancing_discovery_preserves_the_observation_on_the_previous_page() {
 
 #[test]
 fn catalogue_covers_dense_windows_past_the_page_depth_limit() {
+    install(&[crate::ANIME]);
     let mut replies = vec![latest_response(14050)];
     for first in (1..=14050).step_by(50) {
         let media: Vec<_> = (first..first + 50).map(|id| json!({"id":id})).collect();
@@ -281,6 +291,7 @@ fn catalogue_covers_dense_windows_past_the_page_depth_limit() {
 
 #[test]
 fn catalogue_freezes_upper_boundary_without_losing_later_ids() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         latest_response(1),
         reply("\"ids\":[1]", media_response(&[json!({"id":1})])),
@@ -300,6 +311,7 @@ fn catalogue_freezes_upper_boundary_without_losing_later_ids() {
 
 #[test]
 fn checkpoint_round_trip_continues_incremental_discovery() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         latest_response(1),
         reply("\"ids\":[1]", media_response(&[json!({"id":1})])),
@@ -324,6 +336,7 @@ fn checkpoint_round_trip_continues_incremental_discovery() {
 
 #[test]
 fn empty_catalogue_finishes_without_requesting_an_id_page() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![latest_response(0)]);
     let mut provider = anime_provider(&endpoint);
     let page = provider
@@ -337,6 +350,7 @@ fn empty_catalogue_finishes_without_requesting_an_id_page() {
 
 #[test]
 fn invalid_catalogue_boundaries_fail_without_advancing_the_checkpoint() {
+    install(&[crate::ANIME]);
     for body in [
         json!({"data":{}}),
         json!({"data":{"Media":{}}}),
@@ -359,6 +373,7 @@ fn invalid_catalogue_boundaries_fail_without_advancing_the_checkpoint() {
 
 #[test]
 fn catalogue_rejects_missing_pages_and_invalid_records() {
+    install(&[crate::ANIME]);
     let mut unexpected = media_response(&[]);
     unexpected["data"]["Page"]["media"] = json!([{"id":5001}]);
     for body in [

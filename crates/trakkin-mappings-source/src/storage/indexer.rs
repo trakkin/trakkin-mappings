@@ -1,0 +1,355 @@
+use anyhow::{Context, Result, ensure};
+use sqlx::{Row as _, types::Json};
+
+use super::{
+    Record,
+    postgres::ingestion_client,
+    projected_record::materialize,
+    records::Page,
+    session::{Session, Transaction},
+};
+
+pub struct NativeIndexer {
+    client: Session,
+    source: String,
+}
+
+pub fn refresh_native(url: &str, source: &str) -> Result<bool> {
+    ensure!(
+        crate::projection::domains(source).is_some(),
+        "unmirrored source {source}"
+    );
+    let mut client = ingestion_client(url)?;
+    let mut transaction = client.transaction()?;
+    let progress = project_through(&mut transaction, source, None, 256)?;
+    transaction.commit()?;
+    Ok(progress)
+}
+
+pub fn index_native(url: &str, source: &str) -> Result<()> {
+    index_native_records(url, source, false)
+}
+
+pub fn rebuild_native(url: &str, source: &str) -> Result<()> {
+    index_native_records(url, source, true)
+}
+
+fn index_native_records(url: &str, source: &str, mut rebuild: bool) -> Result<()> {
+    ensure!(
+        crate::projection::domains(source).is_some(),
+        "unmirrored source {source}"
+    );
+    let mut client = ingestion_client(url)?;
+    loop {
+        let mut transaction = client.transaction()?;
+        if std::mem::take(&mut rebuild) {
+            transaction.execute(
+                "UPDATE ingestion.projection_cursor SET fingerprint='' WHERE source=$1",
+                &[&source],
+            )?;
+        }
+        let progress = project_through(&mut transaction, source, None, 2048)?;
+        transaction.commit()?;
+        if progress {
+            return Ok(());
+        }
+    }
+}
+
+impl NativeIndexer {
+    pub fn connect(url: &str, source: &str) -> Result<Self> {
+        ensure!(
+            crate::projection::domains(source).is_some(),
+            "unmirrored source {source}"
+        );
+        let client = Session::projector(url)?;
+        Ok(Self {
+            client,
+            source: source.into(),
+        })
+    }
+
+    pub fn step(&mut self, through: Option<i64>) -> Result<bool> {
+        let mut transaction = self.client.transaction()?;
+        let progress = project_through(&mut transaction, &self.source, through, 256)?;
+        transaction.commit()?;
+        Ok(progress)
+    }
+}
+
+fn project_through(
+    transaction: &mut Transaction<'_>,
+    source: &str,
+    through: Option<i64>,
+    batch_size: usize,
+) -> Result<bool> {
+    let definition = crate::registry::definition(source)
+        .with_context(|| format!("unmirrored source {source}"))?;
+    let fingerprint = definition.fingerprint();
+    transaction.execute(
+        "INSERT INTO ingestion.projection_cursor(source,fingerprint) SELECT source,$2 FROM ingestion.sources WHERE source=$1
+         ON CONFLICT DO NOTHING", &[&source,&fingerprint],
+    )?;
+    let Some(cursor) = transaction.query_opt(
+        "SELECT revision,key,fingerprint,rebuilding FROM ingestion.projection_cursor WHERE source=$1 FOR UPDATE",
+        &[&source],
+    )?
+    else {
+        return Ok(true);
+    };
+    let changed = cursor.get::<&str, _>(2) != fingerprint;
+    let rebuilding = changed || cursor.get::<bool, _>(3);
+    let (after_revision, after_key): (i64, Option<String>) = if changed {
+        transaction.execute("UPDATE ingestion.projection_cursor SET fingerprint=$2,revision=0,key=NULL,rebuilding=true WHERE source=$1",&[&source,&fingerprint])?;
+        (0, None)
+    } else {
+        (cursor.get(0), cursor.get(1))
+    };
+    let head: i64 = transaction
+        .query_one(
+            "SELECT revision FROM ingestion.sources WHERE source=$1",
+            &[&source],
+        )?
+        .get(0);
+    let head = if rebuilding {
+        head
+    } else {
+        through.map_or(head, |through| head.min(through))
+    };
+    if !rebuilding && (after_revision > head || (after_revision == head && after_key.is_none())) {
+        return Ok(true);
+    }
+    let Page { records, complete } = transaction.projection_page(
+        source,
+        after_revision,
+        after_key.as_deref(),
+        head,
+        batch_size,
+    )?;
+    if !records.is_empty() {
+        store_batch(transaction, source, &records)?;
+    }
+    let (revision, key) = if complete {
+        (head, None)
+    } else {
+        let last = records.last().expect("nonempty incomplete batch");
+        (last.revision, Some(last.key.as_str()))
+    };
+    transaction.execute(
+        "UPDATE ingestion.projection_cursor SET revision=$2,key=$3,rebuilding=$4 WHERE source=$1",
+        &[&source, &revision, &key, &(rebuilding && !complete)],
+    )?;
+    Ok(complete)
+}
+
+fn store_batch(transaction: &mut Transaction<'_>, source: &str, records: &[Record]) -> Result<()> {
+    let rows = records
+        .iter()
+        .map(|record| materialize(source, record))
+        .collect::<Result<Vec<_>>>()?;
+    let documents = rows
+        .iter()
+        .map(|row| row.document.to_string())
+        .collect::<Vec<_>>();
+    transaction.execute(
+        r#"
+INSERT INTO ingestion.projections (
+    source, key, revision, document, state, display_title, search_terms
+)
+SELECT $1, i.key, i.revision, body.document::json, i.state,
+       i.display_title, strip(to_tsvector('simple', i.search_text))
+FROM ROWS FROM (
+    jsonb_to_recordset($2) AS (
+        key text, revision bigint, state text, display_title text, search_text text
+    )
+) WITH ORDINALITY AS i
+LEFT JOIN unnest($3::text[]) WITH ORDINALITY AS body(document, ordinality) USING (ordinality)
+ON CONFLICT (source, key) DO UPDATE SET
+    revision = excluded.revision,
+    document = excluded.document, state = excluded.state, display_title = excluded.display_title,
+    search_terms = excluded.search_terms
+"#,
+        &[&source, &Json(&rows), &documents],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{
+        storage::{
+            PostgresStore,
+            catalog::{Catalog, NativeDocument},
+            native_search::NativeSearch,
+        },
+        testing::{Database, publish},
+    };
+
+    fn set_incompatible_projection(client: &mut Session, source: &'static str) {
+        let mut projection = crate::testing::fixture::source(source);
+        projection.projection_revision += 1;
+        client
+            .query(
+                "UPDATE ingestion.projection_cursor SET fingerprint=$2 WHERE source=$1",
+                &[&source, &projection.fingerprint()],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn indexer_catches_up_to_a_fixed_revision_while_the_writer_is_open() {
+        crate::testing::fixture::install();
+        let database = Database::start();
+        let url = database.url.as_str();
+        let source = "example.left";
+        let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
+        writer.begin().unwrap();
+        let mut projector = NativeIndexer::connect(url, source).unwrap();
+        for (id, title) in [(1, "First title"), (2, "Second title")] {
+            let key = format!("item:{id}");
+            publish(
+                &mut writer,
+                &[(&key, json!({"id":id,"kind":"show","title":title}))],
+            );
+        }
+        assert!(projector.step(Some(1)).unwrap());
+        let projected = |projector: &mut NativeIndexer| {
+            projector.client.query_one(
+                "SELECT array_agg(key ORDER BY key) FROM ingestion.native_projection WHERE source=$1",
+                &[&source],
+            ).unwrap().get::<Vec<String>, _>(0)
+        };
+        assert_eq!(projected(&mut projector), ["item:1"]);
+        assert!(projector.step(None).unwrap());
+        assert!(projector.step(Some(1)).unwrap());
+        assert_eq!(projected(&mut projector), ["item:1", "item:2"]);
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn interrupted_reprojection_matches_a_clean_rebuild() {
+        crate::testing::fixture::install();
+        let database = Database::start();
+        let url = database.url.as_str();
+        let source = "example.left";
+        let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
+        let mut client = ingestion_client(url).unwrap();
+        let signature = |client: &mut Session| {
+            client.query_one("SELECT md5(string_agg(key||document::text,',' ORDER BY key)) FROM ingestion.native_projection WHERE source=$1",&[&source]).unwrap().get::<String,_>(0)
+        };
+        let keys = (1..=257).map(|n| format!("item:{n}")).collect::<Vec<_>>();
+        writer.begin().unwrap();
+        for _ in 0..4 {
+            let inputs=keys.iter().enumerate().map(|(index,key)|(key.as_str(),json!({"id":index+1,"kind":"film","title":format!("Feature {index}"),"payload":"x".repeat(2048)}))).collect::<Vec<_>>();
+            publish(&mut writer, &inputs);
+            index_native(url, source).unwrap();
+        }
+        writer.finish().unwrap();
+        let expected = signature(&mut client);
+        set_incompatible_projection(&mut client, source);
+        assert!(!refresh_native(url, source).unwrap());
+        assert!(client.query_one("SELECT rebuilding AND key IS NOT NULL FROM ingestion.projection_cursor WHERE source=$1",&[&source]).unwrap().get::<bool,_>(0));
+        assert_eq!(signature(&mut client), expected);
+        assert!(refresh_native(url, source).unwrap());
+        assert_eq!(signature(&mut client), expected);
+        rebuild_native(url, source).unwrap();
+        assert_eq!(signature(&mut client), expected);
+        assert!(
+            !client
+                .query_one(
+                    "SELECT rebuilding FROM ingestion.projection_cursor WHERE source=$1",
+                    &[&source]
+                )
+                .unwrap()
+                .get::<bool, _>(0)
+        );
+    }
+
+    #[test]
+    fn catalog_hashes_follow_the_projected_revision() {
+        crate::testing::fixture::install();
+        let database = Database::start();
+        let url = database.url.as_str();
+        let source = "example.left";
+        let mut writer = PostgresStore::connect(url, source, &["item"]).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let catalog = Catalog::new(runtime.block_on(sqlx::PgPool::connect(url)).unwrap());
+        let query = NativeSearch::plain("Sky");
+        writer.begin().unwrap();
+        for title in ["First Sky", "Second Sky"] {
+            let payload = json!({"id":1,"kind":"film","title":title,"first_date":"2023-01-02"});
+            let hash = crate::content_hash(&payload).unwrap();
+            publish(&mut writer, &[("item:1", payload)]);
+            assert!(
+                runtime
+                    .block_on(catalog.search_page(&query, None, 1))
+                    .unwrap()
+                    .records
+                    .is_empty()
+            );
+            index_native(url, source).unwrap();
+            runtime.block_on(async {
+                let results = catalog.search_page(&query, None, 1).await.unwrap();
+                let record = &results.records[0];
+                assert_eq!(record.hash, hash);
+                assert_eq!(record.titles, [title]);
+                assert_eq!(record.year, Some(2023));
+            });
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn rebuilding_the_native_index_backfills_posters() {
+        crate::testing::fixture::install();
+        let database = Database::start();
+        let url = database.url.as_str();
+        let source = "example.left";
+        let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
+        writer.begin().unwrap();
+        publish(
+            &mut writer,
+            &[(
+                "item:1",
+                json!({"id":1,"kind":"film","title":"Fixture",
+                    "poster":"https://images.example/poster.jpg"}),
+            )],
+        );
+        writer.finish().unwrap();
+        index_native(url, source).unwrap();
+        let mut client = ingestion_client(url).unwrap();
+        let missing = json!({"reference":"example.left://item/1","revision":1,"state":"present"});
+        client
+            .query(
+                "UPDATE ingestion.projections SET document=$2 WHERE source=$1",
+                &[&source, &missing],
+            )
+            .unwrap();
+        let projection = |client: &mut Session| {
+            let query = "SELECT revision, document FROM ingestion.current_native WHERE source=$1";
+            let row = client.query_one(query, &[&source]).unwrap();
+            let document = row.get::<Json<NativeDocument>, _>(1).0;
+            (row.get::<i64, _>(0), document.poster_url)
+        };
+
+        index_native(url, source).unwrap();
+        assert_eq!(projection(&mut client), (1, None));
+        set_incompatible_projection(&mut client, source);
+        index_native(url, source).unwrap();
+        assert_eq!(
+            projection(&mut client),
+            (1, Some("https://images.example/poster.jpg".into()))
+        );
+        rebuild_native(url, source).unwrap();
+        assert_eq!(
+            projection(&mut client),
+            (1, Some("https://images.example/poster.jpg".into()))
+        );
+    }
+}

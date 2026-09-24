@@ -1,5 +1,6 @@
 use sqlx::{Postgres, QueryBuilder};
 use trakkin_mappings_language::Digest;
+use trakkin_mappings_source::storage::native_search::push_text_match;
 
 pub(super) struct Text<'a> {
     term: &'a str,
@@ -30,14 +31,6 @@ impl<'a> Text<'a> {
     }
 
     fn push_statement(&self, sql: &mut QueryBuilder<Postgres>) {
-        sql.push(
-            r#"a.statement_terms @@ (
-                SELECT string_agg(
-                    '''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || ''':*', ' & '
-                )::tsquery
-                FROM unnest(to_tsvector('simple', "#,
-        )
-        .push_bind(self.term)
-        .push(")))");
+        push_text_match(sql, "a.statement_terms", self.term);
     }
 }

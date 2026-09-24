@@ -2,6 +2,7 @@ mod text;
 
 use sqlx::{Postgres, QueryBuilder, Transaction};
 use trakkin_mappings_language::{Digest, NativeRef};
+use trakkin_mappings_source::storage::native_search::search_term;
 
 use super::{Browse, BrowseRow, Error, Result, indexed_digest, reference_hash};
 use text::Text;
@@ -38,7 +39,7 @@ impl TryFrom<Assertion> for BrowseRow {
 
 impl<'a> Term<'a> {
     fn parse(query: &'a str) -> Result<Self> {
-        let text = search_term(query)?;
+        let text = search_term(query).map_err(|message| Error::Invalid(message.into()))?;
         Ok(if text.is_empty() {
             Self::Empty
         } else if let Some(id) = mapping_id(text) {
@@ -49,15 +50,6 @@ impl<'a> Term<'a> {
             Self::Text(Text::new(text))
         })
     }
-}
-
-pub fn search_term(text: &str) -> Result<&str> {
-    if text.len() > 2048 || text.contains('\0') {
-        return Err(Error::Invalid(
-            "Search is too long or contains an invalid character.".into(),
-        ));
-    }
-    Ok(text.trim())
 }
 
 fn mapping_id(text: &str) -> Option<Digest> {

@@ -1,7 +1,14 @@
+pub mod catalog;
+mod indexer;
+pub mod native_search;
+mod observations;
 mod postgres;
+mod projected_record;
 mod records;
 mod session;
 
+pub use indexer::{NativeIndexer, index_native, rebuild_native, refresh_native};
+pub use observations::{ObservationReader, with_observations};
 pub use postgres::PostgresStore;
 
 use std::collections::BTreeMap;
@@ -110,4 +117,9 @@ impl Batch {
         }
         Ok(())
     }
+}
+
+pub async fn install(pool: &sqlx::PgPool) -> Result<()> {
+    sqlx::migrate!().run(pool).await?;
+    Ok(())
 }

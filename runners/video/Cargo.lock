@@ -2875,6 +2875,7 @@ dependencies = [
  "thiserror",
  "trakkin-mappings-corpus",
  "trakkin-mappings-language",
+ "trakkin-mappings-source",
 ]
 
 [[package]]
@@ -2908,6 +2909,7 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+ "trakkin-mappings-language",
  "url",
 ]
 
@@ -2936,6 +2938,7 @@ dependencies = [
  "trakkin-mappings-corpus",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
+ "trakkin-mappings-source",
  "trakkin-web",
  "utoipa",
 ]

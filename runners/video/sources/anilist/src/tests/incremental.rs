@@ -1,6 +1,8 @@
 use serde_json::json;
 use trakkin_mappings_source::{
-    Mode, SyncOptions, status,
+    Mode, SyncOptions,
+    registry::install,
+    status,
     storage::PostgresStore,
     sync,
     testing::{Database, reply, server},
@@ -10,6 +12,7 @@ use super::fixtures::{anime_provider, latest_response, media_response};
 
 #[test]
 fn incremental_sync_resumes_new_id_pages_without_repeating_the_head_lookup() {
+    install(&[crate::ANIME]);
     let database = Database::start();
     let mut store =
         PostgresStore::connect(database.url.as_str(), "co.anilist", crate::DOMAINS).unwrap();

@@ -1,0 +1,88 @@
+use anyhow::{Result, bail};
+use serde_json::{Value, json};
+
+use crate::{
+    Source,
+    projection::{MediaClass, Observation, Projection, text_fields},
+    registry::{SourceDefinition, numeric_key},
+};
+
+pub static SOURCES: [SourceDefinition; 2] = [source("example.left"), source("example.right")];
+
+static FIXTURE: Fixture = Fixture;
+
+struct Fixture;
+
+pub const fn source(namespace: &'static str) -> SourceDefinition {
+    SourceDefinition {
+        namespace,
+        domains: &["item", "part"],
+        open,
+        record_key: numeric_key,
+        projection: &FIXTURE,
+        projection_id: "fixture",
+        projection_revision: 1,
+    }
+}
+
+pub fn install() {
+    crate::registry::install(&SOURCES);
+}
+
+fn open() -> Result<Box<dyn Source>> {
+    bail!("fixture sources have no upstream to synchronize")
+}
+
+impl Projection for Fixture {
+    fn describe<'a>(
+        &self,
+        observation: &mut Observation<'a>,
+        payload: &'a Value,
+        _kind: &'a str,
+        id: &str,
+    ) -> Result<()> {
+        observation.validate_id(id, payload["id"].as_u64())?;
+        observation.kind = payload["kind"].as_str();
+        observation.status = payload["status"].as_str();
+        observation.first_date = payload["first_date"].as_str().map(str::to_owned);
+        observation.source_url = payload["source_url"].as_str().map(str::to_owned);
+        observation.poster_url = payload["poster"].as_str().map(str::to_owned);
+        observation.add_titles(text_fields(payload, &["title", "native_title"]));
+        observation.add_count("episode", payload["episodes"].as_u64());
+        observation.add_count("chapter", payload["chapters"].as_u64());
+        Ok(())
+    }
+
+    fn media_class(&self, kind: &str) -> Option<MediaClass> {
+        match kind {
+            "film" | "show" => "video".parse().ok(),
+            "book" => "print".parse().ok(),
+            _ => None,
+        }
+    }
+
+    fn targets(&self, kind: &str) -> &'static [&'static str] {
+        match kind {
+            "show" => &["episode"],
+            "book" => &["chapter"],
+            _ => &[],
+        }
+    }
+
+    fn fixtures(&self) -> Vec<(&'static str, Value)> {
+        vec![
+            (
+                "item:1",
+                json!({"id":1,"kind":"film","title":"Film","first_date":"2025-01-01"}),
+            ),
+            (
+                "item:2",
+                json!({"id":2,"kind":"show","title":"Show","episodes":2,"status":"finished"}),
+            ),
+            (
+                "item:7",
+                json!({"id":7,"kind":"book","title":"Book","chapters":3}),
+            ),
+        ]
+    }
+}

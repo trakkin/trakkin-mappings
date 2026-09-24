@@ -15,6 +15,7 @@ sqlx = { workspace = true, features = ["macros", "migrate", "runtime-tokio", "sq
 thiserror.workspace = true
 trakkin-mappings-corpus.workspace = true
 trakkin-mappings-language.workspace = true
+trakkin-mappings-source.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

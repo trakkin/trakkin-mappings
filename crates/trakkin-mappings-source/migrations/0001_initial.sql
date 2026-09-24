@@ -19,6 +19,10 @@ CREATE TABLE ingestion.records (
     PRIMARY KEY (source, key)
 );
 
+CREATE INDEX records_projection_cursor ON ingestion.records (
+    source, revision, key
+);
+
 CREATE INDEX records_reconciliation
 ON ingestion.records (source, domain, key) WHERE NOT deleted;
 
@@ -41,3 +45,50 @@ CREATE TABLE ingestion.pending_discovery (
     )
 );
 
+CREATE TABLE ingestion.projection_cursor (
+    source text PRIMARY KEY REFERENCES ingestion.sources (source),
+    fingerprint text NOT NULL,
+    revision bigint NOT NULL DEFAULT 0,
+    key text,
+    rebuilding boolean NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE ingestion.projections (
+    source text NOT NULL,
+    key text NOT NULL,
+    revision bigint NOT NULL,
+    state text NOT NULL,
+    display_title text,
+    search_terms tsvector NOT NULL,
+    document json NOT NULL,
+    PRIMARY KEY (source, key)
+);
+
+CREATE FUNCTION ingestion.native_reference(source text, key text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT source || '://' || overlay(key PLACING '/' FROM strpos(key, ':') FOR 1)
+$$;
+
+CREATE VIEW ingestion.native_projection AS
+SELECT
+    p.*,
+    ingestion.native_reference(source, key) AS reference
+FROM ingestion.projections p;
+
+CREATE INDEX native_projection_terms ON ingestion.projections USING gin (
+    search_terms
+);
+CREATE INDEX native_projection_ref ON ingestion.projections (
+    ingestion.native_reference(source, key)
+);
+
+CREATE VIEW ingestion.current_native AS
+SELECT projection.*
+FROM ingestion.native_projection projection
+WHERE EXISTS (
+    SELECT 1 FROM ingestion.records r
+    WHERE
+        (r.source, r.key, r.revision)
+        = (projection.source, projection.key, projection.revision)
+        AND NOT r.deleted
+);

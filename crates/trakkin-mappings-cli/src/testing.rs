@@ -59,9 +59,8 @@ impl Runner {
 
         for source in self.sources {
             let namespace = source.namespace;
-            let key = format!("{}:1", source.domains[0]);
-            let key = key.as_str();
-            let payload = json!({"id": 1});
+            let records = source.projection.fixtures();
+            let key = records[0].0;
             let mut store = PostgresStore::connect(url, namespace, source.domains).unwrap();
             store.begin().unwrap();
 
@@ -74,9 +73,9 @@ impl Runner {
             assert!(!missing.status.success());
             assert!(String::from_utf8_lossy(&missing.stderr).contains(key));
 
-            publish(&mut store, &[(key, payload.clone())]);
+            publish(&mut store, &records);
             let live = read(&["show", namespace, key]);
-            assert_eq!(live["record"]["payload"], payload);
+            assert_eq!(live["record"]["payload"], records[0].1);
             assert_eq!(live["record"]["deleted"], false);
 
             let deletion = Update::deletion(&json!({"reason": "missing"}), json!({})).unwrap();

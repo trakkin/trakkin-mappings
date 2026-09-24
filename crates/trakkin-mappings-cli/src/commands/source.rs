@@ -6,13 +6,15 @@ use clap::{
     builder::{PossibleValuesParser, TypedValueParser},
 };
 use serde_json::json;
+use trakkin_mappings_language::NativeRef;
 use trakkin_mappings_source::{
     SyncOptions,
+    projection::{Observation, domains, observation_key},
     registry::{SourceDefinition, definition, registered},
-    storage::PostgresStore,
+    storage::{PostgresStore, index_native, rebuild_native, with_observations},
 };
 
-use super::database_url;
+use super::{database_url, io::write_json};
 
 #[derive(Args)]
 pub struct Command {
@@ -29,6 +31,16 @@ pub struct Command {
 
 #[derive(Subcommand)]
 enum Action {
+    #[command(about = "Index saved records for search and matching")]
+    Index {
+        #[arg(value_parser = source_parser())]
+        source: &'static SourceDefinition,
+        #[arg(
+            long,
+            help = "Rebuild the index from saved records without fetching them again"
+        )]
+        rebuild: bool,
+    },
     #[command(about = "Sync a source. An interrupted sync resumes by default")]
     Sync {
         #[arg(value_parser = source_parser())]
@@ -56,6 +68,18 @@ enum Action {
         #[arg(value_parser = source_parser())]
         source: &'static SourceDefinition,
         key: String,
+    },
+    #[command(about = "Show the catalog metadata derived from a saved record")]
+    Project { reference: NativeRef },
+    #[command(about = "Search the current index by title or exact ID")]
+    Search {
+        #[arg(value_parser = source_parser())]
+        source: &'static SourceDefinition,
+        query: String,
+        #[arg(long, default_value = "")]
+        after: String,
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
     },
 }
 
@@ -86,6 +110,21 @@ fn select_domains(source: &SourceDefinition, selected: Option<&str>) -> Result<V
 impl Command {
     pub fn run(self) -> Result<()> {
         let value = match self.action {
+            Action::Index { source, rebuild } => {
+                let url = database_url(self.database_url)?;
+                return index(&url, source.namespace, rebuild);
+            }
+            Action::Project { reference } => {
+                return project(self.database_url, &reference);
+            }
+            Action::Search {
+                source,
+                query,
+                after,
+                limit,
+            } => {
+                return search(self.database_url, source.namespace, &query, &after, limit);
+            }
             Action::Sync {
                 source,
                 full,
@@ -117,7 +156,66 @@ impl Command {
     }
 }
 
+fn index(url: &str, source: &str, rebuild: bool) -> Result<()> {
+    if rebuild {
+        rebuild_native(url, source)?;
+    } else {
+        index_native(url, source)?;
+    }
+    eprintln!("Indexed {source}");
+    Ok(())
+}
+
 fn open_storage(url: &str, source: &SourceDefinition, domains: &[&str]) -> Result<PostgresStore> {
     PostgresStore::connect(url, source.namespace, domains)
         .with_context(|| format!("Open ingestion storage for {}", source.namespace))
+}
+
+fn project(url: Option<String>, reference: &NativeRef) -> Result<()> {
+    if domains(reference.namespace()).is_none() {
+        return write_json(&json!({"reference": reference, "state": "unmirrored"}));
+    }
+    let key = observation_key(reference)?;
+    let projected = with_observations(&database_url(url)?, |reader| {
+        match reader.get(reference.namespace(), &key)? {
+            Some(record) => Ok(serde_json::to_value(Observation::project(
+                reference, &record,
+            )?)?),
+            None => Ok(json!({"reference": reference, "state": "unacquired"})),
+        }
+    })?;
+    write_json(&projected)
+}
+
+fn search(
+    url: Option<String>,
+    namespace: &str,
+    query: &str,
+    after: &str,
+    limit: usize,
+) -> Result<()> {
+    use trakkin_mappings_source::storage::{
+        catalog::Catalog,
+        native_search::{NativeSearch, SearchCursor, search_term},
+    };
+    let query = NativeSearch::plain(search_term(query).map_err(anyhow::Error::msg)?)
+        .in_namespace(namespace);
+    let url = database_url(url)?;
+    let after: Option<SearchCursor> = if after.is_empty() {
+        None
+    } else {
+        Some(serde_json::from_str(after)?)
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let pool = sqlx::PgPool::connect(&url).await?;
+            let catalog = Catalog::new(pool);
+            let page = catalog
+                .search_page(&query, after.as_ref(), u32::try_from(limit)?)
+                .await?;
+            let next = page.next.as_ref().map(serde_json::to_string).transpose()?;
+            write_json(&json!({"records":page.records,"next":next}))
+        })
 }

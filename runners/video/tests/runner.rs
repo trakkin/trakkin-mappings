@@ -6,6 +6,11 @@ const RUNNER: Runner = Runner {
 };
 
 #[test]
+fn every_source_projects_its_fixtures() {
+    trakkin_mappings_source::testing::conformance(RUNNER.sources);
+}
+
+#[test]
 fn status_and_show_read_live_and_deleted_records_without_credentials() {
     RUNNER.check_reads();
 }

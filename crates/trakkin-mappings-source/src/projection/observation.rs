@@ -1,0 +1,144 @@
+use std::collections::BTreeMap;
+
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use trakkin_mappings_language::NativeRef;
+
+use super::{MediaClass, native_parts, public_https_url, related_reference, release_date};
+use crate::storage::Record;
+
+#[derive(Debug, Serialize)]
+pub struct Observation<'a> {
+    pub reference: &'a NativeRef,
+    pub native_id: &'a str,
+    pub revision: i64,
+    pub hash: &'a str,
+    pub state: State,
+    pub kind: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_class: Option<MediaClass>,
+    pub targets: &'static [&'static str],
+    pub titles: Vec<&'a str>,
+    pub first_date: Option<String>,
+    pub last_date: Option<String>,
+    pub year: Option<u64>,
+    pub status: Option<&'a str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub counts: BTreeMap<&'static str, u64>,
+    pub relations: Vec<Relation<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    pub poster_url: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Relation<'a> {
+    pub kind: &'a str,
+    pub reference: NativeRef,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Present,
+    Deleted,
+    Invalid,
+}
+
+impl<'a> Observation<'a> {
+    pub fn project(reference: &'a NativeRef, record: &'a Record) -> Result<Self> {
+        let (source, kind, id) = native_parts(reference)?;
+        ensure!(
+            record.key == source.key(kind, id)?,
+            "observation does not match {reference}"
+        );
+        let mut observation = Self {
+            reference,
+            native_id: id,
+            revision: record.revision,
+            hash: &record.hash,
+            state: State::Deleted,
+            kind: None,
+            media_class: None,
+            targets: &[],
+            titles: Vec::new(),
+            first_date: None,
+            last_date: None,
+            year: None,
+            status: None,
+            counts: BTreeMap::new(),
+            relations: Vec::new(),
+            source_url: None,
+            poster_url: None,
+        };
+        if record.deleted {
+            return Ok(observation);
+        }
+        observation.state = State::Present;
+        observation.kind = Some(kind);
+        source
+            .projection
+            .describe(&mut observation, &record.payload, kind, id)?;
+        if let Some(kind) = observation.kind {
+            observation.media_class = source.projection.media_class(kind);
+            observation.targets = source.projection.targets(kind);
+        }
+        observation.source_url = observation.source_url.as_deref().and_then(public_https_url);
+        observation.first_date = observation
+            .first_date
+            .as_deref()
+            .and_then(release_date)
+            .map(str::to_owned);
+        observation.last_date = observation
+            .last_date
+            .as_deref()
+            .and_then(release_date)
+            .map(str::to_owned);
+        observation.year = observation
+            .year
+            .or_else(|| observation.first_date.as_deref()?.get(..4)?.parse().ok())
+            .filter(|year| (1000..=9999).contains(year));
+        observation
+            .relations
+            .sort_unstable_by(|a, b| (a.kind, &a.reference).cmp(&(b.kind, &b.reference)));
+        observation
+            .relations
+            .dedup_by(|a, b| a.kind == b.kind && a.reference == b.reference);
+        Ok(observation)
+    }
+
+    pub fn validate_id(&self, expected: &str, actual: Option<impl ToString>) -> Result<()> {
+        ensure!(
+            actual.is_some_and(|id| id.to_string() == expected),
+            "saved payload ID does not match {}",
+            self.reference
+        );
+        Ok(())
+    }
+
+    pub fn add_count(&mut self, unit: &'static str, count: Option<u64>) {
+        if let Some(count) = count.filter(|&count| count > 0) {
+            self.counts.insert(unit, count);
+        }
+    }
+
+    pub fn add_titles(&mut self, titles: impl IntoIterator<Item = &'a str>) {
+        for title in titles {
+            if !title.trim().is_empty() && !self.titles.contains(&title) {
+                self.titles.push(title);
+            }
+        }
+    }
+
+    pub fn add_relation(&mut self, label: &'a Value, kind: &str, id: &Value) {
+        if let (Some(kind_label), Some(id)) = (label.as_str(), id.as_u64())
+            && let Some(reference) = related_reference(self.reference, kind, id)
+        {
+            self.relations.push(Relation {
+                kind: kind_label,
+                reference,
+            });
+        }
+    }
+}

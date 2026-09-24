@@ -39,6 +39,10 @@ fn stage_rows(
     Ok(())
 }
 
+pub(super) fn ingestion_client(url: &str) -> Result<Session> {
+    Session::connect(url)
+}
+
 impl PostgresStore {
     pub fn connect(url: &str, source: &str, domains: &[&str]) -> Result<Self> {
         ensure!(!source.is_empty(), "Source must not be empty");
@@ -58,7 +62,7 @@ impl PostgresStore {
                 "Invalid acquisition domain"
             );
         }
-        let mut client = Session::connect(url)?;
+        let mut client = ingestion_client(url)?;
         let mut transaction = client.transaction()?;
         transaction
             .execute(

@@ -40,7 +40,9 @@ fn standalone_cli_does_not_advertise_or_silently_skip_source_operations() {
         assert!(help.contains(name));
     }
     assert!(!help.contains("  source "));
-    assert!(!run(&["source", "sync", "a"], "").status.success());
+    let result = run(&["source", "project", "a://one"], "");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("requires a runner"));
 }
 
 #[test]

@@ -1,5 +1,6 @@
 mod content;
 pub mod http;
+pub mod projection;
 pub mod registry;
 mod requests;
 mod source;

@@ -7,6 +7,7 @@ use std::{
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
     Source,
+    registry::install,
     testing::{self, Reply, reply, server},
 };
 
@@ -17,6 +18,8 @@ use crate::AniList;
 
 #[test]
 fn each_query_and_rate_limit_retry_gets_its_own_pacing_slot() {
+    install(&[crate::ANIME]);
+
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let handle = thread::spawn(move || {
@@ -53,6 +56,7 @@ fn each_query_and_rate_limit_retry_gets_its_own_pacing_slot() {
 
 #[test]
 fn mixed_fetches_preserve_request_order_after_failure() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         reply("\"ids\":[2,1]", json!({"errors":[{"status":403}]})),
         reply(
@@ -72,6 +76,7 @@ fn mixed_fetches_preserve_request_order_after_failure() {
 
 #[test]
 fn payload_pages_are_bounded_and_use_disjoint_first_pages() {
+    install(&[crate::ANIME]);
     let media: Vec<_> = (1..=551).map(|media_id| json!({"id":media_id})).collect();
     let (endpoint, handle) = server(
         media
@@ -93,6 +98,7 @@ fn payload_pages_are_bounded_and_use_disjoint_first_pages() {
 
 #[test]
 fn single_and_bulk_fetches_preserve_native_relationships() {
+    install(&[crate::ANIME]);
     let record = json!({
         "id":1, "type":"ANIME", "bannerImage":"https://example.org/banner.png",
         "nextAiringEpisode":{"id":123,"episode":2,"airingAt":1800000000},
@@ -116,6 +122,7 @@ fn single_and_bulk_fetches_preserve_native_relationships() {
 
 #[test]
 fn batch_omissions_require_individual_confirmation() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         reply("MediaBatch", media_response(&[json!({"id":2})])),
         Reply {
@@ -135,6 +142,7 @@ fn batch_omissions_require_individual_confirmation() {
 
 #[test]
 fn omitted_batch_record_can_still_exist() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         reply("MediaBatch", media_response(&[])),
         reply("MediaDetail", json!({"data":{"Media":{"id":1}}})),
@@ -149,6 +157,7 @@ fn omitted_batch_record_can_still_exist() {
 
 #[test]
 fn pages_reject_errors_unexpected_ids_duplicates_and_missing_data() {
+    install(&[crate::ANIME]);
     for body in [
         json!({"errors":[{"message":"failed"}],"data":{"Page":{"media":[]}}}),
         json!({"data":{"Page":{"media":[{"id":999}]}}}),
@@ -164,6 +173,7 @@ fn pages_reject_errors_unexpected_ids_duplicates_and_missing_data() {
 
 #[test]
 fn invalid_and_duplicate_fetch_keys_fail_without_requests() {
+    install(&[crate::ANIME]);
     let mut provider = anime_provider("http://127.0.0.1:1");
     for key in [
         "movie:1",
@@ -181,6 +191,7 @@ fn invalid_and_duplicate_fetch_keys_fail_without_requests() {
 
 #[test]
 fn requires_confirmed_missing_media_before_tombstoning() {
+    install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         reply("MediaBatch", media_response(&[])),
         Reply {

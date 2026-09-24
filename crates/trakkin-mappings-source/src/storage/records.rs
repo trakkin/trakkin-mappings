@@ -1,9 +1,33 @@
 use anyhow::{Result, ensure};
 use sqlx::{Row, postgres::PgRow};
 
-use super::{MAX_BATCH_BYTES, PostgresStore, Record};
+use super::{MAX_BATCH_BYTES, PostgresStore, Record, session::Transaction};
 
 const PAGE_BYTES: i64 = MAX_BATCH_BYTES as i64;
+
+pub(super) struct Page {
+    pub records: Vec<Record>,
+    pub complete: bool,
+}
+
+macro_rules! page_query {
+    ($records:literal, $order:literal) => {
+        concat!(
+            "WITH picked AS (", $records, " ORDER BY ", $order, " LIMIT $2::bigint + 1
+             ), sized AS (
+                 SELECT p.key, p.revision, p.hash, p.deleted, p.metadata, p.payload,
+                        row_number() OVER page = 1 OR
+                        sum(octet_length(p.payload::text)::bigint + octet_length(p.metadata::text)) OVER page <= $3::bigint AS fits
+                 FROM picked p
+                 WINDOW page AS (ORDER BY ", $order, ")
+             )
+             SELECT key, revision, hash, deleted, fits,
+                    CASE WHEN fits THEN payload END AS payload,
+                    CASE WHEN fits THEN metadata END AS metadata
+             FROM sized ORDER BY ", $order
+        )
+    };
+}
 
 impl Record {
     pub(super) fn read(row: &PgRow) -> Result<Self> {
@@ -15,6 +39,52 @@ impl Record {
             payload: row.try_get("payload")?,
             metadata: row.try_get("metadata")?,
         })
+    }
+}
+
+impl Page {
+    fn decode(rows: Vec<PgRow>, limit: usize) -> Result<Self> {
+        let fetched = rows.len();
+        let mut records = Vec::with_capacity(fetched.min(limit));
+        for row in rows.iter().take(limit) {
+            if !row.try_get::<bool, _>("fits")? {
+                break;
+            }
+            records.push(Record::read(row)?);
+        }
+        Ok(Self {
+            complete: records.len() == fetched,
+            records,
+        })
+    }
+}
+
+impl Transaction<'_> {
+    pub(super) fn projection_page(
+        &mut self,
+        source: &str,
+        after_revision: i64,
+        after_key: Option<&str>,
+        through: i64,
+        limit: usize,
+    ) -> Result<Page> {
+        let rows = self.query(
+            page_query!(
+                "SELECT key, revision, hash, deleted, payload, metadata FROM ingestion.records
+                 WHERE source=$1 AND revision BETWEEN $4 AND $6
+                   AND (revision>$4 OR ($5::text IS NOT NULL AND key>$5))",
+                "revision, key"
+            ),
+            &[
+                &source,
+                &(limit as i64),
+                &PAGE_BYTES,
+                &after_revision,
+                &after_key,
+                &through,
+            ],
+        )?;
+        Page::decode(rows, limit)
     }
 }
 
@@ -39,17 +109,11 @@ impl PostgresStore {
             "Limit must be between 1 and 1000"
         );
         let rows = self.client.query(
-            "WITH picked AS (
-                 SELECT key, revision, hash, deleted, payload, metadata FROM ingestion.records
-                 WHERE source=$1 AND domain=ANY($4) AND key>$5 AND ($6 OR NOT deleted)
-                 ORDER BY key LIMIT $2
-             ), sized AS (
-                 SELECT p.*, row_number() OVER page = 1 OR
-                        sum(octet_length(p.payload::text)::bigint + octet_length(p.metadata::text)) OVER page <= $3::bigint AS fits
-                 FROM picked p
-                 WINDOW page AS (ORDER BY key)
-             )
-             SELECT key, revision, hash, deleted, payload, metadata FROM sized WHERE fits ORDER BY key",
+            page_query!(
+                "SELECT key, revision, hash, deleted, payload, metadata FROM ingestion.records
+                 WHERE source=$1 AND domain=ANY($4) AND key>$5 AND ($6 OR NOT deleted)",
+                "key"
+            ),
             &[
                 &self.source,
                 &(limit as i64),
@@ -59,7 +123,7 @@ impl PostgresStore {
                 &include_deleted,
             ],
         )?;
-        rows.iter().map(Record::read).collect()
+        Ok(Page::decode(rows, limit)?.records)
     }
 
     pub fn validate(&mut self) -> Result<u64> {

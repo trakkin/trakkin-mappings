@@ -5,8 +5,9 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_corpus::Commit;
-use trakkin_mappings_index::{Browse, search_term};
+use trakkin_mappings_index::Browse;
 use trakkin_mappings_language::{Digest, Meaning};
+use trakkin_mappings_source::storage::native_search::search_term;
 
 use crate::{
     presentation::{Correspondence, Row, SEGMENT_PAGE_SIZE, correspondence},
@@ -189,7 +190,7 @@ impl Search {
 async fn page(app: WebState, search: Search, id: Option<Digest>) -> WebResult<Json<Explore>> {
     let status = app.index.status().await?;
     let visible = status.as_ref().and_then(|s| s.visible.clone());
-    let term = search_term(&search.q).map_err(index_error)?;
+    let term = search_term(&search.q).map_err(WebError::bad)?;
     let limit = page_size(search.limit).to_string();
     let mut params = search.params(visible.as_ref());
     params.push(("limit", &limit));

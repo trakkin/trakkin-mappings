@@ -65,7 +65,6 @@ pub(crate) fn index_error(error: trakkin_mappings_index::Error) -> WebError {
         trakkin_mappings_index::Error::Conflict(_) => {
             WebError::conflict("The corpus changed. Return to Explore to start a new search.")
         }
-        trakkin_mappings_index::Error::Invalid(message) => WebError::bad(message),
         _ => error.into(),
     }
 }
