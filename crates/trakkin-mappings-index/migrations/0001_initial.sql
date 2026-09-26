@@ -7,7 +7,8 @@ CREATE TABLE corpus.state (
     visible TEXT,
     observed TEXT,
     observed_at TIMESTAMPTZ,
-    assertion_count BIGINT NOT NULL DEFAULT 0
+    assertion_count BIGINT NOT NULL DEFAULT 0,
+    source_counts JSONB NOT NULL DEFAULT '{}'
 );
 
 CREATE TABLE corpus.assertion (
@@ -24,6 +25,8 @@ CREATE TABLE corpus.assertion (
     ) STORED,
     operator TEXT NOT NULL,
     mode TEXT NOT NULL,
+    left_sources TEXT [] NOT NULL,
+    right_sources TEXT [] NOT NULL,
     shapes TEXT [] NOT NULL
 );
 

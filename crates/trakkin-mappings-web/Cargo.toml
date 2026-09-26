@@ -21,7 +21,7 @@ tower-http = { version = "0.7.1", features = ["set-header"] }
 trakkin-mappings-corpus.workspace = true
 trakkin-mappings-index.workspace = true
 trakkin-mappings-language = { workspace = true, features = ["schema"] }
-trakkin-mappings-source.workspace = true
+trakkin-mappings-source = { workspace = true, features = ["schema"] }
 trakkin-web.workspace = true
 utoipa.workspace = true
 

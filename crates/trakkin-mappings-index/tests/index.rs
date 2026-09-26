@@ -23,6 +23,48 @@ fn shard(records: &[&str]) -> String {
 }
 
 #[test]
+fn mapping_counts_follow_the_published_revision() {
+    with_index(async |index, _| {
+        let repo = Repository::example();
+        repo.write(
+            SHARD,
+            shard(&[
+                "a://9 :: episode(episode=2) <=> b://9\n",
+                "# Different entries\na://8 !<=> b://8\n",
+                "a://season :: episode(episode=1..12) <=> b://season :: episode(episode=1..12)\n",
+                "# Disputed seventh episode\na://7 !<=> b://7\n",
+            ]),
+        );
+        repo.write(
+            "mappings/a/12/3.trk",
+            "a://7 <=> a://season :: episode(episode=7)\n",
+        );
+        repo.write(
+            "mappings/b/12/3.trk",
+            "b://7 <=> b://season :: episode(episode=7)\n",
+        );
+        repo.commit();
+        let mut corpus = Corpus::local(repo.git.clone(), "refs/heads/main", "example").unwrap();
+        index
+            .bind("example", &corpus.location(), false)
+            .await
+            .unwrap();
+        index.refresh(&mut corpus, false).await.unwrap();
+        let counts = index.mapping_counts().await.unwrap().unwrap();
+        assert_eq!(counts.total, 6);
+        assert_eq!(counts.by_source, [("a".into(), 5), ("b".into(), 5)].into());
+
+        fs::remove_file(repo.path(SHARD)).unwrap();
+        fs::remove_file(repo.path("mappings/b/12/3.trk")).unwrap();
+        repo.commit();
+        index.refresh(&mut corpus, false).await.unwrap();
+        let counts = index.mapping_counts().await.unwrap().unwrap();
+        assert_eq!(counts.total, 1);
+        assert_eq!(counts.by_source, [("a".into(), 1)].into());
+    });
+}
+
+#[test]
 fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
     trakkin_mappings_source::registry::install(&[]);
     with_index(async |index, pool| {

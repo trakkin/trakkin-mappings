@@ -15,8 +15,18 @@ tokio::task_local! { static RUN: Definitions; }
 #[cfg(any(test, feature = "testing"))]
 thread_local! { static FIXTURE: std::cell::Cell<Definitions> = std::cell::Cell::default(); }
 
+#[derive(Clone, Copy, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct Attribution {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub note: &'static str,
+}
+
 pub struct SourceDefinition {
     pub namespace: &'static str,
+    pub icon_url: Option<&'static str>,
+    pub attribution: Option<Attribution>,
     pub domains: &'static [&'static str],
     pub open: fn() -> Result<Box<dyn Source>>,
     pub record_key: fn(&str, &str) -> Result<String>,

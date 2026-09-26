@@ -16,6 +16,8 @@ struct Fixture;
 pub const fn source(namespace: &'static str) -> SourceDefinition {
     SourceDefinition {
         namespace,
+        icon_url: None,
+        attribution: None,
         domains: &["item", "part"],
         open,
         record_key: numeric_key,

@@ -12,6 +12,8 @@ export function scrollPosition(base: string, name: string) {
 
 export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url">) {
   const { searchParams } = url;
+  const section = route.id === "/entity" || route.id === "/mapping/[id]" ? "/" : route.id;
+  if (section !== "/") return `page:${url.pathname}:${searchParams}`;
   const values = ["context", "q", "cursor"].map((key) => {
     const value = searchParams.get(key);
     if (key === "context") return value ?? (route.id === "/entity" ? "catalog" : "mappings");

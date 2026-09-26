@@ -30,7 +30,8 @@ pub(crate) fn router(app: WebState) -> Router {
     let router = Router::new()
         .route("/api/explore", get(explore::explore))
         .route("/api/entity", get(explore::entity))
-        .route("/api/mapping/{id}", get(explore::mapping));
+        .route("/api/mapping/{id}", get(explore::mapping))
+        .route("/api/sources", get(explore::sources));
     app.public_url
         .mount(router)
         .route("/livez", get(health::livez))

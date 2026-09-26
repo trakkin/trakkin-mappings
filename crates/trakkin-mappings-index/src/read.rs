@@ -1,9 +1,20 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::Serialize;
-use trakkin_mappings_language::{Alignment, Composition, Digest, Meaning, Statement};
+use trakkin_mappings_language::{
+    Alignment, Composition, Digest, EVALUATION_REVISION, Expression, Meaning, Statement,
+};
 use trakkin_mappings_source::storage::catalog;
 
 use super::Index;
 use crate::{Commit, Result};
+
+#[derive(Default, sqlx::FromRow)]
+pub struct MappingCounts {
+    pub total: i64,
+    #[sqlx(json)]
+    pub by_source: BTreeMap<String, i64>,
+}
 
 #[derive(Debug, Default)]
 pub struct Browse<'a> {
@@ -27,12 +38,24 @@ pub struct BrowseRow {
     pub shapes: Vec<String>,
 }
 
-pub(super) struct Facets {
+pub(super) struct Facets<'a> {
     pub mode: &'static str,
+    pub left: Vec<&'a str>,
+    pub right: Vec<&'a str>,
     pub shapes: Vec<&'static str>,
 }
 
 impl Index {
+    pub async fn mapping_counts(&self) -> Result<Option<MappingCounts>> {
+        Ok(sqlx::query_as(
+            "SELECT assertion_count AS total, source_counts AS by_source
+             FROM corpus.state WHERE visible IS NOT NULL AND evaluator = $1",
+        )
+        .bind(EVALUATION_REVISION)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     pub async fn browse(&self, filter: &Browse<'_>, limit: u32) -> Result<BrowsePage> {
         let limit = limit.clamp(1, 100);
         let mut tx = self.read_transaction().await?;
@@ -54,8 +77,16 @@ impl Index {
     }
 }
 
-impl Facets {
-    pub fn new(statement: &Statement, meaning: &Meaning) -> Self {
+impl<'a> Facets<'a> {
+    pub fn new(statement: &'a Statement, meaning: &Meaning) -> Self {
+        let sources = |side: &'a Expression| {
+            side.selections
+                .iter()
+                .map(|s| s.root.namespace())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        };
         let mut shapes = Vec::new();
         if statement.selections().any(|s| s.selector.is_some()) {
             shapes.push("structural");
@@ -77,6 +108,8 @@ impl Facets {
                 Alignment::Collective => "collective",
                 Alignment::Positional(_) => "positional",
             },
+            left: sources(&statement.left),
+            right: sources(&statement.right),
             shapes,
         }
     }

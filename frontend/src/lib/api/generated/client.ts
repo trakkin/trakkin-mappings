@@ -1,4 +1,10 @@
 import { generatedFetch } from "../client.ts";
+export interface Attribution {
+  name: string;
+  note: string;
+  url: string;
+}
+
 export type Context = (typeof Context)[keyof typeof Context];
 
 export const Context = {
@@ -137,6 +143,20 @@ export interface Problem {
   message: string;
 }
 
+export interface SourceSummary {
+  attribution: null | Attribution;
+  icon_url: string | null;
+  items: number;
+  mappings: number;
+  namespace: string;
+  published: boolean;
+}
+
+export interface Sources {
+  mappings: number | null;
+  sources: SourceSummary[];
+}
+
 export type GetEntityParams = {
   q?: string;
   context?: Context;
@@ -246,6 +266,20 @@ export const getMapping = async (
   options?: Parameters<typeof generatedFetch>[1],
 ): Promise<Explore> => {
   return generatedFetch<Explore>(getGetMappingUrl(id, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSourcesUrl = () => {
+  return `/api/sources`;
+};
+
+/**
+ * @summary List ingested item counts, reviewed mapping counts and data providers
+ */
+export const listSources = async (options?: Parameters<typeof generatedFetch>[1]): Promise<Sources> => {
+  return generatedFetch<Sources>(getListSourcesUrl(), {
     ...options,
     method: "GET",
   });

@@ -35,10 +35,10 @@ async fn seed(pool: &PgPool, count: i32) {
     sqlx::raw_sql(r#"
 INSERT INTO corpus.assertion (
     id, record_token, meaning, path, source, payload, statement, authored_statement,
-    operator, mode, shapes
+    operator, mode, left_sources, right_sources, shapes
 )
 SELECT id, '', '', '', '', '', CASE WHEN i = 4 THEN 'sparse' ELSE '' END,
-       'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{direct}'
+       'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{a}', '{b}', '{direct}'
 FROM fixture;
 INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
 INSERT INTO ingestion.records (source, key, revision, hash, payload, deleted, metadata)

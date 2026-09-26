@@ -30,6 +30,12 @@ pub struct Catalog {
     pool: PgPool,
 }
 
+#[derive(Default)]
+pub struct SourceStats {
+    pub items: i64,
+    pub published: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NativeDocument {
     pub reference: NativeRef,
@@ -278,6 +284,28 @@ impl Catalog {
         };
         tx.commit().await?;
         Ok(page)
+    }
+
+    pub async fn source_stats(&self) -> Result<BTreeMap<String, SourceStats>> {
+        let mut tx = self.read().await?;
+        let mut sources = BTreeMap::new();
+        if installed(&mut tx).await? {
+            let rows: Vec<(String, i64, bool)> = sqlx::query_as(
+                "SELECT s.source, s.item_count, p.revision IS NOT NULL AS published
+                 FROM ingestion.sources s
+                 LEFT JOIN ingestion.projection_cursor p USING (source)",
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            for (source, items, published) in rows {
+                sources.insert(source, SourceStats { items, published });
+            }
+        }
+        tx.commit().await?;
+        for source in registered() {
+            sources.entry(source.namespace.into()).or_default();
+        }
+        Ok(sources)
     }
 
     async fn read(&self) -> Result<Transaction<'_, Postgres>> {

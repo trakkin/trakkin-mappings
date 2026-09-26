@@ -3,7 +3,7 @@ mod read;
 mod search;
 
 pub use error::{Error, Result};
-pub use read::{Browse, BrowsePage, BrowseRow};
+pub use read::{Browse, BrowsePage, BrowseRow, MappingCounts};
 
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_corpus::{Assertion, Commit, Corpus, Location, Snapshot, indexed_references};
@@ -175,11 +175,22 @@ impl Index {
                     .await?;
             }
             sqlx::query(
-                "UPDATE corpus.state
-                 SET
+                "WITH mapped AS (
+                     SELECT DISTINCT id, unnest(left_sources || right_sources) AS source
+                     FROM corpus.assertion
+                 ),
+
+                 counts AS (
+                     SELECT source, count(*) AS mappings FROM mapped GROUP BY source
+                 )
+
+                 UPDATE corpus.state SET
                      visible = $1,
                      evaluator = $2,
-                     assertion_count = (SELECT count(*) FROM corpus.assertion)",
+                     assertion_count = (SELECT count(*) FROM corpus.assertion),
+                     source_counts = (
+                         SELECT coalesce(jsonb_object_agg(source, mappings), '{}') FROM counts
+                     )",
             )
             .bind(next.commit().as_str())
             .bind(EVALUATION_REVISION)
@@ -332,7 +343,7 @@ impl Index {
     ) -> Result<()> {
         let mut query = QueryBuilder::new(
             "INSERT INTO corpus.assertion (id, record_token, meaning, path, source, payload,
-             statement, authored_statement, operator, mode, shapes) ",
+             statement, authored_statement, operator, mode, left_sources, right_sources, shapes) ",
         );
         let meanings: Vec<_> = rows
             .iter()
@@ -353,6 +364,8 @@ impl Index {
                     .push_bind(assertion.record.authored_statement())
                     .push_bind(statement.operator.as_str())
                     .push_bind(facets.mode)
+                    .push_bind(facets.left)
+                    .push_bind(facets.right)
                     .push_bind(facets.shapes);
             },
         );

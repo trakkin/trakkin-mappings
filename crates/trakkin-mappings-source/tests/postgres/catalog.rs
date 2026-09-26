@@ -1,11 +1,13 @@
+use std::collections::BTreeMap;
+
 use serde_json::json;
 use trakkin_mappings_source::{
     Mode, SyncOptions,
-    storage::{catalog::Catalog, native_search::NativeSearch},
+    storage::{Update, catalog::Catalog, native_search::NativeSearch},
     testing::publish,
 };
 
-use super::{Fixture, database, inspection_connection, reopen};
+use super::{Fixture, commit, database, inspection_connection, reopen};
 
 #[test]
 fn catalog_reads_all_published_sources_without_local_adapters() {
@@ -61,6 +63,10 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
             catalog.sources().await.unwrap(),
             ["test.catalog", "test.other"]
         );
+        let stats = catalog.source_stats().await.unwrap();
+        assert_eq!(stats["test.catalog"].items, 2);
+        assert_eq!(stats["test.other"].items, 1);
+        assert!(!stats["test.catalog"].published);
         assert_eq!(search("sky").await, 3);
         assert_eq!(search("Bl sk").await, 3);
         assert_eq!(search("sky blues").await, 0);
@@ -100,6 +106,52 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
         .unwrap();
         assert_eq!(reference, "test.other://media/region:42");
     });
+    writer.begin().unwrap();
+    commit(
+        &mut writer,
+        BTreeMap::from([
+            (
+                "media:1".into(),
+                Update::record(&json!({"updated":true}), json!({})).unwrap(),
+            ),
+            (
+                "episode:2".into(),
+                Update::deletion(&json!({}), json!({})).unwrap(),
+            ),
+        ]),
+    )
+    .unwrap();
+    writer.finish().unwrap();
+    let stats = runtime.block_on(catalog.source_stats()).unwrap();
+    assert_eq!(stats["test.catalog"].items, 1);
+    assert_eq!(stats["test.other"].items, 1);
+
+    writer.begin().unwrap();
+    commit(
+        &mut writer,
+        BTreeMap::from([
+            (
+                "media:1".into(),
+                Update {
+                    content: None,
+                    metadata: json!({"seen": true}),
+                },
+            ),
+            (
+                "episode:2".into(),
+                Update::record(&json!({}), json!({})).unwrap(),
+            ),
+            (
+                "media:3".into(),
+                Update::deletion(&json!({}), json!({})).unwrap(),
+            ),
+        ]),
+    )
+    .unwrap();
+    writer.finish().unwrap();
+    let stats = runtime.block_on(catalog.source_stats()).unwrap();
+    assert_eq!(stats["test.catalog"].items, 2);
+    assert_eq!(stats["test.other"].items, 1);
 }
 
 #[test]

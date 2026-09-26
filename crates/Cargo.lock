@@ -2909,6 +2909,7 @@ dependencies = [
  "tokio",
  "trakkin-mappings-language",
  "url",
+ "utoipa",
 ]
 
 [[package]]

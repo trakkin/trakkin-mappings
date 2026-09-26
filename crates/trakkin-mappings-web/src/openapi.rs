@@ -8,7 +8,7 @@ use crate::explore;
         title = "Trakkin Mappings API",
         description = "Browse catalog entries and mappings."
     ),
-    paths(explore::explore, explore::entity, explore::mapping)
+    paths(explore::explore, explore::entity, explore::mapping, explore::sources,)
 )]
 struct Api;
 

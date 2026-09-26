@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use trakkin_mappings_source::{
     Mode, Page, RequestCounter, Source,
     http::Http,
-    registry::{SourceDefinition, numeric_key},
+    registry::{Attribution, SourceDefinition, numeric_key},
 };
 
 const NAMESPACE: &str = "co.anilist";
@@ -19,6 +19,12 @@ const IDS_PER_PAGE: usize = 50;
 
 pub const ANIME: SourceDefinition = SourceDefinition {
     namespace: NAMESPACE,
+    icon_url: Some("https://cdn.simpleicons.org/anilist/02A9FF"),
+    attribution: Some(Attribution {
+        name: "AniList",
+        url: "https://anilist.co",
+        note: "Data provided by the AniList API.",
+    }),
     domains: DOMAINS,
     open: || Ok(Box::new(AniList::new()?)),
     record_key: |kind, id| {

@@ -43,6 +43,7 @@ tempfile = { workspace = true, optional = true }
 tokio.workspace = true
 trakkin-mappings-language.workspace = true
 url.workspace = true
+utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
 fs2.workspace = true
@@ -51,4 +52,5 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [features]
+schema = ["dep:utoipa"]
 testing = ["dep:fs2", "dep:postgresql_embedded", "dep:tempfile"]

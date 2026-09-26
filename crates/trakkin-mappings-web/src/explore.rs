@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use trakkin_mappings_corpus::Commit;
 use trakkin_mappings_index::Browse;
 use trakkin_mappings_language::{Digest, Meaning, NativeRef};
-use trakkin_mappings_source::storage::native_search::{NativeSearch, search_term};
+use trakkin_mappings_source::{
+    registry::{Attribution, definition},
+    storage::native_search::{NativeSearch, search_term},
+};
 
 use crate::{
     presentation::{
@@ -92,6 +95,25 @@ struct Results {
     total: Option<i64>,
     next: Option<String>,
     error: Option<String>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct Sources {
+    #[schema(required = true)]
+    mappings: Option<i64>,
+    sources: Vec<SourceSummary>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+struct SourceSummary {
+    namespace: String,
+    published: bool,
+    items: i64,
+    mappings: i64,
+    #[schema(required = true)]
+    icon_url: Option<&'static str>,
+    #[schema(required = true)]
+    attribution: Option<Attribution>,
 }
 
 impl Context {
@@ -429,6 +451,40 @@ impl Entity {
     }
 }
 
+#[utoipa::path(
+    get, path = "/api/sources",
+    operation_id = "listSources",
+    summary = "List ingested item counts, reviewed mapping counts and data providers",
+    responses(
+        (status = 200, description = "List ingested item counts, reviewed mapping counts and data providers", body = Sources),
+        (status = "default", description = "Request failed", body = crate::response::Problem)
+    )
+)]
+pub async fn sources(State(app): State<WebState>) -> WebResult<Json<Sources>> {
+    let counts = app.index.mapping_counts().await?;
+    let mappings = counts.as_ref().map(|counts| counts.total);
+    let counts = counts.unwrap_or_default().by_source;
+    let mut stats = app.catalog.source_stats().await?;
+    for source in counts.keys() {
+        stats.entry(source.clone()).or_default();
+    }
+    let sources = stats
+        .into_iter()
+        .map(|(namespace, stats)| {
+            let source = definition(&namespace);
+            SourceSummary {
+                published: stats.published,
+                items: stats.items,
+                mappings: counts.get(&namespace).copied().unwrap_or_default(),
+                icon_url: source.and_then(|source| source.icon_url),
+                attribution: source.and_then(|source| source.attribution),
+                namespace,
+            }
+        })
+        .collect();
+    Ok(Json(Sources { mappings, sources }))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -470,6 +526,14 @@ mod tests {
                     let Json(response) = explore(State(app.clone()), query).await.unwrap();
                     serde_json::to_value(response).unwrap()
                 };
+                let Json(summary) = sources(State(app.clone())).await.unwrap();
+                assert!(summary.mappings.is_none());
+                assert_eq!(summary.sources.len(), 2);
+                assert_eq!(summary.sources[0].namespace, "example.left");
+                assert!(summary.sources[0].published);
+                assert!(summary.sources[0].icon_url.is_none());
+                assert_eq!(summary.sources[0].items, 1);
+                assert_eq!(summary.sources[0].mappings, 0);
                 let mappings = get("/").await;
                 assert_eq!(mappings["context"], "mappings");
                 assert!(mappings["visible"].is_null());

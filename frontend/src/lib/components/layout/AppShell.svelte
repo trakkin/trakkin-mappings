@@ -3,7 +3,7 @@ import { resultsKey, scrollPosition } from "$/lib/state/scroll";
 import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
-import { Compass } from "@lucide/svelte";
+import { Compass, Database } from "@lucide/svelte";
 import icon from "@trakkin/brand/alternate/icon.svg";
 import { WorkspaceShell } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
@@ -14,7 +14,18 @@ let { children }: Props = $props();
 
 let workspace = $state<HTMLElement>();
 const root = resolve("/");
-const navigation = [{ label: "Explore", href: root, icon: Compass }];
+const navigation = [
+  { label: "Explore", href: root, icon: Compass },
+  { label: "Sources", href: resolve("/sources"), icon: Database },
+];
+
+const paged = $derived(page.route.id === "/" || page.route.id === "/entity" || page.route.id === "/mapping/[id]");
+
+const current = $derived.by(() => {
+  const route = page.route.id;
+  if (route === "/mapping/[id]" || route === "/entity") return root;
+  return page.url.pathname;
+});
 
 function scrollContainer() {
   return workspace?.querySelector<HTMLElement>("[data-page-scroll]") ?? workspace;
@@ -39,9 +50,9 @@ afterNavigate(({ from, to, type }) => {
   brand={{ icon, name: "Trakkin", section: "Mappings", href: root, loading: !!navigating.to }}
   formatTitle={(title) => [title, "Trakkin Mappings"].filter(Boolean).join(" \u00b7 ")}
   {navigation}
-  current={root}
+  {current}
   onnavigate={(href) => void goto(href)}
-  scrollable={!!page.error}
+  scrollable={!paged || !!page.error}
   bind:workspace
 >
   {#snippet sidebarFooter()}
