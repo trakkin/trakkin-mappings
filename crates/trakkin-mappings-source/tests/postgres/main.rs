@@ -10,7 +10,7 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use trakkin_mappings_source::{
-    Discovered, Mode, Page, Report, Source, SyncOptions,
+    Discovered, Mode, Page, Report, Resume, Source, SyncOptions,
     storage::{Batch, Commit, PostgresStore, Update},
     testing::Database,
 };
@@ -74,6 +74,10 @@ impl Source for Fixture {
 
     fn source(&self) -> &str {
         &self.source
+    }
+
+    fn resume(&self, _: Mode) -> Resume {
+        Resume::Cursor
     }
 
     fn restore(&mut self, checkpoint: &Value) -> Result<()> {

@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Mode, Page, RequestCounter, Source,
+    Mode, Page, RequestCounter, Resume, Source,
     http::Http,
     registry::{Attribution, SourceDefinition, numeric_key},
 };
@@ -85,6 +85,10 @@ impl Source for AniList {
 
     fn request_counter(&self) -> Option<RequestCounter> {
         Some(self.http.requests.clone())
+    }
+
+    fn resume(&self, _: Mode) -> Resume {
+        Resume::Cursor
     }
 
     fn restore(&mut self, checkpoint: &Value) -> Result<()> {

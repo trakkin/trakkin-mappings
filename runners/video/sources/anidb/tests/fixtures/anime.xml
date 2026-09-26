@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<anime id="1" restricted="false">
+  <type>TV Series</type>
+  <episodecount>2</episodecount>
+  <startdate>2020-01-01</startdate>
+  <enddate>2020-01-08</enddate>
+  <titles>
+    <title type="synonym" xml:lang="en">Alias</title>
+    <title type="main" xml:lang="x-jat">Hoshi &amp; Tsuki</title>
+    <title type="official" xml:lang="ja">星と月</title>
+    <title type="official" xml:lang="en">Stars and Moon</title>
+  </titles>
+  <relatedanime>
+    <anime id="2" type="Sequel">Second</anime>
+  </relatedanime>
+  <picture>123.jpg</picture>
+  <episodes>
+    <episode id="22"><epno type="1">2</epno></episode>
+    <episode id="33" update="2025-02-14"><epno type="2">S1</epno></episode>
+    <episode id="11" update="2024-05-10">
+      <epno type="1">1</epno>
+      <length>25</length>
+      <airdate>2020-01-01</airdate>
+      <title xml:lang="en">Beginning</title>
+      <title xml:lang="ja">始まり</title>
+      <resources>
+        <resource type="2">
+          <externalentity><identifier>100</identifier></externalentity>
+        </resource>
+      </resources>
+    </episode>
+    <episode id="44"><epno type="3">C1</epno></episode>
+    <episode id="55"><epno type="4">T2</epno></episode>
+    <episode id="66"><epno type="5">P1</epno></episode>
+    <episode id="77"><epno type="6">O1</epno></episode>
+  </episodes>
+</anime>

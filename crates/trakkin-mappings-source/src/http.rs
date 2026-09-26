@@ -1,13 +1,17 @@
 use std::{
     fmt,
+    io::{self, Read, Seek},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
 use anyhow::{Context, Result, bail};
+use futures_util::TryStreamExt;
 use reqwest::{Client, RequestBuilder, Response};
 use serde_json::Value;
+use tempfile::NamedTempFile;
 use tokio::{runtime::Runtime, time::Instant};
+use tokio_util::io::{StreamReader, SyncIoBridge};
 
 const JSON_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_REQUEST_ATTEMPTS: usize = 6;
@@ -18,10 +22,19 @@ const RETRY_BUDGET: Duration = Duration::from_secs(240);
 const USER_AGENT: &str = "trakkin-mappings-source/1";
 
 #[derive(Debug)]
-struct BodyLimit;
+struct BodyLimit(&'static str);
 
 #[derive(Debug)]
-struct HttpStatusError(reqwest::StatusCode);
+pub enum FileExport {
+    NotModified,
+    Downloaded {
+        file: NamedTempFile,
+        etag: Option<String>,
+    },
+}
+
+#[derive(Debug)]
+pub struct HttpStatusError(reqwest::StatusCode);
 
 #[derive(Clone)]
 pub struct Http {
@@ -43,11 +56,25 @@ struct RetryBudget {
 
 impl fmt::Display for BodyLimit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Upstream JSON response exceeds its byte limit")
+        write!(f, "Upstream {} exceeds its byte limit", self.0)
     }
 }
 
 impl std::error::Error for BodyLimit {}
+
+async fn save_export(response: Response, limit: u64) -> Result<NamedTempFile> {
+    tokio::task::spawn_blocking(move || {
+        let reader = StreamReader::new(response.bytes_stream().map_err(io::Error::other));
+        let mut file = NamedTempFile::new()?;
+        let mut bounded = SyncIoBridge::new(reader).take(limit.saturating_add(1));
+        if io::copy(&mut bounded, &mut file)? > limit {
+            return Err(BodyLimit("export").into());
+        }
+        file.rewind()?;
+        Ok(file)
+    })
+    .await?
+}
 
 impl fmt::Display for HttpStatusError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -60,6 +87,12 @@ impl fmt::Display for HttpStatusError {
 }
 
 impl std::error::Error for HttpStatusError {}
+
+impl HttpStatusError {
+    pub fn status(&self) -> reqwest::StatusCode {
+        self.0
+    }
+}
 
 impl Pacing {
     fn new(interval: Duration) -> Self {
@@ -195,7 +228,7 @@ impl Http {
     pub fn json_response(&self, route: &str, request: RequestBuilder) -> Result<(u16, Value)> {
         let (status, body) =
             self.runtime
-                .block_on(self.send_and_read(route, request, async |response| {
+                .block_on(self.send_and_read(route, request, &[], async |response| {
                     let status = response.status().as_u16();
                     Ok((status, read_body(response).await?))
                 }))?;
@@ -203,6 +236,37 @@ impl Http {
             status,
             serde_json::from_slice(&body).context("Decode upstream JSON")?,
         ))
+    }
+
+    pub fn file_export(
+        &self,
+        route: &str,
+        request: RequestBuilder,
+        limit: u64,
+        etag: Option<&str>,
+    ) -> Result<FileExport> {
+        let request = match etag {
+            Some(tag) => request.header(reqwest::header::IF_NONE_MATCH, tag),
+            None => request,
+        };
+        self.runtime.block_on(
+            self.send_and_read(route, request, &[304], async |response| {
+                match response.status() {
+                    reqwest::StatusCode::NOT_MODIFIED if etag.is_some() => {
+                        return Ok(FileExport::NotModified);
+                    }
+                    reqwest::StatusCode::OK => {}
+                    status => return Err(HttpStatusError(status).into()),
+                }
+                let etag = response
+                    .headers()
+                    .get(reqwest::header::ETAG)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
+                let file = save_export(response, limit).await?;
+                Ok(FileExport::Downloaded { file, etag })
+            }),
+        )
     }
 
     #[cfg(test)]
@@ -214,6 +278,7 @@ impl Http {
         &self,
         route: &str,
         request: RequestBuilder,
+        accepted: &[u16],
         read: impl AsyncFn(Response) -> Result<T>,
     ) -> Result<T> {
         let mut budget = RetryBudget::new();
@@ -241,11 +306,14 @@ impl Http {
                 )?,
                 Ok(response)
                     if response.status().is_success()
-                        || response.status() == reqwest::StatusCode::NOT_FOUND =>
+                        || response.status() == reqwest::StatusCode::NOT_FOUND
+                        || accepted.contains(&response.status().as_u16()) =>
                 {
                     match read(response).await {
                         Ok(result) => return Ok(result),
-                        Err(error) if error.is::<BodyLimit>() => return Err(error),
+                        Err(error) if error.is::<BodyLimit>() || error.is::<HttpStatusError>() => {
+                            return Err(error);
+                        }
                         Err(_) if attempt + 1 < MAX_REQUEST_ATTEMPTS => {}
                         Err(_) => bail!("Upstream response body failed after retries"),
                     }
@@ -263,7 +331,7 @@ async fn read_body(mut response: Response) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         if chunk.len() as u64 > JSON_BYTES - body.len() as u64 {
-            return Err(BodyLimit.into());
+            return Err(BodyLimit("JSON response").into());
         }
         body.extend_from_slice(&chunk);
     }
@@ -288,6 +356,36 @@ mod tests {
     use std::sync::Barrier;
 
     use super::*;
+
+    #[test]
+    fn file_exports_reject_oversized_partial_or_unrequested_not_modified_responses() {
+        use crate::testing::{Reply, server};
+
+        let http = Http::new(Duration::ZERO).unwrap();
+        for status in [200, 206, 304, 404] {
+            let (url, handle) = server(vec![Reply {
+                status,
+                expected: "GET / ",
+                body: b"large".to_vec(),
+            }]);
+            let error = http
+                .file_export("export", http.client.get(url), 4, None)
+                .unwrap_err();
+            if status == 200 {
+                assert!(error.is::<BodyLimit>());
+            } else {
+                assert_eq!(
+                    error
+                        .downcast_ref::<HttpStatusError>()
+                        .unwrap()
+                        .status()
+                        .as_u16(),
+                    status
+                );
+            }
+            handle.join().unwrap();
+        }
+    }
 
     #[test]
     fn cooldown_cannot_extend_the_operation_budget() {

@@ -1,5 +1,6 @@
 pub mod catalog;
 mod indexer;
+mod inventory;
 pub mod native_search;
 mod observations;
 mod postgres;

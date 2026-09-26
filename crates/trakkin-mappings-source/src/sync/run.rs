@@ -8,7 +8,8 @@ use super::{
     RunSummary, SyncOptions, load_checkpoint, persist, saved, select_mode,
 };
 use crate::{
-    Content, Discovered, Discovery, Mode, Source,
+    Content, Discovery, Mode, Resume, Source,
+    inventory::InventoryDiscoveryRequest,
     storage::{Batch, Commit, PostgresStore, Update},
 };
 
@@ -30,8 +31,13 @@ pub(super) fn sync(
         checkpoint.run.as_ref().map(|run| run.mode),
         options,
     )?;
-    if options.restart {
+    if let Some(run) = &checkpoint.run
+        && (options.restart
+            || (provider.resume(run.mode) == Resume::Restart
+                && matches!(run.progress, RunProgress::Discover { .. })))
+    {
         checkpoint.run = None;
+        checkpoint.provider = provider.checkpoint_on_restart(checkpoint.provider);
     }
     let mut active = checkpoint.run.take().unwrap_or_else(|| ActiveRun {
         id: format!(
@@ -79,7 +85,20 @@ pub(super) fn sync(
         let changes = match &active.progress {
             RunProgress::Discover { cursor } => {
                 progress(Phase::Discovering, &report);
-                let page = match provider.discover(mode, watermark, cursor, started) {
+                let page = if let Some(discovery) = provider.inventory_discovery() {
+                    discovery.discover_inventory(
+                        InventoryDiscoveryRequest {
+                            mode,
+                            watermark,
+                            cursor,
+                            until: started,
+                        },
+                        &mut storage.run_inventory(&active.id)?,
+                    )
+                } else {
+                    provider.discover(mode, watermark, cursor, started)
+                };
+                let page = match page {
                     Ok(page) => page,
                     Err(error) => {
                         requests.update(&mut active.report, "discovery");
@@ -91,7 +110,12 @@ pub(super) fn sync(
                     page.next.as_ref() != Some(cursor),
                     "Source pagination did not advance"
                 );
-                requests.update(&mut report, "discovery");
+                let reason = shared_reason(
+                    page.changes
+                        .iter()
+                        .map(|change| change.reason.as_deref().unwrap_or("discovery")),
+                );
+                requests.update(&mut report, reason);
                 let changes: BTreeMap<_, _> = page
                     .changes
                     .into_iter()
@@ -145,13 +169,14 @@ pub(super) fn sync(
                 }
                 keys.into_iter()
                     .take(batch_size)
-                    .map(Discovered::fetch)
+                    .map(|key| provider.absence(key))
                     .collect()
             }
         };
         let keys: Vec<_> = changes.iter().map(|change| change.key.clone()).collect();
         let entries = storage.entries(&keys)?;
         let mut fetch = Vec::new();
+        let mut reasons = BTreeMap::new();
         let mut skipped = BTreeSet::new();
         for change in &changes {
             let key = &change.key;
@@ -166,18 +191,22 @@ pub(super) fn sync(
                 {
                     skipped.insert(key);
                 }
-                Discovery::Fetch => fetch.push(key.clone()),
-                Discovery::Observe { .. } => {}
+                Discovery::Fetch | Discovery::ConfirmAbsent => {
+                    let reason = match &change.action {
+                        Discovery::ConfirmAbsent => "confirm_absence",
+                        _ if sweeping => "confirm_absence",
+                        _ => change.reason.as_deref().unwrap_or("acquisition"),
+                    };
+                    reasons.insert(key.clone(), reason);
+                    fetch.push(key.clone());
+                }
+                _ => {}
             }
         }
-        let reason = if sweeping {
-            "confirm_absence"
-        } else {
-            "acquisition"
-        };
         progress(Phase::Fetching, &report);
         let mut fetched = BTreeMap::new();
         for batch in fetch.chunks(batch_size) {
+            let reason = shared_reason(batch.iter().map(|key| reasons[key]));
             let records = match provider.fetch(batch) {
                 Ok(records) => records,
                 Err(error) => {
@@ -202,21 +231,22 @@ pub(super) fn sync(
             if skipped.contains(key) {
                 continue;
             }
-            let record = match &change.action {
+            let (record, deletion) = match &change.action {
                 Discovery::Observe { payload } => {
                     report.fetched += 1;
-                    Some(payload)
+                    (Some(payload), Value::Null)
                 }
-                Discovery::Fetch => fetched
-                    .get(key)
-                    .context("Missing acquired record")?
-                    .as_ref(),
+                Discovery::Fetch | Discovery::ConfirmAbsent => {
+                    let record = fetched
+                        .get(key)
+                        .context("Missing acquired record")?
+                        .as_ref();
+                    (record, json!({"reason":"not_found"}))
+                }
+                Discovery::Absent { evidence } => (None, evidence.clone()),
             };
             let entry = entries.get(key);
-            let content = match record {
-                Some(payload) => Content::new(payload, false)?,
-                None => Content::new(&json!({"reason":"not_found"}), true)?,
-            };
+            let content = Content::new(record.unwrap_or(&deletion), record.is_none())?;
             let changed = !entry.is_some_and(|entry| entry.matches(&content));
             let metadata = observation.metadata(provider.record_domain(key), entry, changed);
             let metadata_changed = entry.map(|entry| &entry.metadata) != Some(&metadata);
@@ -234,7 +264,13 @@ pub(super) fn sync(
             if entry.is_none_or(|entry| entry.seen_run.as_deref() != Some(&active.id)) {
                 report.discovered += 1;
             }
-            if !sweeping && let Some(domain) = provider.record_domain(key) {
+            if !sweeping
+                && !matches!(
+                    change.action,
+                    Discovery::ConfirmAbsent | Discovery::Absent { .. }
+                )
+                && let Some(domain) = provider.record_domain(key)
+            {
                 active.domains.insert(domain.into());
             }
         }
@@ -271,4 +307,13 @@ pub(super) fn sync(
     persist(storage, &checkpoint, None, &Batch::default(), &[])?;
     progress(Phase::Complete, &summary.report);
     Ok(summary)
+}
+
+fn shared_reason<'a>(mut reasons: impl Iterator<Item = &'a str>) -> &'a str {
+    let first = reasons.next().unwrap_or("discovery");
+    if reasons.all(|reason| reason == first) {
+        first
+    } else {
+        "mixed"
+    }
 }

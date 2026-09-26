@@ -1,0 +1,22 @@
+[package]
+name = "source-anidb"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "AniDB source for Trakkin mappings"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+roxmltree = "0.21.1"
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+trakkin-mappings-source.workspace = true
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+trakkin-mappings-source = { workspace = true, features = ["testing"] }

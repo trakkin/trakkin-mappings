@@ -1,4 +1,8 @@
 mod sync;
+#[cfg(test)]
+mod tests;
+
+use std::num::NonZeroUsize;
 
 use anyhow::{Context, Result};
 use clap::{
@@ -11,7 +15,7 @@ use trakkin_mappings_source::{
     SyncOptions,
     projection::{Observation, domains, observation_key},
     registry::{SourceDefinition, definition, registered},
-    storage::{PostgresStore, index_native, rebuild_native, with_observations},
+    storage::{PostgresStore, with_observations},
 };
 
 use super::{database_url, io::write_json};
@@ -34,17 +38,27 @@ enum Action {
     #[command(about = "Index saved records for search and matching")]
     Index {
         #[arg(value_parser = source_parser())]
-        source: &'static SourceDefinition,
+        source: Option<&'static SourceDefinition>,
         #[arg(
             long,
-            help = "Rebuild the index from saved records without fetching them again"
+            requires = "source",
+            help = "Rebuild the selected source's index from saved records without fetching them again"
         )]
         rebuild: bool,
     },
-    #[command(about = "Sync a source. An interrupted sync resumes by default")]
+    #[command(
+        about = "Sync one source or all installed sources. Interrupted syncs resume by default"
+    )]
     Sync {
         #[arg(value_parser = source_parser())]
-        source: &'static SourceDefinition,
+        source: Option<&'static SourceDefinition>,
+        #[arg(
+            long,
+            default_value = "4",
+            conflicts_with = "source",
+            help = "Maximum sources to sync at once when syncing all sources"
+        )]
+        workers: NonZeroUsize,
         #[arg(
             long,
             help = "Refresh the entire catalog and check for removed records"
@@ -112,7 +126,7 @@ impl Command {
         let value = match self.action {
             Action::Index { source, rebuild } => {
                 let url = database_url(self.database_url)?;
-                return index(&url, source.namespace, rebuild);
+                return index(&url, source, rebuild);
             }
             Action::Project { reference } => {
                 return project(self.database_url, &reference);
@@ -127,11 +141,12 @@ impl Command {
             }
             Action::Sync {
                 source,
+                workers,
                 full,
                 restart,
             } => {
                 let url = database_url(self.database_url)?;
-                sync::run(&url, source, SyncOptions { full, restart })?
+                sync::run(&url, source, SyncOptions { full, restart }, workers)?
             }
             Action::Status { source } => {
                 let url = database_url(self.database_url)?;
@@ -156,13 +171,15 @@ impl Command {
     }
 }
 
-fn index(url: &str, source: &str, rebuild: bool) -> Result<()> {
-    if rebuild {
-        rebuild_native(url, source)?;
-    } else {
-        index_native(url, source)?;
+fn index(url: &str, source: Option<&SourceDefinition>, rebuild: bool) -> Result<()> {
+    for source in source.map_or(registered(), std::slice::from_ref) {
+        if rebuild {
+            trakkin_mappings_source::storage::rebuild_native(url, source.namespace)?;
+        } else {
+            trakkin_mappings_source::storage::index_native(url, source.namespace)?;
+        }
+        eprintln!("Indexed {}", source.namespace);
     }
-    eprintln!("Indexed {source}");
     Ok(())
 }
 

@@ -2,11 +2,15 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::inventory::InventoryDiscovery;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Discovered {
     pub key: String,
     #[serde(flatten)]
     pub action: Discovery,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -14,6 +18,8 @@ pub struct Discovered {
 pub enum Discovery {
     Observe { payload: Value },
     Fetch,
+    ConfirmAbsent,
+    Absent { evidence: Value },
 }
 
 #[derive(Debug, Default)]
@@ -29,6 +35,12 @@ pub enum Mode {
     Full,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Resume {
+    Cursor,
+    Restart,
+}
+
 pub trait Source {
     fn source(&self) -> &str;
 
@@ -38,8 +50,23 @@ pub trait Source {
         None
     }
 
+    fn resume(&self, mode: Mode) -> Resume {
+        match mode {
+            Mode::Incremental => Resume::Cursor,
+            Mode::Full => Resume::Restart,
+        }
+    }
+
+    fn checkpoint_on_restart(&self, committed: Value) -> Value {
+        committed
+    }
+
     fn restore(&mut self, _checkpoint: &Value) -> Result<()> {
         Ok(())
+    }
+
+    fn absence(&self, key: String) -> Discovered {
+        Discovered::confirm_absent(key)
     }
 
     fn required_catalogue_domains(&self) -> Vec<&str> {
@@ -58,6 +85,10 @@ pub trait Source {
         until: i64,
     ) -> Result<Page>;
 
+    fn inventory_discovery(&mut self) -> Option<&mut dyn InventoryDiscovery> {
+        None
+    }
+
     fn fetch(&mut self, keys: &[String]) -> Result<Vec<Option<Value>>>;
 
     fn fetch_batch_size(&self) -> usize {
@@ -74,6 +105,7 @@ impl Discovered {
         Self {
             key,
             action: Discovery::Fetch,
+            reason: None,
         }
     }
 
@@ -81,6 +113,23 @@ impl Discovered {
         Self {
             key,
             action: Discovery::Observe { payload },
+            reason: None,
+        }
+    }
+
+    pub fn confirm_absent(key: String) -> Self {
+        Self {
+            key,
+            action: Discovery::ConfirmAbsent,
+            reason: None,
+        }
+    }
+
+    pub fn absent(key: String, evidence: Value) -> Self {
+        Self {
+            key,
+            action: Discovery::Absent { evidence },
+            reason: None,
         }
     }
 }

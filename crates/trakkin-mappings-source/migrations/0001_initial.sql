@@ -46,6 +46,20 @@ CREATE TABLE ingestion.pending_discovery (
     )
 );
 
+CREATE TABLE ingestion.discovery_inventory (
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    scope text NOT NULL,
+    run text NOT NULL,
+    domain text NOT NULL,
+    key text NOT NULL,
+    dirty boolean NOT NULL,
+    reason text,
+    inline_payload text,
+    PRIMARY KEY (source, scope, run, domain, key)
+);
+CREATE INDEX discovery_inventory_work
+ON ingestion.discovery_inventory (source, scope, run, domain, key) WHERE dirty;
+
 CREATE TABLE ingestion.projection_cursor (
     source text PRIMARY KEY REFERENCES ingestion.sources (source),
     fingerprint text NOT NULL,

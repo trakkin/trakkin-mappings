@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+source-anidb.workspace = true
 source-anilist.workspace = true
 trakkin-mappings-cli.workspace = true
 trakkin-mappings-source.workspace = true
@@ -34,10 +35,19 @@ publish = false
 [workspace.dependencies]
 anyhow = "1.0.104"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
-reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "http2", "json", "query", "rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = [
+  "gzip",
+  "http2",
+  "json",
+  "query",
+  "rustls",
+  "stream",
+] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.151"
+source-anidb = { path = "sources/anidb" }
 source-anilist = { path = "sources/anilist" }
+tempfile = "3.27.0"
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 

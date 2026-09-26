@@ -1,26 +1,72 @@
 use std::{
+    num::NonZeroUsize,
     sync::mpsc::{self, Receiver, RecvTimeoutError},
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result};
-use indicatif::{ProgressBar, ProgressStyle};
+use anyhow::{Context, Result, bail};
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Phase, Report, SyncOptions, registry::SourceDefinition, storage::NativeIndexer,
+    Phase, Report, SyncOptions, parallel_map,
+    registry::{SourceDefinition, registered},
+    storage::NativeIndexer,
 };
 
-use super::PostgresStore;
+use super::{PostgresStore, write_json};
 
 struct SyncProgress {
     bar: ProgressBar,
 }
 
-pub(super) fn run(url: &str, source: &SourceDefinition, options: SyncOptions) -> Result<Value> {
+pub(super) fn run(
+    url: &str,
+    selected: Option<&SourceDefinition>,
+    options: SyncOptions,
+    workers: NonZeroUsize,
+) -> Result<Value> {
+    let sources = selected.map_or(registered(), std::slice::from_ref);
+    let bars = MultiProgress::new();
+    let mut results = parallel_map(sources, workers.get(), |source| {
+        let namespace = source.namespace;
+        let result = synchronize(url, source, options, &bars);
+        if let Err(error) = &result {
+            bars.suspend(|| eprintln!("Synchronizing {namespace} failed: {error:#}"));
+        }
+        Ok((namespace, result))
+    })?;
+    if selected.is_some() {
+        return results.pop().expect("selected source").1;
+    }
+    let mut runs = Vec::new();
+    let mut failed = Vec::new();
+    for (namespace, result) in results {
+        match result {
+            Ok(run) => runs.push(run),
+            Err(error) => {
+                failed.push(namespace);
+                runs.push(json!({"source": namespace, "error": format!("{error:#}")}));
+            }
+        }
+    }
+    let report = json!({"sources": runs});
+    if !failed.is_empty() {
+        write_json(&report)?;
+        bail!("Synchronization failed for {}", failed.join(", "));
+    }
+    Ok(report)
+}
+
+fn synchronize(
+    url: &str,
+    source: &SourceDefinition,
+    options: SyncOptions,
+    bars: &MultiProgress,
+) -> Result<Value> {
     let namespace = source.namespace;
     let domains = source.domains;
     let mut storage = PostgresStore::connect(url, namespace, domains)?;
-    let progress = SyncProgress::new(namespace);
+    let progress = SyncProgress::new(namespace, bars);
     let (run, revision, search_current) = std::thread::scope(|scope| -> Result<_> {
         let (finished, finish) = mpsc::channel();
         let indexer = scope.spawn(trakkin_mappings_source::registry::inherit(|| {
@@ -42,13 +88,11 @@ pub(super) fn run(url: &str, source: &SourceDefinition, options: SyncOptions) ->
         let search_current = match indexer.join() {
             Ok(Ok(current)) => current,
             Ok(Err(error)) => {
-                progress
-                    .bar
-                    .suspend(|| eprintln!("Could not update search for {namespace}: {error:#}"));
+                bars.suspend(|| eprintln!("Could not update search for {namespace}: {error:#}"));
                 false
             }
             Err(_) => {
-                progress.bar.suspend(|| {
+                bars.suspend(|| {
                     eprintln!("The search worker for {namespace} stopped unexpectedly.");
                 });
                 false
@@ -57,7 +101,7 @@ pub(super) fn run(url: &str, source: &SourceDefinition, options: SyncOptions) ->
         Ok((run, revision, search_current))
     })?;
     if !search_current {
-        progress.bar.suspend(|| {
+        bars.suspend(|| {
             eprintln!(
                 "Source records are saved; search is still catching up. Resume with source index {namespace}."
             );
@@ -102,8 +146,8 @@ fn follow_search_index(url: &str, source: &str, finish: Receiver<i64>) -> Result
 }
 
 impl SyncProgress {
-    fn new(source: &str) -> Self {
-        let bar = ProgressBar::new_spinner();
+    fn new(source: &str, bars: &MultiProgress) -> Self {
+        let bar = bars.add(ProgressBar::new_spinner());
         bar.set_style(
             ProgressStyle::with_template("{spinner} {prefix} [{elapsed_precise}] {wide_msg}")
                 .expect("valid progress template")
