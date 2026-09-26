@@ -18,9 +18,9 @@
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
     "@lucide/svelte": "1.47.0",
-    "@trakkin/brand": "github:trakkin/trakkin-design#06ba84728d74ae5e223ca1884199a3de1e8f1493&path:/packages/brand",
-    "@trakkin/svelte": "github:trakkin/trakkin-design#06ba84728d74ae5e223ca1884199a3de1e8f1493&path:/packages/svelte",
-    "@trakkin/tokens": "github:trakkin/trakkin-design#06ba84728d74ae5e223ca1884199a3de1e8f1493&path:/packages/tokens"
+    "@trakkin/brand": "github:trakkin/trakkin-design#987bd69cad3c3db22d819d5331b2f17bfe37ce29&path:/packages/brand",
+    "@trakkin/svelte": "github:trakkin/trakkin-design#987bd69cad3c3db22d819d5331b2f17bfe37ce29&path:/packages/svelte",
+    "@trakkin/tokens": "github:trakkin/trakkin-design#987bd69cad3c3db22d819d5331b2f17bfe37ce29&path:/packages/tokens"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "3.0.10",

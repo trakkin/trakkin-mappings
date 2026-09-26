@@ -1,6 +1,6 @@
 use anyhow::Result;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::Record;
 use crate::projection::{MediaClass, Observation, State};
@@ -13,6 +13,7 @@ pub(super) struct ProjectedRecord<'a> {
     media_class: Option<MediaClass>,
     display_title: Option<String>,
     search_text: String,
+    pub fields: Map<String, Value>,
     #[serde(skip)]
     pub document: Value,
 }
@@ -48,6 +49,9 @@ pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<Projec
     }
     let state = observation.as_ref().map_or(State::Invalid, |obs| obs.state);
     let media_class = observation.as_ref().and_then(|obs| obs.media_class.clone());
+    let fields = observation
+        .filter(|obs| obs.state == State::Present)
+        .map_or_else(Map::new, |obs| obs.fields);
     Ok(ProjectedRecord {
         key: &record.key,
         revision: record.revision,
@@ -55,6 +59,7 @@ pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<Projec
         media_class,
         display_title,
         search_text,
+        fields,
         document,
     })
 }

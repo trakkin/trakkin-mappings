@@ -1,5 +1,7 @@
 import { preference } from "@trakkin/svelte/preferences";
 
+type Table = keyof typeof compact;
+
 type Position = { pageIndex: number; offset: number | null; previous: string };
 
 type Pages = {
@@ -8,6 +10,11 @@ type Pages = {
   previous?: URL;
   next?: URL;
   remember: () => void;
+};
+
+const compact = {
+  mappings: { controls: 285, row: 135 },
+  catalog: { controls: 285, row: 75 },
 };
 
 function isPosition(value: unknown): value is Position {
@@ -23,15 +30,13 @@ export function pageSize(height: number, rowHeight: number) {
   return Math.max(1, Math.min(100, Math.floor(height / rowHeight)));
 }
 
-export function tableParams(url: URL) {
+export function tableParams(url: URL, table: Table) {
   const params = Object.fromEntries(url.searchParams);
   const requested = Number(params.limit);
   if (Number.isInteger(requested) && requested > 0) return { ...params, limit: Math.min(requested, 100) };
 
   // Estimate the first request before the workspace and its rows have mounted.
-  const { controls, row } = window.matchMedia("(width < 40rem)").matches
-    ? { controls: 285, row: 135 }
-    : { controls: 181, row: 55 };
+  const { controls, row } = window.matchMedia("(width < 40rem)").matches ? compact[table] : { controls: 181, row: 55 };
   return { ...params, limit: pageSize(window.innerHeight - controls, row) };
 }
 

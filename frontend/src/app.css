@@ -7,3 +7,7 @@
     margin-inline-end: var(--inspector-width);
   }
 }
+
+@utility media-indent {
+  padding-inline-start: calc(var(--thumbnail-width) + --spacing(2));
+}

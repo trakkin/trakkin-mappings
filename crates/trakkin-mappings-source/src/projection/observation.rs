@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use trakkin_mappings_language::NativeRef;
 
 use super::{MediaClass, native_parts, public_https_url, related_reference, release_date};
@@ -30,6 +30,8 @@ pub struct Observation<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
     pub poster_url: Option<String>,
+    #[serde(skip)]
+    pub fields: Map<String, Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,6 +73,7 @@ impl<'a> Observation<'a> {
             relations: Vec::new(),
             source_url: None,
             poster_url: None,
+            fields: Map::new(),
         };
         if record.deleted {
             return Ok(observation);
@@ -99,6 +102,16 @@ impl<'a> Observation<'a> {
             .year
             .or_else(|| observation.first_date.as_deref()?.get(..4)?.parse().ok())
             .filter(|year| (1000..=9999).contains(year));
+        observation.text("status", observation.status);
+        if let Some(year) = observation.year {
+            observation.fields.insert("year".into(), year.into());
+        }
+        for (axis, count) in &observation.counts {
+            observation
+                .fields
+                .entry(format!("{axis}_count"))
+                .or_insert((*count).into());
+        }
         observation
             .relations
             .sort_unstable_by(|a, b| (a.kind, &a.reference).cmp(&(b.kind, &b.reference)));
@@ -115,6 +128,25 @@ impl<'a> Observation<'a> {
             self.reference
         );
         Ok(())
+    }
+
+    pub fn text(&mut self, name: &str, value: Option<&str>) {
+        if let Some(text) =
+            value.filter(|s| !s.trim().is_empty() && !s.contains('\0') && s.len() <= 1024)
+        {
+            self.fields.insert(name.into(), text.into());
+        }
+    }
+
+    pub fn number(&mut self, name: &str, value: &Value) {
+        if value.is_number() {
+            self.fields.insert(name.into(), value.clone());
+        }
+    }
+
+    pub fn title(&mut self, name: &str, value: Option<&'a str>) {
+        self.text(name, value);
+        self.add_titles(value);
     }
 
     pub fn add_count(&mut self, unit: &'static str, count: Option<u64>) {

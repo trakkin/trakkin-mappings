@@ -360,8 +360,12 @@ impl PostgresStore {
                         revision=excluded.revision, recorded_at=excluded.recorded_at,
                         hash=excluded.hash, payload=excluded.payload, deleted=excluded.deleted, metadata=excluded.metadata,
                         seen_run=coalesce(excluded.seen_run, ingestion.records.seen_run)
+                    RETURNING old.deleted AS was_deleted, new.deleted AS now_deleted
                  )
-                 UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision) WHERE source=$1",
+                 UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision), item_count=item_count + (
+                     SELECT count(*) FILTER (WHERE NOT now_deleted) - count(*) FILTER (WHERE NOT was_deleted)
+                     FROM written
+                 ) WHERE source=$1",
                 &[&self.source, &Json(updates), &keys, &payloads, &commit.seen, &commit.run_id],
             ).with_context(|| format!("Write ingestion record batch ({} updates)", commit.batch.updates.len()))?;
         }

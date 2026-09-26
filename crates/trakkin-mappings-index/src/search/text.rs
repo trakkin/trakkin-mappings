@@ -2,16 +2,20 @@ use sqlx::{Postgres, QueryBuilder};
 use trakkin_mappings_language::Digest;
 use trakkin_mappings_source::storage::native_search::push_text_match;
 
+use super::REFERENCE_JOIN;
+
 pub(super) struct Text<'a> {
     term: &'a str,
     key: Digest,
+    sources: &'a [String],
 }
 
 impl<'a> Text<'a> {
-    pub fn new(term: &'a str) -> Self {
+    pub fn new(term: &'a str, sources: &'a [String]) -> Self {
         Self {
             term,
             key: Digest::of_bytes(term.as_bytes()),
+            sources,
         }
     }
 
@@ -20,6 +24,15 @@ impl<'a> Text<'a> {
         self.push_key(sql);
         sql.push(" UNION SELECT a.id FROM corpus.assertion a WHERE ");
         self.push_statement(sql);
+        if !self.sources.is_empty() {
+            sql.push(
+                " UNION SELECT r.id FROM ingestion.current_native p
+                JOIN corpus.native_reference r ON ",
+            )
+            .push(REFERENCE_JOIN)
+            .push(" WHERE ");
+            self.push_title(sql);
+        }
     }
 
     fn push_key(&self, sql: &mut QueryBuilder<Postgres>) {
@@ -32,5 +45,12 @@ impl<'a> Text<'a> {
 
     fn push_statement(&self, sql: &mut QueryBuilder<Postgres>) {
         push_text_match(sql, "a.statement_terms", self.term);
+    }
+
+    fn push_title(&self, sql: &mut QueryBuilder<Postgres>) {
+        sql.push("p.source = ANY(")
+            .push_bind(self.sources)
+            .push(") AND ");
+        push_text_match(sql, "p.search_terms", self.term);
     }
 }

@@ -1,17 +1,21 @@
 use std::collections::BTreeMap;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Transaction, types::Json};
+use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Row, Transaction, types::Json};
 use trakkin_mappings_language::NativeRef;
 
 use super::native_search::{NativeSearch, SearchCursor};
-use crate::projection::State;
+use crate::{
+    projection::{State, domains, observation_key, public_https_url},
+    registry::registered,
+};
 
 #[derive(Default, Serialize)]
 pub struct NativePage {
     pub records: Vec<NativeDocument>,
     pub next: Option<SearchCursor>,
+    pub total: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -58,6 +62,15 @@ pub struct NativeRelation {
     pub reference: NativeRef,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct NativeEntry {
+    pub reference: NativeRef,
+    pub state: &'static str,
+    pub document: Option<NativeDocument>,
+    #[serde(skip)]
+    pub metadata: Vec<(String, String)>,
+}
+
 impl NativePage {
     pub(super) const MAX_SIZE: u32 = 100;
 
@@ -77,13 +90,161 @@ impl NativePage {
             .take(limit)
             .map(|hit| hit.document.0)
             .collect();
-        Ok(Self { records, next })
+        Ok(Self {
+            records,
+            next,
+            total: None,
+        })
+    }
+}
+
+impl NativeDocument {
+    pub fn title(&self) -> &str {
+        self.display_title
+            .as_deref()
+            .or_else(|| self.titles.first().map(String::as_str))
+            .unwrap_or_else(|| self.reference.opaque())
+    }
+
+    pub fn source_link(&self) -> Option<String> {
+        if self.state != State::Present {
+            return None;
+        }
+        self.source_url.as_deref().and_then(public_https_url)
+    }
+
+    pub fn poster(&self) -> Option<String> {
+        self.poster_url.as_deref().and_then(public_https_url)
     }
 }
 
 impl Catalog {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    pub async fn sources(&self) -> Result<Vec<String>> {
+        let mut sources: Vec<String> = sqlx::query_scalar("SELECT source FROM ingestion.sources")
+            .fetch_all(&self.pool)
+            .await?;
+        sources.extend(
+            registered()
+                .iter()
+                .map(|source| source.namespace.to_owned()),
+        );
+        sources.sort_unstable();
+        sources.dedup();
+        Ok(sources)
+    }
+
+    pub async fn lookup(
+        &self,
+        references: &[NativeRef],
+    ) -> Result<BTreeMap<NativeRef, NativeEntry>> {
+        self.lookup_entries(references, false).await
+    }
+
+    pub async fn inspect(&self, reference: &NativeRef) -> Result<NativeEntry> {
+        Ok(self
+            .lookup_entries(std::slice::from_ref(reference), true)
+            .await?
+            .remove(reference)
+            .expect("requested entry"))
+    }
+
+    async fn lookup_entries(
+        &self,
+        references: &[NativeRef],
+        include_metadata: bool,
+    ) -> Result<BTreeMap<NativeRef, NativeEntry>> {
+        let mut entries = BTreeMap::new();
+        let mut keys = Vec::new();
+        let mut sources = Vec::new();
+        let mut names = Vec::new();
+        for reference in references {
+            let key = observation_key(reference).ok();
+            let state = if key.is_some() {
+                "Source unavailable"
+            } else if domains(reference.namespace()).is_some() {
+                "Unsupported native ID"
+            } else {
+                "Unmirrored"
+            };
+            keys.push(key);
+            sources.push(reference.namespace());
+            names.push(reference.as_str());
+            entries.insert(
+                reference.clone(),
+                NativeEntry {
+                    reference: reference.clone(),
+                    state,
+                    document: None,
+                    metadata: Vec::new(),
+                },
+            );
+        }
+        if keys.is_empty() {
+            return Ok(entries);
+        }
+        let mut tx = self.read().await?;
+        if installed(&mut tx).await? {
+            let rows = sqlx::query(
+                "SELECT
+                     v.ordinality,
+                     r.deleted,
+                     CASE WHEN p.revision = r.revision THEN p.document END AS document,
+                     CASE WHEN $4 AND p.revision = r.revision THEN (
+                         SELECT jsonb_object_agg(key, value)
+                         FROM jsonb_each_text(p.fields)
+                     ) END AS fields
+                 FROM
+                     unnest($1::text[], $2::text[], $3::text[]) WITH ORDINALITY v (
+                         source, key, reference, ordinality
+                     )
+                 LEFT JOIN ingestion.native_projection p USING (source, reference)
+                 LEFT JOIN
+                     ingestion.records r
+                     ON (r.source, r.key) = (v.source, coalesce(p.key, v.key))",
+            )
+            .bind(sources)
+            .bind(&keys)
+            .bind(names)
+            .bind(include_metadata)
+            .fetch_all(&mut *tx)
+            .await
+            .context("Looking up catalog entries")?;
+            for row in rows {
+                let position = (row.try_get::<i64, _>("ordinality")? - 1) as usize;
+                let reference = &references[position];
+                let entry = entries.get_mut(reference).expect("initialized reference");
+                entry.state = match row.try_get::<Option<bool>, _>("deleted")? {
+                    None if keys[position].is_none() => entry.state,
+                    None => "Unacquired",
+                    Some(true) => "Deleted upstream",
+                    Some(false) => {
+                        match row.try_get::<Option<Json<NativeDocument>>, _>("document")? {
+                            Some(Json(document)) => {
+                                let state = if document.state == State::Present {
+                                    let fields: Option<Json<BTreeMap<String, String>>> =
+                                        row.try_get("fields")?;
+                                    if let Some(fields) = fields {
+                                        entry.metadata = fields.0.into_iter().collect();
+                                    }
+                                    "Present"
+                                } else {
+                                    "Invalid source observation"
+                                };
+                                entry.document = Some(document);
+                                state
+                            }
+                            None => "Awaiting metadata projection",
+                        }
+                    }
+                };
+            }
+        }
+        tx.commit().await?;
+        Ok(entries)
     }
 
     pub async fn search_page(
@@ -93,9 +254,25 @@ impl Catalog {
         limit: u32,
     ) -> Result<NativePage> {
         anyhow::ensure!((1..=100).contains(&limit), "invalid native search limit");
-        let mut tx = self.read().await?;
+        let mut tx = self.read_with_timeout("15s").await?;
         let page = if installed(&mut tx).await? {
-            NativePage::fetch(query.page_query(after, limit), &mut tx, limit).await?
+            let mut page =
+                NativePage::fetch(query.page_query(after, limit), &mut tx, limit).await?;
+            if query.is_unfiltered() {
+                page.total = sqlx::query_scalar(
+                    "SELECT
+                         CASE WHEN bool_and(
+                             p.revision IS NOT DISTINCT FROM s.revision
+                             AND p.key IS NULL AND NOT p.rebuilding
+                         ) THEN sum(s.item_count)::bigint END
+                     FROM ingestion.sources s
+                     LEFT JOIN ingestion.projection_cursor p USING (source)
+                     WHERE s.item_count > 0",
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+            }
+            page
         } else {
             NativePage::default()
         };
@@ -104,18 +281,23 @@ impl Catalog {
     }
 
     async fn read(&self) -> Result<Transaction<'_, Postgres>> {
+        self.read_with_timeout("5s").await
+    }
+
+    async fn read_with_timeout(&self, timeout: &str) -> Result<Transaction<'_, Postgres>> {
         let mut tx = self
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
-        sqlx::query("SELECT set_config('statement_timeout', '15s', true)")
+        sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+            .bind(timeout)
             .execute(&mut *tx)
             .await?;
         Ok(tx)
     }
 }
 
-async fn installed(tx: &mut Transaction<'_, Postgres>) -> sqlx::Result<bool> {
+pub async fn installed(tx: &mut Transaction<'_, Postgres>) -> sqlx::Result<bool> {
     sqlx::query_scalar("SELECT to_regclass('ingestion.native_projection') IS NOT NULL")
         .fetch_one(&mut **tx)
         .await

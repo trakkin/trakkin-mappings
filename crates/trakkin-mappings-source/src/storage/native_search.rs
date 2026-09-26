@@ -46,6 +46,10 @@ impl<'a> NativeSearch<'a> {
         self
     }
 
+    pub(super) fn is_unfiltered(&self) -> bool {
+        self.term.is_empty() && self.namespace.is_none()
+    }
+
     pub(super) fn page_query(
         &self,
         after: Option<&SearchCursor>,

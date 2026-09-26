@@ -1,6 +1,7 @@
 CREATE TABLE ingestion.sources (
     source text PRIMARY KEY,
-    revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0)
+    revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
+    item_count bigint NOT NULL DEFAULT 0 CHECK (item_count >= 0)
 );
 
 CREATE TABLE ingestion.records (
@@ -60,6 +61,7 @@ CREATE TABLE ingestion.projections (
     state text NOT NULL,
     display_title text,
     search_terms tsvector NOT NULL,
+    fields jsonb NOT NULL,
     document json NOT NULL,
     PRIMARY KEY (source, key)
 );

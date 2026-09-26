@@ -10,6 +10,9 @@ fn id(number: u32) -> Digest {
 }
 
 async fn seed(pool: &PgPool, count: i32) {
+    trakkin_mappings_source::storage::install(pool)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO corpus.state (
              instance, repository, branch, evaluator, visible
@@ -22,7 +25,7 @@ async fn seed(pool: &PgPool, count: i32) {
     let mut tx = pool.begin().await.unwrap();
     sqlx::query(
         "CREATE TEMP TABLE fixture ON COMMIT DROP AS
-        SELECT i, 'sha256:' || lpad(to_hex(i), 64, '0') AS id
+        SELECT i, 'sha256:' || lpad(to_hex(i), 64, '0') AS id, 'media:' || i AS key
         FROM generate_series(1, $1::int) i",
     )
     .bind(count)
@@ -34,13 +37,32 @@ INSERT INTO corpus.assertion (
     id, record_token, meaning, path, source, payload, statement, authored_statement,
     operator, mode, shapes
 )
-SELECT id, '', '', '', '', '', CASE WHEN i IN (2, 4, 6) THEN 'common sparse' ELSE 'common' END,
+SELECT id, '', '', '', '', '', CASE WHEN i = 4 THEN 'sparse' ELSE '' END,
        'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{direct}'
 FROM fixture;
+INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
+INSERT INTO ingestion.records (source, key, revision, hash, payload, deleted, metadata)
+SELECT source, key, 1, sha256('{}'), '{}', FALSE, '{}' FROM ingestion.sources CROSS JOIN fixture;
+INSERT INTO ingestion.projections (source, key, revision, document, state, search_terms, fields)
+SELECT source, key, 1,
+       json_build_object(
+           'reference', ingestion.native_reference(source, key),
+           'revision', 1,
+           'state', 'present'
+       ),
+       'present', strip(to_tsvector('simple', CASE WHEN i IN (2, 4, 6) THEN 'common sparse' ELSE 'common' END)),
+       '{}'
+FROM ingestion.sources CROSS JOIN fixture;
 INSERT INTO corpus.native_reference (id, reference, reference_hash, native_key_hash, native_leaf_hash)
-SELECT id, 'a://media/' || i, 'sha256:' || encode(sha256(convert_to('a://media/' || i, 'UTF8')), 'hex'),
+SELECT id, reference, 'sha256:' || encode(sha256(convert_to(reference, 'UTF8')), 'hex'),
        '', 'sha256:' || encode(sha256(convert_to(i::text, 'UTF8')), 'hex')
-FROM fixture;
+FROM fixture JOIN ingestion.native_projection USING (key);
+INSERT INTO corpus.native_reference (
+    reference, reference_hash, native_key_hash, native_leaf_hash, id
+)
+SELECT reference, reference_hash, native_key_hash, native_leaf_hash,
+       (SELECT id FROM fixture WHERE i = 1)
+FROM corpus.native_reference WHERE reference = 'a://media/2';
 "#).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 }
@@ -51,26 +73,43 @@ async fn ids(index: &Index, search: Browse<'_>, limit: u32) -> (Vec<Digest>, Opt
 }
 
 #[test]
-fn text_and_native_ids_find_mappings_in_pages() {
+fn titles_page_without_duplicate_hits() {
     with_index(async |index, pool| {
         seed(&pool, 7).await;
-        let search = |query, after| Browse {
-            query,
+        let sources = ["a".to_owned(), "b".to_owned()];
+        let search = |after| Browse {
+            query: "sparse",
+            public_sources: &sources,
             after,
             ..Browse::default()
         };
-        let (first, next) = ids(&index, search("sparse", None), 2).await;
-        assert_eq!(first, [id(2), id(4)]);
-        assert_eq!(next, Some(id(4)));
+        let (first, next) = ids(&index, search(None), 2).await;
+        assert_eq!(first, [id(1), id(2)]);
+        assert_eq!(next, Some(id(2)));
         assert_eq!(
-            ids(&index, search("sparse", next.as_ref()), 2).await,
+            ids(&index, search(next.as_ref()), 2).await,
+            (vec![id(4), id(6)], None)
+        );
+        let public = Browse {
+            query: "sparse",
+            public_sources: &sources[1..],
+            ..Browse::default()
+        };
+        assert_eq!(
+            ids(&index, public, 5).await,
+            (vec![id(2), id(4), id(6)], None)
+        );
+        assert_eq!(
+            ids(
+                &index,
+                Browse {
+                    query: "6",
+                    ..Browse::default()
+                },
+                3
+            )
+            .await,
             (vec![id(6)], None)
         );
-        for query in ["6", "a://media/6"] {
-            assert_eq!(
-                ids(&index, search(query, None), 3).await,
-                (vec![id(6)], None)
-            );
-        }
     });
 }

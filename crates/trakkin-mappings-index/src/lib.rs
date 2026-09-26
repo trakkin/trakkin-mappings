@@ -9,6 +9,10 @@ use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_corpus::{Assertion, Commit, Corpus, Location, Snapshot, indexed_references};
 use trakkin_mappings_language::{Digest, EVALUATION_REVISION, NativeRef};
 
+const REFERENCE_JOIN: &str =
+    "r.reference_hash = 'sha256:' || encode(sha256(convert_to(p.reference, 'UTF8')), 'hex')
+    AND r.reference = p.reference";
+
 pub struct Index {
     pool: PgPool,
 }

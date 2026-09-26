@@ -4,7 +4,7 @@ use sqlx::{Postgres, QueryBuilder, Transaction};
 use trakkin_mappings_language::{Digest, NativeRef};
 use trakkin_mappings_source::storage::native_search::search_term;
 
-use super::{Browse, BrowseRow, Error, Result, indexed_digest, reference_hash};
+use super::{Browse, BrowseRow, Error, REFERENCE_JOIN, Result, indexed_digest, reference_hash};
 use text::Text;
 
 #[derive(sqlx::FromRow)]
@@ -38,7 +38,7 @@ impl TryFrom<Assertion> for BrowseRow {
 }
 
 impl<'a> Term<'a> {
-    fn parse(query: &'a str) -> Result<Self> {
+    fn parse(query: &'a str, sources: &'a [String]) -> Result<Self> {
         let text = search_term(query).map_err(|message| Error::Invalid(message.into()))?;
         Ok(if text.is_empty() {
             Self::Empty
@@ -47,7 +47,7 @@ impl<'a> Term<'a> {
         } else if let Ok(reference) = text.parse() {
             Self::Reference(reference)
         } else {
-            Self::Text(Text::new(text))
+            Self::Text(Text::new(text, sources))
         })
     }
 }
@@ -73,8 +73,9 @@ impl Browse<'_> {
         &self,
         tx: &mut Transaction<'_, Postgres>,
         size: u32,
+        sources: &[String],
     ) -> Result<Vec<BrowseRow>> {
-        let term = Term::parse(self.query)?;
+        let term = Term::parse(self.query, sources)?;
         let mut sql = QueryBuilder::new(
             "SELECT a.id, a.authored_statement, a.operator, a.mode, a.shapes
              FROM corpus.assertion a WHERE a.id > ",

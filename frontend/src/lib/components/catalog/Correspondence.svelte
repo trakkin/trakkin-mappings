@@ -13,7 +13,14 @@ let { view }: Props = $props();
 <PairDetails pair={view} />
 {#snippet interval(item: Correspondence["segments"][number]["origin"])}
   <div class="min-w-0 wrap-anywhere">
-    {item.label}
+    {#if item.source_url}
+      <a
+        href={item.source_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="hover:text-accent">{item.label}</a
+      >
+    {:else}{item.label}{/if}
     <p class="text-meta text-text-muted">{item.reference}</p>
     <code>{item.extent}</code>
   </div>

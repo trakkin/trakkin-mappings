@@ -6,16 +6,26 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_corpus::Commit;
 use trakkin_mappings_index::Browse;
-use trakkin_mappings_language::{Digest, Meaning};
-use trakkin_mappings_source::storage::native_search::search_term;
+use trakkin_mappings_language::{Digest, Meaning, NativeRef};
+use trakkin_mappings_source::storage::native_search::{NativeSearch, search_term};
 
 use crate::{
-    presentation::{Correspondence, Row, SEGMENT_PAGE_SIZE, correspondence},
+    presentation::{
+        Correspondence, Entry, Row, RowContent, SEGMENT_PAGE_SIZE, correspondence, enrich_mappings,
+    },
     record::parse_record,
     response::{WebError, WebResult, index_error},
-    search::{digest_cursor, page_size},
+    search::{digest_cursor, native_cursor, page_size},
     state::{App, WebState},
 };
+
+#[derive(Default, Eq, PartialEq, Deserialize, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+enum Context {
+    #[default]
+    Mappings,
+    Catalog,
+}
 
 #[derive(Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -25,6 +35,9 @@ pub(crate) struct Search {
     q: String,
     #[serde(default)]
     #[param(required = false)]
+    context: Context,
+    #[serde(default)]
+    #[param(required = false)]
     cursor: String,
     #[param(value_type = Option<String>)]
     revision: Option<Commit>,
@@ -32,16 +45,18 @@ pub(crate) struct Search {
     #[serde(default)]
     #[param(required = false)]
     offset: usize,
+    #[param(value_type = Option<String>)]
+    reference: Option<NativeRef>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Explore {
+    context: Context,
     rows: Vec<Row>,
     #[schema(required = true)]
     total: Option<i64>,
     selected: String,
-    #[schema(required = true)]
-    mapping: Option<Correspondence>,
+    inspector: Inspector,
     back: String,
     #[schema(required = true)]
     next: Option<String>,
@@ -51,20 +66,50 @@ pub(crate) struct Explore {
     error: Option<String>,
 }
 
+#[derive(Default, Serialize, utoipa::ToSchema)]
+struct Inspector {
+    #[schema(required = true)]
+    entity: Option<Entity>,
+    #[schema(required = true)]
+    mapping: Option<Correspondence>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct Entity {
+    media: Entry,
+    state: &'static str,
+    targets: Vec<String>,
+    metadata: Vec<(String, String)>,
+    related: Vec<Row>,
+    mappings: Vec<Row>,
+    #[schema(required = true)]
+    more: Option<String>,
+}
+
 #[derive(Default)]
 struct Results {
     rows: Vec<Row>,
+    total: Option<i64>,
     next: Option<String>,
     error: Option<String>,
+}
+
+impl Context {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Mappings => "mappings",
+            Self::Catalog => "catalog",
+        }
+    }
 }
 
 #[utoipa::path(
     get, path = "/api/explore",
     operation_id = "explore",
-    summary = "Search indexed mappings",
+    summary = "Search indexed mappings or catalog entries",
     params(Search),
     responses(
-        (status = 200, description = "Search indexed mappings", body = Explore),
+        (status = 200, description = "Search indexed mappings or catalog entries", body = Explore),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
@@ -72,6 +117,26 @@ pub async fn explore(
     State(app): State<WebState>,
     Query(search): Query<Search>,
 ) -> WebResult<Json<Explore>> {
+    page(app, search, None).await
+}
+
+#[utoipa::path(
+    get, path = "/api/entity",
+    operation_id = "getEntity",
+    summary = "Inspect a catalog entry alongside its search results",
+    params(Search),
+    responses(
+        (status = 200, description = "Inspect a catalog entry alongside its search results", body = Explore),
+        (status = "default", description = "Request failed", body = crate::response::Problem)
+    )
+)]
+pub async fn entity(
+    State(app): State<WebState>,
+    Query(search): Query<Search>,
+) -> WebResult<Json<Explore>> {
+    if search.reference.is_none() {
+        return Err(WebError::bad("A native reference is required."));
+    }
     page(app, search, None).await
 }
 
@@ -103,14 +168,16 @@ fn query_cancelled(error: &sqlx::Error) -> bool {
 
 impl Search {
     fn params<'a>(&'a self, visible: Option<&'a Commit>) -> Vec<(&'static str, &'a str)> {
-        let mut params = Vec::new();
+        let mut params = vec![("context", self.context.as_str())];
         if !self.q.is_empty() {
-            params.push(("q", self.q.as_str()));
+            params.push(("q", &self.q));
         }
         if !self.cursor.is_empty() {
             params.push(("cursor", &self.cursor));
         }
-        if let Some(revision) = visible {
+        if self.context == Context::Mappings
+            && let Some(revision) = visible
+        {
             params.push(("revision", revision.as_str()));
         }
         params
@@ -120,40 +187,136 @@ impl Search {
         &self,
         app: &App,
         visible: Option<&Commit>,
+        sources: &[String],
         term: &str,
         params: &[(&str, &str)],
     ) -> WebResult<Results> {
+        let limit = page_size(self.limit);
         let mut results = Results::default();
-        let Some(revision) = visible else {
-            return Ok(results);
-        };
-        let after = digest_cursor(&self.cursor)?;
-        let browse = Browse {
-            expected: Some(self.revision.as_ref().unwrap_or(revision)),
-            after: after.as_ref(),
-            query: term,
-        };
-        match app.index.browse(&browse, page_size(self.limit)).await {
-            Ok(page) => {
-                results.rows = page
-                    .rows
-                    .into_iter()
-                    .map(|row| Row::mapping(row, &app.public_url, params))
-                    .collect();
-                results.next = page.next.map(|id| id.to_string());
+        if self.context == Context::Mappings {
+            let Some(revision) = visible else {
+                return Ok(results);
+            };
+            let after = digest_cursor(&self.cursor)?;
+            let browse = Browse {
+                expected: Some(self.revision.as_ref().unwrap_or(revision)),
+                after: after.as_ref(),
+                query: term,
+                public_sources: sources,
+            };
+            match app.index.browse(&browse, limit).await {
+                Ok(page) => {
+                    results.rows = page
+                        .rows
+                        .into_iter()
+                        .map(|row| Row::mapping(row, &app.public_url, params))
+                        .collect();
+                    enrich_mappings(app, results.rows.iter_mut().map(|row| &mut row.content))
+                        .await?;
+                    results.next = page.next.map(|id| id.to_string());
+                }
+                Err(trakkin_mappings_index::Error::Invalid(message)) => {
+                    results.error = Some(message)
+                }
+                Err(trakkin_mappings_index::Error::Database(cause)) if query_cancelled(&cause) => {
+                    results.error = Some("The mappings search didn't respond in time. Try again or narrow your search.".into());
+                }
+                Err(cause) => return Err(index_error(cause)),
             }
-            Err(trakkin_mappings_index::Error::Invalid(message)) => results.error = Some(message),
-            Err(trakkin_mappings_index::Error::Database(cause)) if query_cancelled(&cause) => {
-                results.error = Some(
-                    "The mappings search didn't respond in time. Try again or narrow your search."
-                        .into(),
-                );
+        } else {
+            let query = NativeSearch::plain(term);
+            let after = native_cursor(&self.cursor)?;
+            match app.catalog.search_page(&query, after.as_ref(), limit).await {
+                Ok(page) => {
+                    results.total = page.total;
+                    results.rows = page
+                        .records
+                        .iter()
+                        .map(|doc| {
+                            let mut params = params.to_vec();
+                            params.push(("reference", doc.reference.as_str()));
+                            Row::native(doc, app.public_url.href("/entity", &params))
+                        })
+                        .collect();
+                    results.next = page.next.as_ref().map(serde_json::to_string).transpose()?;
+                }
+                Err(cause)
+                    if cause
+                        .downcast_ref::<sqlx::Error>()
+                        .is_some_and(query_cancelled) =>
+                {
+                    results.error = Some(
+                        "The catalog didn't respond in time. Try again or narrow your search."
+                            .into(),
+                    );
+                }
+                Err(cause) => return Err(cause.into()),
             }
-            Err(cause) => return Err(index_error(cause)),
         }
         Ok(results)
     }
+}
 
+async fn page(app: WebState, mut search: Search, id: Option<Digest>) -> WebResult<Json<Explore>> {
+    let status = app.index.status().await?;
+    let visible = status.as_ref().and_then(|s| s.visible.clone());
+    if id.is_some() {
+        search.context = Context::Mappings;
+    } else if search.reference.is_some() {
+        search.context = Context::Catalog;
+    }
+    let mappings = search.context == Context::Mappings;
+    let term = search_term(&search.q).map_err(WebError::bad)?;
+    let sources = app.catalog.sources().await?;
+    let limit = page_size(search.limit).to_string();
+    let mut params = search.params(visible.as_ref());
+    params.push(("limit", &limit));
+    let Results {
+        rows,
+        total,
+        next,
+        error,
+    } = search
+        .results(&app, visible.as_ref(), &sources, term, &params)
+        .await?;
+    let back = app.public_url.href("/", &params);
+    let next = next.map(|cursor| {
+        let mut params = params.clone();
+        params.retain(|(key, _)| *key != "cursor");
+        params.push(("cursor", &cursor));
+        app.public_url.href("/", &params)
+    });
+
+    let mut inspector = Inspector::default();
+    let mut selected = String::new();
+    if let Some(id) = id {
+        selected = id.to_string();
+        let expected = visible
+            .as_ref()
+            .ok_or_else(|| WebError::unavailable("No reviewed corpus is indexed."))?;
+        inspector.mapping = Some(search.mapping(&app, &id, expected, &params).await?);
+    } else if let Some(reference) = &search.reference {
+        selected = reference.to_string();
+        inspector.entity = Some(Entity::load(&app, reference, &sources, visible.as_ref()).await?);
+    }
+    Ok(Json(Explore {
+        context: search.context,
+        total: if mappings && term.is_empty() {
+            status.map(|s| s.assertion_count)
+        } else {
+            total
+        },
+        rows,
+        selected,
+        inspector,
+        back,
+        next,
+        visible: visible.map(|commit| commit.to_string()),
+        error,
+    }))
+}
+
+impl Search {
     async fn mapping(
         &self,
         app: &App,
@@ -174,8 +337,14 @@ impl Search {
         })?;
         let record = parse_record(&assertion.source)?;
         let meaning = Meaning::from_canonical_json(&assertion.payload);
-        let mut correspondence =
-            correspondence(&record, assertion.source, meaning.as_ref(), self.offset);
+        let mut correspondence = correspondence(
+            app,
+            &record,
+            assertion.source,
+            meaning.as_ref(),
+            self.offset,
+        )
+        .await?;
         if correspondence.remaining {
             let mut params = filters.to_vec();
             let offset = self.offset.saturating_add(SEGMENT_PAGE_SIZE).to_string();
@@ -187,79 +356,159 @@ impl Search {
     }
 }
 
-async fn page(app: WebState, search: Search, id: Option<Digest>) -> WebResult<Json<Explore>> {
-    let status = app.index.status().await?;
-    let visible = status.as_ref().and_then(|s| s.visible.clone());
-    let term = search_term(&search.q).map_err(WebError::bad)?;
-    let limit = page_size(search.limit).to_string();
-    let mut params = search.params(visible.as_ref());
-    params.push(("limit", &limit));
-    let Results { rows, next, error } = search
-        .results(&app, visible.as_ref(), term, &params)
-        .await?;
-    let back = app.public_url.href("/", &params);
-    let next = next.map(|cursor| {
-        let mut params = params.clone();
-        params.retain(|(key, _)| *key != "cursor");
-        params.push(("cursor", &cursor));
-        app.public_url.href("/", &params)
-    });
-
-    let mut mapping = None;
-    if let Some(id) = &id {
-        let expected = visible
-            .as_ref()
-            .ok_or_else(|| WebError::unavailable("No reviewed corpus is indexed."))?;
-        mapping = Some(search.mapping(&app, id, expected, &params).await?);
-    }
-    Ok(Json(Explore {
-        total: if term.is_empty() {
-            status.map(|s| s.assertion_count)
+impl Entity {
+    pub(crate) async fn load(
+        app: &App,
+        reference: &NativeRef,
+        sources: &[String],
+        visible: Option<&Commit>,
+    ) -> WebResult<Self> {
+        let entry = app.catalog.inspect(reference).await?;
+        let relations: Vec<_> = entry
+            .document
+            .iter()
+            .flat_map(|doc| &doc.relations)
+            .map(|relation| (relation.kind.as_str(), &relation.reference))
+            .filter(|(_, reference)| sources.iter().any(|source| source == reference.namespace()))
+            .take(40)
+            .collect();
+        let related_refs: Vec<_> = relations
+            .iter()
+            .map(|(_, reference)| (*reference).clone())
+            .collect();
+        let metadata = app.catalog.lookup(&related_refs).await?;
+        let related = relations
+            .into_iter()
+            .map(|(relation, reference)| Row {
+                key: reference.to_string(),
+                content: RowContent::Entry(Entry::resolve(reference, &metadata)),
+                detail: relation.into(),
+                href: app
+                    .public_url
+                    .href("/entity", &[("reference", reference.as_str())]),
+            })
+            .collect();
+        let asserted = if let Some(revision) = visible {
+            Some(
+                app.index
+                    .browse(
+                        &Browse {
+                            expected: Some(revision),
+                            query: reference.as_str(),
+                            ..Default::default()
+                        },
+                        25,
+                    )
+                    .await
+                    .map_err(index_error)?,
+            )
         } else {
             None
-        },
-        rows,
-        selected: id.map(|id| id.to_string()).unwrap_or_default(),
-        mapping,
-        back,
-        next,
-        visible: visible.map(|commit| commit.to_string()),
-        error,
-    }))
+        };
+        let more = asserted.as_ref().filter(|p| p.next.is_some()).map(|_| {
+            app.public_url
+                .href("/", &[("context", "mappings"), ("q", reference.as_str())])
+        });
+        let mut mapping_rows = asserted.map_or_else(Vec::new, |page| {
+            page.rows
+                .into_iter()
+                .map(|row| Row::mapping(row, &app.public_url, &[]))
+                .collect()
+        });
+        enrich_mappings(app, mapping_rows.iter_mut().map(|row| &mut row.content)).await?;
+        let media = Entry::new(reference, entry.document.as_ref());
+        Ok(Entity {
+            media,
+            state: entry.state,
+            targets: entry.document.map(|doc| doc.targets).unwrap_or_default(),
+            metadata: entry.metadata,
+            related,
+            mappings: mapping_rows,
+            more,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use trakkin_mappings_index::Index;
-    use trakkin_mappings_source::testing::Database;
+    use trakkin_mappings_source::{
+        storage::{PostgresStore, index_native},
+        testing::{Database, fixture, publish},
+    };
 
     use trakkin_web::PublicUrl;
 
     use super::*;
 
     #[test]
-    fn explore_is_empty_without_a_corpus() {
+    fn explore_defaults_to_mappings_and_catalog_browses_all_sources_without_a_corpus() {
+        fixture::install();
         let database = Database::start();
+        let url = database.url.as_str();
+        for source in ["example.left", "example.right"] {
+            let mut writer = PostgresStore::connect(url, source, &["item"]).unwrap();
+            writer.begin().unwrap();
+            let item = json!({"id": 1, "kind": "film", "title": "Sky"});
+            publish(&mut writer, &[("item:1", item)]);
+            writer.finish().unwrap();
+            index_native(url, source).unwrap();
+        }
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap()
             .block_on(async {
-                let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
+                let pool = sqlx::PgPool::connect(url).await.unwrap();
                 Index::install(&pool).await.unwrap();
                 let public_url =
                     PublicUrl::parse("https://mappings.trakkin.dev/preview/reader").unwrap();
                 let app = WebState::new(App::new(pool, public_url));
-                let search = Search {
-                    q: "example.left://item/1".into(),
-                    ..Search::default()
+                let get = async |path: &str| {
+                    let query = Query::try_from_uri(&path.parse().unwrap()).unwrap();
+                    let Json(response) = explore(State(app.clone()), query).await.unwrap();
+                    serde_json::to_value(response).unwrap()
                 };
-                let Json(response) = page(app.clone(), search, None).await.unwrap();
-                assert!(response.visible.is_none());
-                assert!(response.rows.is_empty());
-                assert!(response.back.starts_with("/preview/reader/?q=example.left"));
-                let id = Digest::of_bytes(b"missing");
-                assert!(page(app, Search::default(), Some(id)).await.is_err());
+                let mappings = get("/").await;
+                assert_eq!(mappings["context"], "mappings");
+                assert!(mappings["visible"].is_null());
+                assert_eq!(mappings["rows"], json!([]));
+                let catalog = get("/?context=catalog").await;
+                assert_eq!(catalog["context"], "catalog");
+                assert_eq!(catalog["total"], 2);
+                assert_eq!(catalog["rows"][0]["key"], "example.left://item/1");
+                assert_eq!(catalog["rows"][1]["key"], "example.right://item/1");
+                let term = "example.right://item/1";
+                let found = get(&app
+                    .public_url
+                    .href("/", &[("context", "catalog"), ("q", term)]))
+                .await;
+                assert_eq!(found["rows"].as_array().unwrap().len(), 1);
+                assert!(found["total"].is_null());
+                let row = &found["rows"][0];
+                assert!(
+                    row["href"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("/preview/reader/entity?")
+                );
+                assert!(row["href"].as_str().unwrap().contains("q=example.right"));
+                assert!(
+                    found["back"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("/preview/reader/?")
+                );
+                assert_eq!(row["content"]["entry"]["reference"], term);
+                sqlx::query(
+                    "UPDATE ingestion.projection_cursor SET rebuilding = TRUE
+                              WHERE source = 'example.left'",
+                )
+                .execute(&app.pool)
+                .await
+                .unwrap();
+                assert!(get("/?context=catalog").await["total"].is_null());
             });
     }
 }

@@ -23,14 +23,14 @@ function scrollContainer() {
 beforeNavigate(({ from }) => {
   const container = scrollContainer();
   if (from && container && !document.querySelector('[role="dialog"]'))
-    scrollPosition(root, resultsKey(from.url)).write(container.scrollTop);
+    scrollPosition(root, resultsKey(from)).write(container.scrollTop);
 });
 
 afterNavigate(({ from, to, type }) => {
   const container = scrollContainer();
   if (!container || !to || to.url.hash) return;
-  const key = resultsKey(to.url);
-  const restore = type === "enter" || type === "popstate" || (from && resultsKey(from.url) === key);
+  const key = resultsKey(to);
+  const restore = type === "enter" || type === "popstate" || (from && resultsKey(from) === key);
   container.scrollTop = restore ? (scrollPosition(root, key).read() ?? 0) : 0;
 });
 </script>

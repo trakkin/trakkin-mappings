@@ -1,5 +1,6 @@
 use serde::Serialize;
 use trakkin_mappings_language::{Alignment, Composition, Digest, Meaning, Statement};
+use trakkin_mappings_source::storage::catalog;
 
 use super::Index;
 use crate::{Commit, Result};
@@ -9,6 +10,7 @@ pub struct Browse<'a> {
     pub expected: Option<&'a Commit>,
     pub after: Option<&'a Digest>,
     pub query: &'a str,
+    pub public_sources: &'a [String],
 }
 
 pub struct BrowsePage {
@@ -35,7 +37,15 @@ impl Index {
         let limit = limit.clamp(1, 100);
         let mut tx = self.read_transaction().await?;
         self.capture(&mut tx, filter.expected).await?;
-        let mut rows = filter.fetch(&mut tx, limit + 1).await?;
+        let sources = if !filter.query.is_empty()
+            && !filter.public_sources.is_empty()
+            && catalog::installed(&mut tx).await?
+        {
+            filter.public_sources
+        } else {
+            &[]
+        };
+        let mut rows = filter.fetch(&mut tx, limit + 1, sources).await?;
         let limit = limit as usize;
         let next = (rows.len() > limit).then(|| rows[limit - 1].id.clone());
         rows.truncate(limit);

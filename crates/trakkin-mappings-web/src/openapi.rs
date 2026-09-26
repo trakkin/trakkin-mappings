@@ -4,8 +4,11 @@ use crate::explore;
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "Trakkin Mappings API", description = "Browse mappings."),
-    paths(explore::explore, explore::mapping)
+    info(
+        title = "Trakkin Mappings API",
+        description = "Browse catalog entries and mappings."
+    ),
+    paths(explore::explore, explore::entity, explore::mapping)
 )]
 struct Api;
 

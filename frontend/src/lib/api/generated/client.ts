@@ -1,14 +1,23 @@
 import { generatedFetch } from "../client.ts";
+export type Context = (typeof Context)[keyof typeof Context];
+
+export const Context = {
+  mappings: "mappings",
+  catalog: "catalog",
+} as const;
+
 export type CorrespondenceCollectiveItem0Item = {
   extent: string;
   label: string;
   reference: string;
+  source_url: string | null;
 };
 
 export type CorrespondenceCollectiveItem1Item = {
   extent: string;
   label: string;
   reference: string;
+  source_url: string | null;
 };
 
 export type CorrespondenceOverviewItem0Item = {
@@ -23,16 +32,27 @@ export type CorrespondenceOverviewItem1Item = {
   percent: number;
 };
 
+export interface Entry {
+  icon: string;
+  image: string | null;
+  kind: string;
+  reference: string;
+  source_url: string | null;
+  title: string;
+  year: string;
+}
+
 export interface SelectionView {
   additional: number;
   detail: string;
-  reference: string;
+  media: Entry;
 }
 
 export interface IntervalView {
   extent: string;
   label: string;
   reference: string;
+  source_url: string | null;
 }
 
 export interface SegmentView {
@@ -70,6 +90,9 @@ export interface Pair {
 
 export type RowContent =
   | {
+      entry: Entry;
+    }
+  | {
       pair: Pair;
     }
   | {
@@ -83,10 +106,26 @@ export interface Row {
   key: string;
 }
 
+export interface Entity {
+  mappings: Row[];
+  media: Entry;
+  metadata: [string, string][];
+  more: string | null;
+  related: Row[];
+  state: string;
+  targets: string[];
+}
+
+export interface Inspector {
+  entity: null | Entity;
+  mapping: null | Correspondence;
+}
+
 export interface Explore {
   back: string;
+  context: Context;
   error: string | null;
-  mapping: null | Correspondence;
+  inspector: Inspector;
   next: string | null;
   rows: Row[];
   selected: string;
@@ -98,20 +137,61 @@ export interface Problem {
   message: string;
 }
 
-export type ExploreParams = {
+export type GetEntityParams = {
   q?: string;
+  context?: Context;
   cursor?: string;
   revision?: string;
   limit?: number;
   offset?: number;
+  reference?: string;
+};
+
+export type ExploreParams = {
+  q?: string;
+  context?: Context;
+  cursor?: string;
+  revision?: string;
+  limit?: number;
+  offset?: number;
+  reference?: string;
 };
 
 export type GetMappingParams = {
   q?: string;
+  context?: Context;
   cursor?: string;
   revision?: string;
   limit?: number;
   offset?: number;
+  reference?: string;
+};
+
+export const getGetEntityUrl = (params?: GetEntityParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/entity?${stringifiedParams}` : `/api/entity`;
+};
+
+/**
+ * @summary Inspect a catalog entry alongside its search results
+ */
+export const getEntity = async (
+  params?: GetEntityParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Explore> => {
+  return generatedFetch<Explore>(getGetEntityUrl(params), {
+    ...options,
+    method: "GET",
+  });
 };
 
 export const getExploreUrl = (params?: ExploreParams) => {
@@ -129,7 +209,7 @@ export const getExploreUrl = (params?: ExploreParams) => {
 };
 
 /**
- * @summary Search indexed mappings
+ * @summary Search indexed mappings or catalog entries
  */
 export const explore = async (
   params?: ExploreParams,

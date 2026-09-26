@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Source,
-    projection::{MediaClass, Observation, Projection, text_fields},
+    projection::{MediaClass, Observation, Projection},
     registry::{SourceDefinition, numeric_key},
 };
 
@@ -47,7 +47,9 @@ impl Projection for Fixture {
         observation.first_date = payload["first_date"].as_str().map(str::to_owned);
         observation.source_url = payload["source_url"].as_str().map(str::to_owned);
         observation.poster_url = payload["poster"].as_str().map(str::to_owned);
-        observation.add_titles(text_fields(payload, &["title", "native_title"]));
+        observation.title("title", payload["title"].as_str());
+        observation.title("native_title", payload["native_title"].as_str());
+        observation.text("format", payload["format"].as_str());
         observation.add_count("episode", payload["episodes"].as_u64());
         observation.add_count("chapter", payload["chapters"].as_u64());
         Ok(())

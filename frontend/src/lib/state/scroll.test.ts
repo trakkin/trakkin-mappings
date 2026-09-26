@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resultsKey } from "$/lib/state/scroll";
+import type { RouteId } from "$app/types";
 
 test("result positions follow the inspector across deployment paths", () => {
-  const key = (path: string) => resultsKey(new URL(`https://example.test/preview/video${path}`));
-  assert.equal(key("/?q=sky"), key("/mapping/1?revision=a&q=sky"));
-  assert.notEqual(key("/?q=sky"), key("/"));
-  assert.notEqual(key("/?q=sky"), key("/?q=sky&cursor=2"));
+  const key = (id: RouteId, query = "") =>
+    resultsKey({
+      route: { id },
+      url: new URL(`https://example.test/preview/video${id}?${query}`),
+    });
+  assert.equal(key("/", "context=catalog&q=sky"), key("/entity", "context=catalog&reference=left%3A%2F%2F1&q=sky"));
+  assert.equal(key("/", "context=catalog"), key("/entity", "reference=left%3A%2F%2F1"));
+  assert.equal(key("/", "context=mappings"), key("/mapping/[id]", "context=mappings"));
+  assert.equal(key("/"), key("/mapping/[id]"));
+  assert.notEqual(key("/", "context=catalog&q=sky"), key("/", "context=mappings&q=sky"));
+  assert.notEqual(key("/", "q=sky"), key("/", "q=sky&cursor=2"));
 });

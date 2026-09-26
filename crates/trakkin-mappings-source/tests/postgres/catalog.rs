@@ -37,7 +37,8 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
     runtime.block_on(async {
         sqlx::query(
             r#"INSERT INTO ingestion.projections (
-                 source, key, revision, document, state, search_terms
+                 source, key, revision, document, state,
+                 search_terms, fields
              )
              SELECT
                  source,
@@ -49,12 +50,17 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
                      'state', 'present'
                  ) AS document,
                  'present' AS state,
-                 strip(to_tsvector('simple', 'blue sky')) AS search_terms
+                 strip(to_tsvector('simple', 'blue sky')) AS search_terms,
+                 '{"format":"TV_100%", "episodes":12}' AS fields
              FROM ingestion.records"#,
         )
         .execute(&mut connection)
         .await
         .unwrap();
+        assert_eq!(
+            catalog.sources().await.unwrap(),
+            ["test.catalog", "test.other"]
+        );
         assert_eq!(search("sky").await, 3);
         assert_eq!(search("Bl sk").await, 3);
         assert_eq!(search("sky blues").await, 0);
@@ -66,6 +72,17 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
             .unwrap();
         assert_ne!(first.records[0].reference, next.records[0].reference);
         assert!(next.next.is_none());
+        let reference = "test.catalog://media/1".parse().unwrap();
+        let entry = catalog.inspect(&reference).await.unwrap();
+        assert_eq!(entry.state, "Present");
+        assert_eq!(
+            entry.metadata,
+            [
+                ("episodes".into(), "12".into()),
+                ("format".into(), "TV_100%".into())
+            ]
+        );
+        assert_eq!(entry.document.unwrap().reference, reference);
         let query = NativeSearch::plain("sky").in_namespace(&source);
         let page = catalog.search_page(&query, None, 10).await.unwrap();
         assert_eq!(page.records.len(), 2);

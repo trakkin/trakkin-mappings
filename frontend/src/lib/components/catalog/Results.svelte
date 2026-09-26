@@ -11,10 +11,11 @@ type Props = {
   selected: string;
   next: string | null;
   back: string;
+  catalog?: boolean;
   empty?: string;
 };
 
-let { rows, total, selected, back, next, empty = "No results" }: Props = $props();
+let { rows, total, selected, back, next, catalog = false, empty = "No results" }: Props = $props();
 </script>
 
 <PagedList
@@ -34,12 +35,23 @@ let { rows, total, selected, back, next, empty = "No results" }: Props = $props(
           <tr>
             <th
               scope="col"
-              class="page-gutter py-1.5 font-medium">Mapping</th
+              class="page-gutter py-1.5 font-medium">{catalog ? "Entry" : "Mapping"}</th
             >
+            {#if catalog}
+              <th
+                scope="col"
+                class="w-24 font-medium @max-xl:hidden">Type</th
+              >
+              <th
+                scope="col"
+                class="w-16 font-medium @max-xl:hidden">Year</th
+              >
+            {/if}
           </tr>
         </thead>
         <tbody>
           {#each rows as row (row.key)}
+            {@const entry = catalog && "entry" in row.content ? row.content.entry : null}
             <tr
               data-page-row
               class={[
@@ -57,7 +69,16 @@ let { rows, total, selected, back, next, empty = "No results" }: Props = $props(
                   selected={row.key === selected}
                   detail={row.detail}
                 />
+                {#if entry}
+                  <p class="media-indent text-meta text-text-muted @xl:hidden">
+                    {[entry.kind, entry.year].filter(Boolean).join(" \u00b7 ")}
+                  </p>
+                {/if}
               </th>
+              {#if catalog}
+                <td class="text-text-secondary @max-xl:hidden">{entry?.kind}</td>
+                <td class="text-text-secondary tabular-nums @max-xl:hidden">{entry?.year}</td>
+              {/if}
             </tr>
           {/each}
         </tbody>

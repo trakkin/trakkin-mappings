@@ -154,20 +154,21 @@ fn store_batch(transaction: &mut Transaction<'_>, source: &str, records: &[Recor
     transaction.execute(
         r#"
 INSERT INTO ingestion.projections (
-    source, key, revision, document, state, display_title, search_terms
+    source, key, revision, document, state, display_title, search_terms, fields
 )
 SELECT $1, i.key, i.revision, body.document::json, i.state,
-       i.display_title, strip(to_tsvector('simple', i.search_text))
+       i.display_title, strip(to_tsvector('simple', i.search_text)), i.fields
 FROM ROWS FROM (
     jsonb_to_recordset($2) AS (
-        key text, revision bigint, state text, display_title text, search_text text
+        key text, revision bigint, state text, display_title text,
+        search_text text, fields jsonb
     )
 ) WITH ORDINALITY AS i
 LEFT JOIN unnest($3::text[]) WITH ORDINALITY AS body(document, ordinality) USING (ordinality)
 ON CONFLICT (source, key) DO UPDATE SET
     revision = excluded.revision,
     document = excluded.document, state = excluded.state, display_title = excluded.display_title,
-    search_terms = excluded.search_terms
+    search_terms = excluded.search_terms, fields = excluded.fields
 "#,
         &[&source, &Json(&rows), &documents],
     )?;
@@ -298,8 +299,10 @@ mod tests {
                 let results = catalog.search_page(&query, None, 1).await.unwrap();
                 let record = &results.records[0];
                 assert_eq!(record.hash, hash);
-                assert_eq!(record.titles, [title]);
+                assert_eq!(record.title(), title);
                 assert_eq!(record.year, Some(2023));
+                let entry = catalog.inspect(&record.reference).await.unwrap();
+                assert_eq!(entry.document.unwrap().hash, hash);
             });
         }
         writer.finish().unwrap();

@@ -39,7 +39,7 @@ export default defineConfig({
           "default-src": ["self"],
           "script-src": ["self"],
           "style-src": ["self", "unsafe-inline"],
-          "img-src": ["self", "data:"],
+          "img-src": ["self", "https:", "data:"],
           "object-src": ["none"],
         },
       },

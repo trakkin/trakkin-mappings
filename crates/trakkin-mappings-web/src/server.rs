@@ -26,8 +26,10 @@ pub struct Server {
 }
 
 pub(crate) fn router(app: WebState) -> Router {
+    let definitions = trakkin_mappings_source::registry::Definitions::current();
     let router = Router::new()
         .route("/api/explore", get(explore::explore))
+        .route("/api/entity", get(explore::entity))
         .route("/api/mapping/{id}", get(explore::mapping));
     app.public_url
         .mount(router)
@@ -48,6 +50,11 @@ pub(crate) fn router(app: WebState) -> Router {
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static("base-uri 'none'; frame-ancestors 'none'; form-action 'self'"),
+        ))
+        .layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                definitions.scope(next.run(request))
+            },
         ))
         .with_state(app)
 }
@@ -71,6 +78,7 @@ impl Server {
             .connect(&database_url)
             .await?;
         Index::install(&pool).await?;
+        trakkin_mappings_source::storage::install(&pool).await?;
         let app = Arc::new(App::new(pool, public_url));
         let listener = tokio::net::TcpListener::bind(bind).await?;
         Ok(Self { listener, app })

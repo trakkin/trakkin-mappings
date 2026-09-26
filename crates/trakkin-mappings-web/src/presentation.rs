@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use num_traits::ToPrimitive;
 use serde::Serialize;
 use trakkin_mappings_index::BrowseRow;
@@ -5,9 +7,10 @@ use trakkin_mappings_language::{
     Alignment, Composition, Domain, Expression, Interval, Meaning, NativeRef, Polarity, Record,
     Selection, Value,
 };
+use trakkin_mappings_source::storage::catalog::{NativeDocument, NativeEntry};
 use trakkin_web::PublicUrl;
 
-use crate::record::parse_record;
+use crate::{record::parse_record, response::WebResult, state::App};
 
 pub(crate) const SEGMENT_PAGE_SIZE: usize = 40;
 
@@ -22,6 +25,7 @@ pub(crate) struct Row {
 #[derive(Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum RowContent {
+    Entry(Entry),
     Pair(Box<Pair>),
     Raw(String),
 }
@@ -31,6 +35,20 @@ pub(crate) struct Pair {
     left: SelectionView,
     operator: &'static str,
     right: SelectionView,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct Entry {
+    #[schema(value_type = String)]
+    pub reference: NativeRef,
+    pub title: String,
+    #[schema(required = true)]
+    pub source_url: Option<String>,
+    #[schema(required = true)]
+    pub image: Option<String>,
+    pub icon: &'static str,
+    pub kind: String,
+    pub year: String,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -61,8 +79,7 @@ pub(crate) struct Correspondence {
 
 #[derive(Serialize, utoipa::ToSchema)]
 struct SelectionView {
-    #[schema(value_type = String)]
-    reference: NativeRef,
+    media: Entry,
     detail: String,
     additional: usize,
 }
@@ -71,6 +88,8 @@ struct SelectionView {
 struct IntervalView {
     label: String,
     reference: String,
+    #[schema(required = true)]
+    source_url: Option<String>,
     extent: String,
 }
 
@@ -89,6 +108,15 @@ struct Band {
 }
 
 impl Row {
+    pub(crate) fn native(doc: &NativeDocument, href: String) -> Self {
+        Self {
+            key: doc.reference.to_string(),
+            href,
+            content: RowContent::Entry(Entry::new(&doc.reference, Some(doc))),
+            detail: String::new(),
+        }
+    }
+
     pub(crate) fn mapping(row: BrowseRow, public_url: &PublicUrl, params: &[(&str, &str)]) -> Self {
         Self {
             key: row.id.to_string(),
@@ -105,7 +133,7 @@ impl Pair {
         let statement = record.statement();
         let side = |expression: &Expression| {
             let (first, rest) = expression.selections.split_first()?;
-            Some(SelectionView::new(first, rest.len()))
+            Some(SelectionView::new(first, rest.len(), None))
         };
         Some(Self {
             left: side(&statement.left)?,
@@ -124,8 +152,50 @@ impl RowContent {
     }
 }
 
+impl Entry {
+    pub fn new(reference: &NativeRef, document: Option<&NativeDocument>) -> Self {
+        let title = document
+            .and_then(|doc| {
+                doc.display_title
+                    .iter()
+                    .chain(&doc.titles)
+                    .find(|title| !title.trim().is_empty() && title.as_str() != reference.as_str())
+            })
+            .cloned()
+            .unwrap_or_default();
+        let kind = document
+            .and_then(|doc| doc.kind.as_deref())
+            .unwrap_or_default()
+            .replace('_', " ");
+        Self {
+            reference: reference.clone(),
+            title,
+            source_url: document.and_then(NativeDocument::source_link),
+            image: document.and_then(NativeDocument::poster),
+            icon: match document.and_then(|doc| doc.media_class.as_deref()) {
+                Some("video") => "film",
+                _ => "image",
+            },
+            kind,
+            year: document
+                .and_then(|doc| doc.year)
+                .map(|year| year.to_string())
+                .unwrap_or_default(),
+        }
+    }
+
+    pub fn resolve(reference: &NativeRef, entries: &BTreeMap<NativeRef, NativeEntry>) -> Self {
+        Self::new(
+            reference,
+            entries
+                .get(reference)
+                .and_then(|entry| entry.document.as_ref()),
+        )
+    }
+}
+
 impl SelectionView {
-    fn new(selection: &Selection, additional: usize) -> Self {
+    fn new(selection: &Selection, additional: usize, entry: Option<&NativeEntry>) -> Self {
         let mut parts = Vec::new();
         if let Some(selector) = &selection.selector {
             if !selector.predicates.contains_key(&selector.target) {
@@ -150,12 +220,43 @@ impl SelectionView {
         if selection.weight != 1 {
             parts.push(format!("Weight {}", selection.weight));
         }
+        if let Some(entry) = entry
+            && entry.document.is_none()
+        {
+            parts.push(entry.state.into());
+        }
         Self {
-            reference: selection.root.clone(),
+            media: Entry::new(
+                &selection.root,
+                entry.and_then(|entry| entry.document.as_ref()),
+            ),
             detail: parts.join(" \u{00b7} "),
             additional,
         }
     }
+}
+
+pub(crate) async fn enrich_mappings<'a>(
+    app: &App,
+    rows: impl Iterator<Item = &'a mut RowContent>,
+) -> WebResult<()> {
+    let mut endpoints = Vec::new();
+    for row in rows {
+        if let RowContent::Pair(pair) = row {
+            endpoints.extend([&mut pair.left.media, &mut pair.right.media]);
+        }
+    }
+    let mut references = endpoints
+        .iter()
+        .map(|item| item.reference.clone())
+        .collect::<Vec<_>>();
+    references.sort_unstable();
+    references.dedup();
+    let metadata = app.catalog.lookup(&references).await?;
+    for entry in endpoints {
+        *entry = Entry::resolve(&entry.reference, &metadata);
+    }
+    Ok(())
 }
 
 fn bands<'a>(intervals: impl Iterator<Item = &'a Interval>, offset: usize) -> Vec<Band> {
@@ -207,18 +308,21 @@ pub(crate) fn relationship(operator: &str) -> &'static str {
     }
 }
 
-pub(crate) fn correspondence(
+pub(crate) async fn correspondence(
+    app: &App,
     record: &Record,
     raw: String,
     meaning: Option<&Meaning>,
     offset: usize,
-) -> Correspondence {
+) -> WebResult<Correspondence> {
     let statement = record.statement();
+    let refs: Vec<_> = statement.selections().map(|s| s.root.clone()).collect();
+    let metadata = app.catalog.lookup(&refs).await?;
     let selections = |expression: &Expression| {
         expression
             .selections
             .iter()
-            .map(|selection| SelectionView::new(selection, 0))
+            .map(|selection| SelectionView::new(selection, 0, metadata.get(&selection.root)))
             .collect()
     };
     let composition = |mode| match mode {
@@ -232,12 +336,17 @@ pub(crate) fn correspondence(
             Domain::Axis { root, axis, .. } => (root, Some(axis.as_str())),
             Domain::Point { root, target, .. } => (root, Some(target.as_str())),
         };
+        let document = metadata.get(root).and_then(|entry| entry.document.as_ref());
+        let title = document
+            .and_then(|doc| doc.titles.first())
+            .map_or(root.opaque(), String::as_str);
         IntervalView {
             label: axis.map_or_else(
-                || root.opaque().to_owned(),
-                |axis| format!("{} \u{00b7} {axis}", root.opaque()),
+                || title.to_owned(),
+                |axis| format!("{title} \u{00b7} {axis}"),
             ),
             reference: root.to_string(),
+            source_url: document.and_then(NativeDocument::source_link),
             extent: format!(
                 "[{}\u{2026}{})",
                 interval.lower,
@@ -302,7 +411,7 @@ pub(crate) fn correspondence(
         }
         None => (Vec::new(), false),
     };
-    Correspondence {
+    Ok(Correspondence {
         provenance: String::new(),
         operator: statement.operator.as_str(),
         relation: relationship(statement.operator.as_str()),
@@ -331,7 +440,7 @@ pub(crate) fn correspondence(
             .iter()
             .map(ToString::to_string)
             .collect(),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -352,14 +461,52 @@ mod tests {
             r#"["example.left://book/A => B", example.left://book/2] !=> example.right://book/3"#,
         )
         .unwrap();
-        assert_eq!(pair.left.reference.as_str(), "example.left://book/A => B");
+        assert_eq!(
+            pair.left.media.reference.as_str(),
+            "example.left://book/A => B"
+        );
         assert_eq!(pair.left.additional, 1);
         assert_eq!(pair.operator, "!=>");
-        assert_eq!(pair.right.reference.as_str(), "example.right://book/3");
+        assert_eq!(
+            pair.right.media.reference.as_str(),
+            "example.right://book/3"
+        );
         assert_eq!(pair.right.additional, 0);
         assert!(matches!(
             RowContent::mapping("unparsed".into()),
             RowContent::Raw(_)
         ));
+    }
+
+    #[test]
+    fn entries_keep_the_reference_separate_and_only_use_public_https_urls() {
+        let mut doc: NativeDocument = serde_json::from_value(serde_json::json!({
+            "reference": "example.left://movie/1", "revision": 1, "state": "present",
+            "display_title": "The illustrated edition", "titles": ["Another name"],
+            "poster_url": "https://example.test/1.jpg", "media_class": "video"
+        }))
+        .unwrap();
+        let entry = Entry::new(&doc.reference, Some(&doc));
+        assert_eq!(entry.title, "The illustrated edition");
+        assert_eq!(entry.reference, doc.reference);
+        assert_eq!(entry.image.as_deref(), Some("https://example.test/1.jpg"));
+        assert!(entry.source_url.is_none());
+        for invalid in [
+            "javascript:alert(1)",
+            "//example.test/1",
+            "http://example.test/1",
+            "https://user@example.test/1",
+        ] {
+            doc.source_url = Some(invalid.into());
+            assert!(Entry::new(&doc.reference, Some(&doc)).source_url.is_none());
+        }
+        doc.display_title = Some(doc.reference.to_string());
+        doc.titles.clear();
+        doc.poster_url = Some("file:///missing.jpg".into());
+        let entry = Entry::new(&doc.reference, Some(&doc));
+        assert!(entry.title.is_empty());
+        assert_eq!(entry.reference.as_str(), doc.reference.as_str());
+        assert!(entry.image.is_none());
+        assert_eq!(entry.icon, "film");
     }
 }

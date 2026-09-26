@@ -1,3 +1,4 @@
+import type { NavigationTarget } from "@sveltejs/kit";
 import { preference } from "@trakkin/svelte/preferences";
 
 export function scrollPosition(base: string, name: string) {
@@ -9,6 +10,12 @@ export function scrollPosition(base: string, name: string) {
   });
 }
 
-export function resultsKey({ searchParams }: URL) {
-  return `results:${JSON.stringify([searchParams.get("q") ?? "", searchParams.get("cursor") ?? ""])}`;
+export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url">) {
+  const { searchParams } = url;
+  const values = ["context", "q", "cursor"].map((key) => {
+    const value = searchParams.get(key);
+    if (key === "context") return value ?? (route.id === "/entity" ? "catalog" : "mappings");
+    return value ?? "";
+  });
+  return `results:${JSON.stringify(values)}`;
 }
