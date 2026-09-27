@@ -2,15 +2,19 @@ mod descriptor;
 mod item;
 mod observation;
 mod payload;
+mod structure;
+mod verify;
 
 pub use descriptor::*;
 pub use item::*;
 pub use observation::*;
 pub use payload::*;
+pub use structure::*;
+pub use verify::*;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
-use trakkin_mappings_language::NativeRef;
+use trakkin_mappings_language::{Identifier, NativeRef};
 
 use crate::{
     registry::{SourceDefinition, definition},
@@ -46,6 +50,13 @@ pub trait Projection: Sync {
     fn complete(&self, _observation: &Observation<'_>, _target: &str) -> bool {
         false
     }
+
+    fn structure(
+        &self,
+        observation: &Observation<'_>,
+        record: &Record,
+        target: &Identifier,
+    ) -> Result<(bool, Vec<Unit>)>;
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)>;
 }

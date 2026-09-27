@@ -1,10 +1,12 @@
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use trakkin_mappings_language::Identifier;
 
 use crate::{
     Source,
-    projection::{MediaClass, Observation, Projection, TargetDescriptor},
+    projection::{MediaClass, Observation, Projection, TargetDescriptor, Unit, sequence},
     registry::{SourceDefinition, numeric_key},
+    storage::Record,
 };
 
 pub static SOURCES: [SourceDefinition; 2] = [source("example.left"), source("example.right")];
@@ -79,12 +81,33 @@ impl Projection for Fixture {
     }
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
-        matches!((kind, target), ("show", "episode") | ("book", "chapter"))
-            .then_some(TargetDescriptor { comparable: true })
+        let dimensions: &'static [&str] = match (kind, target) {
+            ("show", "episode") => &["episode"],
+            ("book", "chapter") => &["chapter"],
+            _ => return None,
+        };
+        Some(TargetDescriptor {
+            dimensions,
+            comparable: true,
+        })
     }
 
     fn complete(&self, observation: &Observation<'_>, _target: &str) -> bool {
         observation.status == Some("finished")
+    }
+
+    fn structure(
+        &self,
+        observation: &Observation<'_>,
+        _record: &Record,
+        target: &Identifier,
+    ) -> Result<(bool, Vec<Unit>)> {
+        let count = observation
+            .counts
+            .get(target.as_str())
+            .copied()
+            .unwrap_or(0);
+        Ok((true, sequence(target, count)?))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {

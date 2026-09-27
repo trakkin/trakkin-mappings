@@ -1,5 +1,6 @@
 use anyhow::Result;
 use serde_json::Value;
+use trakkin_mappings_language::Identifier;
 use trakkin_mappings_source::{projection::*, storage::Record};
 
 pub(super) struct NativeProjection;
@@ -68,8 +69,10 @@ impl Projection for NativeProjection {
     }
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
-        matches!((kind, target), ("ANIME" | "media", "episode"))
-            .then_some(TargetDescriptor { comparable: true })
+        matches!((kind, target), ("ANIME" | "media", "episode")).then_some(TargetDescriptor {
+            dimensions: &["episode"],
+            comparable: true,
+        })
     }
 
     fn observed_count(&self, obs: &Observation<'_>, record: &Record, target: &str) -> Option<u64> {
@@ -90,6 +93,19 @@ impl Projection for NativeProjection {
 
     fn complete(&self, obs: &Observation<'_>, _target: &str) -> bool {
         matches!(obs.status, Some("FINISHED" | "CANCELLED"))
+    }
+
+    fn structure(
+        &self,
+        obs: &Observation<'_>,
+        record: &Record,
+        target: &Identifier,
+    ) -> Result<(bool, Vec<Unit>)> {
+        let complete = self.complete(obs, target.as_str());
+        let count = self
+            .observed_count(obs, record, target.as_str())
+            .unwrap_or_default();
+        Ok((complete, sequence(target, count)?))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {

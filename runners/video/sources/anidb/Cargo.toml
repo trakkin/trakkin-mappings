@@ -16,6 +16,7 @@ roxmltree = "0.21.1"
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+trakkin-mappings-language.workspace = true
 trakkin-mappings-source.workspace = true
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

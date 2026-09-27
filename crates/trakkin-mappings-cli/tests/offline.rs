@@ -40,7 +40,17 @@ fn standalone_cli_does_not_advertise_or_silently_skip_source_operations() {
         assert!(help.contains(name));
     }
     assert!(!help.contains("  source "));
-    for args in [&["source", "sync"][..], &["source", "index"]] {
+    for args in [
+        &["source", "sync"][..],
+        &["source", "index"],
+        &["language", "check", "--sources"],
+        &[
+            "discovery",
+            "verify",
+            "--database-url",
+            "postgres://invalid",
+        ],
+    ] {
         let result = run(args, "");
         assert!(!result.status.success());
         assert!(

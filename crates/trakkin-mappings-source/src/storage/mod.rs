@@ -13,7 +13,9 @@ mod session;
 pub use indexer::{NativeIndexer, index_native, rebuild_native, refresh_native};
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use items::read_items;
-pub use observations::{ObservationReader, with_observations};
+pub use observations::{
+    OBSERVATION_CONNECTIONS, ObservationReader, with_observation_batches, with_observations,
+};
 pub use postgres::PostgresStore;
 
 use std::collections::BTreeMap;

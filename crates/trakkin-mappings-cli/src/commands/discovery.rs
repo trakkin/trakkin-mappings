@@ -1,13 +1,17 @@
 use std::{
+    num::NonZeroUsize,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
-use trakkin_mappings_discovery::{Progress, Stage, run};
+use trakkin_mappings_corpus::{Snapshot, cache_directory};
+use trakkin_mappings_discovery::{Progress, Stage, run, verify};
+use trakkin_mappings_index::Index;
+use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
 
 use super::{corpus::Selection, database_url, io::write_json};
 
@@ -19,6 +23,13 @@ pub struct Command {
         help = "PostgreSQL URL; defaults to TRAKKIN_MAPPINGS_DATABASE_URL"
     )]
     database_url: Option<String>,
+    #[arg(
+        long,
+        global = true,
+        default_value_t = OBSERVATION_CONNECTIONS,
+        help = "Number of PostgreSQL connections to use when reading source records"
+    )]
+    connections: NonZeroUsize,
     #[command(subcommand)]
     action: Action,
 }
@@ -30,6 +41,8 @@ enum Action {
         #[command(flatten)]
         corpus: Selection,
     },
+    #[command(about = "Check indexed mappings against the current catalogs without saving changes")]
+    Verify,
 }
 
 struct Reporter {
@@ -44,6 +57,10 @@ impl Command {
             .enable_all()
             .build()?;
         match self.action {
+            Action::Verify => {
+                let snapshot = runtime.block_on(async { indexed(&connect(&url).await?).await })?;
+                write_json(&verify(&url, &snapshot, self.connections)?)
+            }
             Action::Candidates { corpus } => {
                 let mut corpus = corpus.open()?;
                 let snapshot = corpus.refresh()?;
@@ -60,6 +77,24 @@ impl Command {
 async fn connect(url: &str) -> Result<PgPool> {
     super::require_sources()?;
     Ok(PgPool::connect(url).await?)
+}
+
+async fn indexed(pool: &PgPool) -> Result<Arc<Snapshot>> {
+    let status = Index::new(pool.clone())
+        .status()
+        .await?
+        .context("Index the corpus first: trakkin-mappings corpus index --corpus <URL|PATH>")?;
+    let revision = status
+        .visible
+        .context("The corpus has no indexed revision yet; run trakkin-mappings corpus index")?;
+    let location = status.location;
+    tokio::task::spawn_blocking(move || {
+        let mut corpus = location
+            .open(Some(&status.instance), cache_directory)
+            .with_context(|| format!("Open the indexed corpus at {location}"))?;
+        Ok(corpus.resume(&revision)?)
+    })
+    .await?
 }
 
 impl Reporter {

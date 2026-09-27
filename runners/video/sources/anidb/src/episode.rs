@@ -12,7 +12,7 @@ pub(super) struct Kind {
     #[serde(skip)]
     pub prefix: &'static str,
     #[serde(skip)]
-    target: &'static str,
+    dimension: [&'static str; 1],
 }
 
 macro_rules! episode_kinds {
@@ -22,7 +22,7 @@ macro_rules! episode_kinds {
             code: $code,
             prefix: $prefix,
             name: $name,
-            target: $target,
+            dimension: [$target],
         }),+];
     };
 }
@@ -54,26 +54,40 @@ impl Kind {
     }
 
     pub fn for_target(target: &str) -> Option<&'static Self> {
-        KINDS.iter().find(|kind| kind.target == target)
+        KINDS.iter().find(|kind| kind.dimension == [target])
     }
 
     pub fn regular(&self) -> bool {
         self.prefix.is_empty()
     }
 
-    pub fn descriptor(&self) -> TargetDescriptor {
+    pub fn descriptor(&'static self) -> TargetDescriptor {
         TargetDescriptor {
+            dimensions: &self.dimension,
             comparable: self.regular(),
         }
     }
+
+    pub fn entries<'a>(
+        &'static self,
+        payload: &'a Value,
+    ) -> impl Iterator<Item = (u64, &'a Value)> {
+        let count = payload["episodecount"].as_u64().unwrap_or_default();
+        let field = if self.regular() { "episodes" } else { "extras" };
+        payload[field]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(move |episode| {
+                let number = episode["number"].as_u64()?;
+                if episode["episode_type"] != self.name || (self.regular() && number > count) {
+                    return None;
+                }
+                Some((number, episode))
+            })
+    }
 }
 
-pub(super) fn regular(payload: &Value) -> impl Iterator<Item = u64> {
-    let count = payload["episodecount"].as_u64().unwrap_or_default();
-    payload["episodes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|episode| episode["number"].as_u64())
-        .filter(move |&number| number <= count)
+pub(super) fn regular(payload: &Value) -> impl Iterator<Item = (u64, &Value)> {
+    KINDS[0].entries(payload)
 }

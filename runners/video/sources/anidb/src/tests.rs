@@ -9,9 +9,9 @@ use std::{
 
 use trakkin_mappings_source::{
     Phase, RunSummary, SyncOptions,
-    projection::Observation,
+    projection::{Observation, structure},
     registry::install,
-    storage::{PostgresStore, Record},
+    storage::{PostgresStore, Record, with_observations},
     sync,
     testing::{self, Database, read_request},
 };
@@ -167,12 +167,31 @@ fn sync_orders_regular_episodes_without_filling_gaps_or_counting_extras() {
     assert_eq!(summary.report.requests, 1);
     assert_eq!(summary.report.changed, 11);
 
+    let series = DEFINITION.reference_for_key("anime:1").unwrap();
     let partial = DEFINITION.reference_for_key("anime:2").unwrap();
     let record = store.get("anime:2").unwrap().unwrap();
     let obs = Observation::project(&partial, &record).unwrap();
     assert_eq!(obs.first_date, None);
     assert_eq!(obs.year, Some(2020));
     assert!(!obs.counts.contains_key("episode"));
+    with_observations(db.url.as_str(), |reader| {
+        let target = "episode".parse()?;
+        let run = structure(reader, &series, &target)?;
+        assert!(run.complete);
+        assert_eq!(run.units.len(), 2);
+        let unit = &run.units[0];
+        assert_eq!(unit.at["episode"], "1");
+        assert_eq!(
+            unit.reference.as_ref().unwrap().as_str(),
+            "net.anidb://episode/11"
+        );
+        let run = structure(reader, &partial, &target)?;
+        assert!(!run.complete);
+        assert_eq!(run.units.len(), 2);
+        assert_eq!(run.units[1].at["episode"], "3");
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]

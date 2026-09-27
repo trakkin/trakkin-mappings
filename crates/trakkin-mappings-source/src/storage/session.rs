@@ -30,7 +30,7 @@ where
     }
 }
 
-fn arguments<'q>(params: &[&'q dyn Parameter<'q>]) -> Result<PgArguments> {
+pub(super) fn arguments<'q>(params: &[&'q dyn Parameter<'q>]) -> Result<PgArguments> {
     let mut arguments = PgArguments::default();
     for param in params {
         param.encode(&mut arguments)?;
@@ -146,6 +146,10 @@ impl Transaction<'_> {
             .runtime
             .block_on(sqlx::query_with(sql, arguments(params)?).execute(&mut *self.connection))?
             .rows_affected())
+    }
+
+    pub(super) fn parts(&mut self) -> (&mut PgConnection, &Runtime) {
+        (&mut self.connection, self.runtime)
     }
 
     pub(crate) fn commit(self) -> Result<()> {

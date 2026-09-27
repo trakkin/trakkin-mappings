@@ -1,4 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+use trakkin_mappings_language::Identifier;
 
 use super::{Database, publish};
 use crate::{
@@ -27,8 +29,31 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
                 let reference = source.reference_for_key(key)?;
                 let record = reader.get(source.namespace, key)?.expect("saved fixture");
                 let observation = Observation::project(&reference, &record)?;
+                let kind = observation.kind.expect("fixture kind");
                 if let Some(item) = observation.item(&record)? {
                     expected.insert(reference.clone(), item);
+                }
+                for &target in observation.targets {
+                    let description =
+                        target_descriptor(&reference, kind, target).expect("target descriptor");
+                    assert_eq!(description.dimensions, [target], "{reference} {target}");
+                    let structure = structure(reader, &reference, &target.parse()?)?;
+                    assert!(
+                        !structure.units.is_empty(),
+                        "empty fixture: {reference} {target}"
+                    );
+                    let mut unique = BTreeSet::new();
+                    for unit in structure.units {
+                        assert_eq!(unit.at.len(), description.dimensions.len());
+                        for name in description.dimensions {
+                            let value = &unit.at[&name.parse::<Identifier>()?];
+                            assert_eq!(value.parse::<i64>()?.to_string(), *value);
+                        }
+                        assert!(
+                            unique.insert(unit.at),
+                            "duplicate coordinates: {reference} {target}"
+                        );
+                    }
                 }
             }
             Ok(())

@@ -11,8 +11,15 @@ use trakkin_mappings_language::{
     EvaluationBudget, Limits, check_unique_assertions, contradicts, evaluate, evaluation_json,
     parse, parse_with_limits,
 };
+use trakkin_mappings_source::{
+    projection::check,
+    storage::{OBSERVATION_CONNECTIONS, with_observation_batches},
+};
 
-use super::io::{read, write_json};
+use super::{
+    database_url,
+    io::{read, write_json},
+};
 
 #[derive(Args)]
 pub struct Command {
@@ -36,6 +43,10 @@ enum Action {
     Check {
         #[arg(default_value = "-")]
         input: PathBuf,
+        #[arg(long, help = "Also check the mappings against saved source records")]
+        sources: bool,
+        #[arg(long, requires = "sources")]
+        database_url: Option<String>,
     },
     #[command(about = "Print the evaluated mappings as JSON")]
     Evaluate {
@@ -46,7 +57,7 @@ enum Action {
 
 impl Command {
     pub fn run(self) -> Result<()> {
-        let (input, include_meaning) = match self.action {
+        let (input, include_meaning, sources) = match self.action {
             Action::Fmt { input, check } => {
                 let source = read(&input, SHARD_LIMITS.bytes)?;
                 let formatted =
@@ -62,8 +73,20 @@ impl Command {
                 }
                 return Ok(());
             }
-            Action::Check { input } => (input, false),
-            Action::Evaluate { input } => (input, true),
+            Action::Check {
+                input,
+                sources,
+                database_url: url,
+            } => {
+                let url = if sources {
+                    super::require_sources()?;
+                    Some(database_url(url)?)
+                } else {
+                    None
+                };
+                (input, false, url)
+            }
+            Action::Evaluate { input } => (input, true, None),
         };
         let source = read(&input, Limits::default().bytes)?;
         let document = parse(std::str::from_utf8(&source)?)?;
@@ -91,6 +114,26 @@ impl Command {
                 .collect::<serde_json::Result<Vec<_>>>()?;
             return write_json(&json!({"assertions":rows}));
         }
-        write_json(&json!({"assertion_count": records.len()}))
+        let mut findings = Vec::new();
+        if let Some(url) = sources {
+            with_observation_batches(
+                &url,
+                OBSERVATION_CONNECTIONS,
+                records.chunks(8),
+                |reader, records| {
+                    Ok(records
+                        .iter()
+                        .map(|record| (record, check(record, reader)))
+                        .collect::<Vec<_>>())
+                },
+                |checked| {
+                    findings.extend(checked.into_iter().filter(|(_, found)| !found.is_empty()).map(
+                        |(record, found)| json!({"id":record.assertion_id(),"findings":found}),
+                    ));
+                    Ok(())
+                },
+            )?;
+        }
+        write_json(&json!({"assertion_count":records.len(),"findings":findings}))
     }
 }

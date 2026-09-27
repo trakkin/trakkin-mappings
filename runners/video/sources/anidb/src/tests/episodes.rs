@@ -41,25 +41,32 @@ fn all_six_types_are_addressable_but_only_regular_episodes_drive_matching() {
     let parents = store.parents(&children).unwrap();
     assert_eq!(parents.len(), children.len());
     assert!(parents.values().all(|parent| parent == "anime:1"));
-    for (target, eid, epno) in [
-        ("episode", 11, "1"),
-        ("special", 33, "S1"),
-        ("credit", 44, "C1"),
-        ("trailer", 55, "T2"),
-        ("parody", 66, "P1"),
-        ("other", 77, "O1"),
-    ] {
-        assert_eq!(item.targets[target].comparable, target == "episode");
-        let raw = store.get(&format!("episode:{eid}")).unwrap().unwrap();
-        let reference = DEFINITION.reference_for_key(&raw.key).unwrap();
-        let obs = Observation::project(&reference, &raw).unwrap();
-        assert_eq!(obs.parent.as_ref(), Some(&parent));
-        assert_eq!(
-            obs.source_url.unwrap(),
-            format!("https://anidb.net/episode/{eid}")
-        );
-        assert_eq!(raw.payload["epno"], epno);
-    }
+    with_observations(db.url.as_str(), |reader| {
+        for (target, eid, number, epno) in [
+            ("episode", 11, "1", "1"),
+            ("special", 33, "1", "S1"),
+            ("credit", 44, "1", "C1"),
+            ("trailer", 55, "2", "T2"),
+            ("parody", 66, "1", "P1"),
+            ("other", 77, "1", "O1"),
+        ] {
+            assert_eq!(item.targets[target].comparable, target == "episode");
+            let run = structure(reader, &parent, &target.parse()?)?;
+            assert_eq!(run.units[0].at[target], number);
+            let reference = run.units[0].reference.as_ref().unwrap();
+            assert_eq!(reference.as_str(), format!("net.anidb://episode/{eid}"));
+            let raw = store.get(&format!("episode:{eid}"))?.unwrap();
+            let obs = Observation::project(reference, &raw)?;
+            assert_eq!(obs.parent.as_ref(), Some(&parent));
+            assert_eq!(
+                obs.source_url.unwrap(),
+                format!("https://anidb.net/episode/{eid}")
+            );
+            assert_eq!(raw.payload["epno"], epno);
+        }
+        Ok(())
+    })
+    .unwrap();
     let raw = store.get("episode:11").unwrap().unwrap();
     let reference = DEFINITION.reference_for_key(&raw.key).unwrap();
     let obs = Observation::project(&reference, &raw).unwrap();
@@ -72,7 +79,7 @@ fn all_six_types_are_addressable_but_only_regular_episodes_drive_matching() {
 }
 
 #[test]
-fn newer_placement_moves_the_same_eid_and_keeps_evidence() {
+fn newer_placement_moves_the_same_eid_and_keeps_evidence_and_numbering() {
     let db = Database::start();
     let mut store = store(&db);
     let old = listing(2605, "S1", Some("2005-08-26"));
@@ -97,6 +104,20 @@ fn newer_placement_moves_the_same_eid_and_keeps_evidence() {
     assert_eq!(episode.payload["update"], "2026-12-12");
     assert_eq!(episode.payload["placements"][0]["epno"], "S1");
     assert_eq!(episode.payload["placements"][1]["epno"], "1");
+    with_observations(db.url.as_str(), |reader| {
+        let original = DEFINITION.reference_for_key("anime:2605")?;
+        let replacement = DEFINITION.reference_for_key("anime:17269")?;
+        let specials = structure(reader, &original, &"special".parse()?)?;
+        assert_eq!(specials.units.len(), 1);
+        assert_eq!(specials.units[0].at["special"], "4");
+        let regular = structure(reader, &replacement, &"episode".parse()?)?;
+        assert_eq!(
+            regular.units[0].reference.as_ref().unwrap().as_str(),
+            "net.anidb://episode/23694"
+        );
+        Ok(())
+    })
+    .unwrap();
     let reordered = refresh(&mut source, &mut store, 300).unwrap();
     assert_eq!(reordered.report.fetched, 0);
     assert_eq!(reordered.report.changed, 0);

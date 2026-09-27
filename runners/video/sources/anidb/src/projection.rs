@@ -1,6 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{Value, json};
-use trakkin_mappings_source::projection::*;
+use trakkin_mappings_language::Identifier;
+use trakkin_mappings_source::{projection::*, storage::Record};
 
 use crate::{
     anime::{self, MYANIMELIST},
@@ -87,6 +88,21 @@ impl Projection for NativeProjection {
         obs.last_date.is_some() && obs.counts.contains_key(target)
     }
 
+    fn structure(
+        &self,
+        obs: &Observation<'_>,
+        record: &Record,
+        target: &Identifier,
+    ) -> Result<(bool, Vec<Unit>)> {
+        let kind =
+            episode::Kind::for_target(target.as_str()).context("Unknown AniDB episode target")?;
+        let units = kind
+            .entries(&record.payload)
+            .map(|(number, episode)| episode_unit(target, number, episode))
+            .collect::<Result<Vec<_>>>()?;
+        Ok((self.complete(obs, target.as_str()), units))
+    }
+
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         let document =
             anime::document(include_str!("../tests/fixtures/anime.xml")).expect("AniDB XML");
@@ -137,5 +153,13 @@ fn episode_titles(payload: &Value) -> impl Iterator<Item = &str> {
 
 fn verified_episode_count(payload: &Value) -> Option<u64> {
     let count = payload["episodecount"].as_u64()?;
-    episode::regular(payload).eq(1..=count).then_some(count)
+    let numbers = episode::regular(payload).map(|(number, _)| number);
+    numbers.eq(1..=count).then_some(count)
+}
+
+fn episode_unit(target: &Identifier, number: u64, episode: &Value) -> Result<Unit> {
+    let id = episode["id"].as_u64().context("Missing episode ID")?;
+    let mut unit = Unit::new(coords(&[(target.as_str(), number.to_string())]));
+    unit.reference = Some(crate::DEFINITION.reference("episode", &id.to_string())?);
+    Ok(unit)
 }
