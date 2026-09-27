@@ -191,6 +191,33 @@ impl PostgresStore {
             .collect())
     }
 
+    pub fn parents(&mut self, keys: &[String]) -> Result<BTreeMap<String, String>> {
+        ensure!(keys.len() <= 1000, "Parent lookup exceeds 1000 keys");
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let statement = "SELECT key, parent FROM ingestion.parents
+             WHERE source=$1 AND key=ANY($2) AND domain=ANY($3)";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &keys, &self.domains])?
+            .into_iter()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect())
+    }
+
+    pub fn children(&mut self, parent: &str, after: &str) -> Result<Vec<String>> {
+        let statement = "SELECT key FROM ingestion.parents WHERE source=$1 AND parent=$2
+             AND key>$3 AND domain=ANY($4) ORDER BY key LIMIT 1000";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &parent, &after, &self.domains])
+            .context("Read ingestion parent membership")?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect())
+    }
+
     pub fn unseen(&mut self, run_id: &str, after: &str) -> Result<Vec<String>> {
         let statement =
             "SELECT key FROM ingestion.records WHERE source=$1 AND domain=ANY($2) AND NOT deleted

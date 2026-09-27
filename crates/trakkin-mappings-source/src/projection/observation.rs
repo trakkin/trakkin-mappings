@@ -14,6 +14,8 @@ pub struct Observation<'a> {
     pub native_id: &'a str,
     pub revision: i64,
     pub hash: &'a str,
+    #[serde(skip)]
+    pub metadata: &'a Value,
     pub state: State,
     pub kind: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -26,6 +28,7 @@ pub struct Observation<'a> {
     pub status: Option<&'a str>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<&'static str, u64>,
+    pub parent: Option<NativeRef>,
     pub relations: Vec<Relation<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
@@ -60,6 +63,7 @@ impl<'a> Observation<'a> {
             native_id: id,
             revision: record.revision,
             hash: &record.hash,
+            metadata: &record.metadata,
             state: State::Deleted,
             kind: None,
             media_class: None,
@@ -70,6 +74,7 @@ impl<'a> Observation<'a> {
             year: None,
             status: None,
             counts: BTreeMap::new(),
+            parent: None,
             relations: Vec::new(),
             source_url: None,
             poster_url: None,
@@ -80,6 +85,9 @@ impl<'a> Observation<'a> {
         }
         observation.state = State::Present;
         observation.kind = Some(kind);
+        observation.parent = record.metadata["parent"]
+            .as_str()
+            .and_then(|key| source.reference_for_key(key).ok());
         source
             .projection
             .describe(&mut observation, &record.payload, kind, id)?;

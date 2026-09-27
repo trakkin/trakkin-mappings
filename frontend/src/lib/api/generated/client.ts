@@ -113,6 +113,7 @@ export interface Row {
 }
 
 export interface Entity {
+  children: Row[] | null;
   mappings: Row[];
   media: Entry;
   metadata: [string, string][];
@@ -165,6 +166,7 @@ export type GetEntityParams = {
   limit?: number;
   offset?: number;
   reference?: string;
+  structure?: boolean;
 };
 
 export type ExploreParams = {
@@ -175,6 +177,7 @@ export type ExploreParams = {
   limit?: number;
   offset?: number;
   reference?: string;
+  structure?: boolean;
 };
 
 export type GetMappingParams = {
@@ -185,6 +188,7 @@ export type GetMappingParams = {
   limit?: number;
   offset?: number;
   reference?: string;
+  structure?: boolean;
 };
 
 export const getGetEntityUrl = (params?: GetEntityParams) => {

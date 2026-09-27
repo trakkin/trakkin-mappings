@@ -27,6 +27,25 @@ CREATE INDEX records_projection_cursor ON ingestion.records (
 CREATE INDEX records_reconciliation
 ON ingestion.records (source, domain, key) WHERE NOT deleted;
 
+CREATE INDEX records_parent
+ON ingestion.records (source, (metadata ->> 'parent'), key)
+WHERE NOT deleted AND jsonb_typeof(metadata -> 'parent') = 'string';
+
+CREATE VIEW ingestion.parents AS
+SELECT source, key, parent, domain, revision, metadata
+FROM (
+    SELECT
+        source,
+        key,
+        metadata ->> 'parent' AS parent,
+        domain,
+        revision,
+        metadata
+    FROM ingestion.records
+    WHERE NOT deleted AND jsonb_typeof(metadata -> 'parent') = 'string'
+) AS live
+WHERE parent <> '';
+
 CREATE TABLE ingestion.sync_state (
     source text NOT NULL REFERENCES ingestion.sources (source),
     scope text NOT NULL,

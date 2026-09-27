@@ -162,7 +162,7 @@ mod tests {
         let mut store = PostgresStore::connect(db.url.as_str(), source, &["entry"]).unwrap();
         store.begin().unwrap();
         let payload = json!({"data":"x".repeat(MAX_BATCH_BYTES / 512)});
-        publish(&mut store, &[("entry:000", payload)]);
+        publish(&mut store, &[("entry:000", payload, json!({}))]);
         store
             .client
             .query(

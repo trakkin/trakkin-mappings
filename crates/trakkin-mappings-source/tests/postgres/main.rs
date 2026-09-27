@@ -20,6 +20,7 @@ struct Fixture {
     batch_size: usize,
     pages: Vec<Vec<String>>,
     records: BTreeMap<String, Value>,
+    metadata: BTreeMap<String, Value>,
     fail_key: Option<String>,
     fail_page: Option<usize>,
     fetched: Vec<String>,
@@ -41,6 +42,7 @@ impl Fixture {
                 .iter()
                 .map(|key| ((*key).into(), json!({"id":key})))
                 .collect(),
+            metadata: BTreeMap::new(),
             fail_key: None,
             fail_page: None,
             fetched: vec![],
@@ -109,6 +111,10 @@ impl Source for Fixture {
                 .collect(),
             next: (page + 1 < self.pages.len()).then(|| json!(page + 1)),
         })
+    }
+
+    fn record_metadata(&self, key: &str, _: &Value) -> Option<Value> {
+        self.metadata.get(key).cloned()
     }
 
     fn fetch(&mut self, keys: &[String]) -> Result<Vec<Option<Value>>> {

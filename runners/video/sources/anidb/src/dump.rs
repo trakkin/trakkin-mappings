@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 use trakkin_mappings_source::{
     Mode, content_hash,
     inventory::{DurableInventory, InventoryEntry, InventoryStage},
@@ -13,27 +13,46 @@ use trakkin_mappings_source::{
 };
 use zip::ZipArchive;
 
-use crate::{DEFINITION, DOMAINS, anime};
+use crate::{
+    DEFINITION, DOMAINS, anime,
+    placements::{Conflicts, Placements},
+};
 
 const MAX_ENTRIES: usize = 100_000;
 const MAX_XML_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_EXPANDED_BYTES: u64 = 1536 * 1024 * 1024;
 const MAX_DROP_PERCENT: usize = 10;
 
-pub(super) struct Snapshot {
-    records: File,
-    pub count: usize,
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub(super) struct Counts {
+    anime: usize,
+    episodes: usize,
 }
 
-fn validate_removals(previous: Option<usize>, live: usize, missing: usize) -> Result<()> {
-    let baseline = previous.unwrap_or(live);
+pub(super) struct Snapshot {
+    records: File,
+    conflicts: Conflicts,
+    pub counts: Counts,
+}
+
+fn validate_removals(
+    previous: Option<Counts>,
+    domain: &str,
+    live: usize,
+    missing: usize,
+) -> Result<()> {
+    let baseline = match (previous, domain) {
+        (Some(counts), "anime") => counts.anime,
+        (Some(counts), "episode") => counts.episodes,
+        _ => live,
+    };
     let retained = live
         .checked_sub(missing)
         .context("Invalid AniDB inventory counts")?;
     let allowed = (baseline.saturating_mul(MAX_DROP_PERCENT) / 100).max(1);
     ensure!(
         baseline.saturating_sub(retained) <= allowed,
-        "Refusing suspicious AniDB catalogue shrinkage: retained {retained} of {baseline} records"
+        "Refusing suspicious AniDB {domain} catalogue shrinkage: retained {retained} of {baseline} records"
     );
     Ok(())
 }
@@ -47,6 +66,7 @@ impl Snapshot {
         let mut remaining = MAX_EXPANDED_BYTES;
         let mut xml = String::new();
         let mut anime_ids = BTreeSet::new();
+        let mut placements = Placements::default();
         let mut records = BufWriter::new(tempfile::tempfile()?);
         for index in 0..archive.len() {
             let file = archive.by_index(index)?;
@@ -73,13 +93,19 @@ impl Snapshot {
             let document = anime::document(&xml).with_context(|| format!("Decode {name}"))?;
             let anime = anime::parse(&document, id).with_context(|| format!("Parse {name}"))?;
             anime_ids.insert(anime.id);
+            placements.observe(&anime)?;
             serde_json::to_writer(&mut records, &anime)?;
             records.write_all(b"\n")?;
         }
         records.rewind()?;
+        let counts = Counts {
+            anime: anime_ids.len(),
+            episodes: placements.len(),
+        };
         Ok(Self {
             records: records.into_inner()?,
-            count: anime_ids.len(),
+            conflicts: placements.resolve(),
+            counts,
         })
     }
 
@@ -87,25 +113,29 @@ impl Snapshot {
         self,
         inventory: &mut dyn DurableInventory,
         mode: Mode,
-        previous: Option<usize>,
+        previous: Option<Counts>,
     ) -> Result<()> {
         let mut input = BufReader::new(self.records);
         let mut line = String::new();
-        let mut entries = (0..self.count).map(|_| {
+        let mut read_records = || -> Result<Vec<InventoryEntry>> {
             line.clear();
             input.read_line(&mut line)?;
-            let anime: Value = serde_json::from_str(&line).context("Read staged AniDB anime")?;
-            Ok(InventoryEntry {
-                key: format!("anime:{}", anime["id"]),
-                inline_payload: Some(anime),
-                reason: None,
+            let anime = serde_json::from_str(&line).context("Read staged AniDB anime")?;
+            self.conflicts.records(anime)
+        };
+        let mut entries = (0..self.counts.anime)
+            .flat_map(|_| match read_records() {
+                Ok(records) => records.into_iter().map(Ok).collect(),
+                Err(error) => vec![Err(error)],
             })
-        });
+            .chain(self.conflicts.unresolved().map(Ok));
         inventory.stage(InventoryStage {
             domains: DOMAINS,
             entries: &mut entries,
             should_acquire: &|entry, local| acquisition_reason(mode, entry, local),
-            validate_missing: &|_, live, missing| validate_removals(previous, live, missing),
+            validate_missing: &|domain, live, missing| {
+                validate_removals(previous, domain, live, missing)
+            },
         })
     }
 }

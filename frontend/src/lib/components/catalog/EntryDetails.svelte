@@ -2,12 +2,20 @@
 import type { Entity } from "$/lib/api/generated/client";
 import Media from "$/lib/components/catalog/Media.svelte";
 import Related from "$/lib/components/catalog/Related.svelte";
+import { page } from "$app/state";
 import { Database, GitCompareArrows, ListTree, Network } from "@lucide/svelte";
-import { Chip, Panel, SectionHeading } from "@trakkin/svelte";
+import { Button, Chip, Panel, SectionHeading } from "@trakkin/svelte";
 
 type Props = { entity: Entity };
 
 let { entity }: Props = $props();
+
+const structure = $derived.by(() => {
+  const url = new URL(page.url);
+  url.searchParams.set("structure", "true");
+  url.hash = "structure";
+  return url.href;
+});
 </script>
 
 <Panel class="space-y-3 p-4">
@@ -62,7 +70,10 @@ let { entity }: Props = $props();
 {/if}
 
 {#if entity.targets.length}
-  <section class="space-y-2">
+  <section
+    id="structure"
+    class="space-y-2"
+  >
     <SectionHeading
       level={3}
       icon={ListTree}>Native structure</SectionHeading
@@ -70,6 +81,19 @@ let { entity }: Props = $props();
     <div class="control-group flex-wrap">
       <span class="text-label text-text-muted">Targets</span>
       {#each entity.targets as target}<Chip size="xs">{target}</Chip>{/each}
+      {#if !entity.children}<Button
+          class="ml-auto"
+          size="sm"
+          href={structure}>Show known children</Button
+        >{/if}
     </div>
+    {#if entity.children}
+      <Related
+        title="Known children"
+        icon={ListTree}
+        rows={entity.children}
+      />
+      {#if entity.children.length === 24}<p class="text-meta text-text-muted">Showing up to 24 items.</p>{/if}
+    {/if}
   </section>
 {/if}

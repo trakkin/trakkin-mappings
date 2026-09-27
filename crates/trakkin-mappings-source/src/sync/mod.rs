@@ -16,6 +16,17 @@ const BATCH_SIZE: usize = 1000;
 
 const ACQUISITION_VERSION: u32 = 1;
 
+pub(crate) const CONTEXT_FIELDS: &[&str] = &[
+    "source",
+    "domain",
+    "run_id",
+    "mode",
+    "run_started_at",
+    "materialized_at",
+    "content_changed_at",
+    "acquisition_version",
+];
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Report {
     pub discovered: u64,
@@ -263,31 +274,49 @@ fn persist(
 }
 
 impl Observation<'_> {
-    fn metadata(&self, domain: Option<&str>, entry: Option<&Entry>, changed: bool) -> Value {
+    fn metadata(
+        &self,
+        domain: Option<&str>,
+        supplied: &Value,
+        entry: Option<&Entry>,
+        changed: bool,
+    ) -> Result<Value> {
+        let mut metadata = descriptor(supplied.clone());
+        ensure!(metadata.is_object(), "Source metadata must be an object");
         if !changed
             && let Some(entry) = entry
             && entry.metadata["acquisition_version"] == ACQUISITION_VERSION
+            && descriptor(entry.metadata.clone()) == metadata
         {
-            return entry.metadata.clone();
+            return Ok(entry.metadata.clone());
         }
-        let content_changed_at = if changed {
+        if let Some(domain) = domain {
+            metadata["domain"] = json!(domain);
+        }
+        metadata["source"] = json!(self.source);
+        metadata["materialized_at"] = json!(self.now);
+        metadata["run_started_at"] = json!(self.started);
+        metadata["run_id"] = json!(self.run_id);
+        metadata["mode"] = json!(self.mode.name());
+        metadata["acquisition_version"] = json!(ACQUISITION_VERSION);
+        metadata["content_changed_at"] = if changed {
             json!(self.now)
         } else {
             entry
                 .map(|entry| entry.metadata["content_changed_at"].clone())
                 .unwrap_or(Value::Null)
         };
-        json!({
-            "domain": domain,
-            "source": self.source,
-            "materialized_at": self.now,
-            "run_started_at": self.started,
-            "run_id": self.run_id,
-            "mode": self.mode.name(),
-            "acquisition_version": ACQUISITION_VERSION,
-            "content_changed_at": content_changed_at,
-        })
+        Ok(metadata)
     }
+}
+
+fn descriptor(mut metadata: Value) -> Value {
+    if let Some(fields) = metadata.as_object_mut() {
+        fields.retain(|key, _| {
+            !key.starts_with('_') && key != "operation" && !CONTEXT_FIELDS.contains(&key.as_str())
+        });
+    }
+    metadata
 }
 
 fn load_checkpoint(storage: &mut PostgresStore) -> Result<Checkpoint> {

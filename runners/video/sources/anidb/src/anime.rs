@@ -20,8 +20,8 @@ pub(super) struct Anime<'a> {
     picture: Option<&'a str>,
     relatedanime: Vec<Value>,
     episodecount: u64,
-    episodes: Vec<Episode<'a>>,
-    extras: Vec<Episode<'a>>,
+    pub episodes: Vec<Episode<'a>>,
+    pub extras: Vec<Episode<'a>>,
 }
 
 #[derive(Serialize)]
@@ -34,13 +34,13 @@ struct Titles<'a> {
 }
 
 #[derive(Serialize)]
-struct Episode<'a> {
-    id: u64,
+pub(super) struct Episode<'a> {
+    pub id: u64,
     epno: &'a str,
     #[serde(flatten)]
-    kind: &'static Kind,
-    number: u64,
-    update: Option<&'a str>,
+    pub kind: &'static Kind,
+    pub number: u64,
+    pub update: Option<&'a str>,
     length: Option<u64>,
     airdate: Option<&'a str>,
     titles: BTreeMap<&'a str, &'a str>,

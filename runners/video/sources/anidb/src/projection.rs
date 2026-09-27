@@ -4,6 +4,11 @@ use trakkin_mappings_source::projection::*;
 
 use crate::{anime, episode};
 
+const NATIVE_LANGUAGES: &[&str] = &["ja", "zh-Hans", "zh-Hant", "zh", "ko", "th"];
+const EPISODE_LANGUAGES: &[&str] = &[
+    "en", "ja", "x-jat", "zh-Hans", "zh-Hant", "zh", "x-zht", "ko", "x-kot", "th",
+];
+
 pub(super) struct NativeProjection;
 
 impl Projection for NativeProjection {
@@ -11,12 +16,35 @@ impl Projection for NativeProjection {
         &self,
         obs: &mut Observation<'a>,
         payload: &'a Value,
-        _kind: &'a str,
+        kind: &'a str,
         id: &str,
     ) -> Result<()> {
         obs.validate_id(id, payload["id"].as_u64())?;
-        obs.source_url = Some(format!("https://anidb.net/anime/{id}"));
+        obs.source_url = Some(format!("https://anidb.net/{kind}/{id}"));
+        obs.text("update", payload["update"].as_str());
         obs.text("type", payload["type"].as_str());
+        if kind == "episode" {
+            obs.first_date = payload["airdate"].as_str().map(str::to_owned);
+            obs.year = year(&payload["airdate"]);
+            obs.status = payload["status"].as_str();
+            obs.text("episode_type", payload["episode_type"].as_str());
+            obs.text("epno", payload["epno"].as_str());
+            obs.number("episode_number", &payload["number"]);
+            obs.text("title", episode_titles(payload).next());
+            let titles = &payload["titles"];
+            obs.text("title_english", titles["en"].as_str());
+            obs.text("title_native", text_fields(titles, NATIVE_LANGUAGES).next());
+            obs.add_titles(text_fields(titles, &["en"]));
+            obs.add_titles(text_fields(titles, NATIVE_LANGUAGES));
+            obs.add_titles(
+                titles
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|map| map.values())
+                    .filter_map(Value::as_str),
+            );
+            return Ok(());
+        }
         obs.year = year(&payload["startdate"]);
         obs.first_date = payload["startdate"].as_str().map(str::to_owned);
         obs.last_date = payload["enddate"].as_str().map(str::to_owned);
@@ -28,21 +56,28 @@ impl Projection for NativeProjection {
         Ok(())
     }
 
-    fn media_class(&self, _kind: &str) -> Option<MediaClass> {
-        Some("video".parse().unwrap())
+    fn media_class(&self, kind: &str) -> Option<MediaClass> {
+        (kind == "anime").then(|| "video".parse().unwrap())
     }
 
-    fn targets(&self, _kind: &str) -> &'static [&'static str] {
-        episode::TARGETS
+    fn targets(&self, kind: &str) -> &'static [&'static str] {
+        if kind == "anime" {
+            episode::TARGETS
+        } else {
+            &[]
+        }
     }
 
-    fn fixtures(&self) -> Vec<(&'static str, Value)> {
+    fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         let document =
             anime::document(include_str!("../tests/fixtures/anime.xml")).expect("AniDB XML");
-        vec![(
-            "anime:1",
-            json!(anime::parse(&document, "1").expect("AniDB fixture")),
-        )]
+        let payload = json!(anime::parse(&document, "1").expect("AniDB fixture"));
+        let mut episode = payload["episodes"][0].clone();
+        episode["anime_id"] = json!(1);
+        vec![
+            ("anime:1", payload, Value::Null),
+            ("episode:11", episode, json!({"parent":"anime:1"})),
+        ]
     }
 }
 
@@ -65,6 +100,10 @@ fn add_relations<'a>(obs: &mut Observation<'a>, relations: &'a Value) {
     for related in relations.as_array().into_iter().flatten() {
         obs.add_relation(&related["type"], "anime", &related["id"]);
     }
+}
+
+fn episode_titles(payload: &Value) -> impl Iterator<Item = &str> {
+    text_fields(&payload["titles"], EPISODE_LANGUAGES)
 }
 
 fn verified_episode_count(payload: &Value) -> Option<u64> {

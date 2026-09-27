@@ -2248,6 +2248,7 @@ name = "source-anidb"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "roxmltree",
  "serde",
  "serde_json",

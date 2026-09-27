@@ -20,7 +20,7 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
         writer.begin().unwrap();
         publish(&mut writer, &fixtures);
         with_observations(url, |reader| {
-            for (key, _) in fixtures {
+            for (key, _, _) in fixtures {
                 let reference = source.reference_for_key(key)?;
                 let record = reader.get(source.namespace, key)?.expect("saved fixture");
                 let observation = Observation::project(&reference, &record)?;

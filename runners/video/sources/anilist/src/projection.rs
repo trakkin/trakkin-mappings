@@ -64,10 +64,11 @@ impl Projection for NativeProjection {
         }
     }
 
-    fn fixtures(&self) -> Vec<(&'static str, Value)> {
+    fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         vec![(
             "media:1",
             serde_json::json!({"id":1,"type":"ANIME","status":"RELEASING","episodes":12,"nextAiringEpisode":{"episode":5},"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":2}}]}}),
+            Value::Null,
         )]
     }
 }

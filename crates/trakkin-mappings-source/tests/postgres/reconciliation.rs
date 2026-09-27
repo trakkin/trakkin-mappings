@@ -1,7 +1,12 @@
-use serde_json::json;
-use trakkin_mappings_source::SyncOptions;
+use std::collections::BTreeMap;
 
-use super::{Fixture, database};
+use serde_json::json;
+use trakkin_mappings_source::{
+    SyncOptions,
+    storage::{PostgresStore, Update},
+};
+
+use super::{Fixture, commit, database, reopen};
 
 #[test]
 fn reconciliation_never_sweeps_an_incomplete_catalogue_and_can_resume() {
@@ -80,6 +85,51 @@ fn empty_catalogues_cannot_tombstone_existing_records() {
     );
     assert!(!store.inspect("", 10, true).unwrap()[0].deleted);
     assert_eq!(store.revision().unwrap(), 1);
+}
+
+#[test]
+fn current_parents_follow_committed_records() {
+    let (database, source, mut store) = database("parents");
+    let keys = ["episode:1".to_owned(), "episode:2".to_owned()];
+    store.begin().unwrap();
+    let write = |store: &mut PostgresStore, update| {
+        commit(store, BTreeMap::from([(keys[0].clone(), update)])).unwrap();
+    };
+    let live = |parent| Update::record(&json!({"id":1}), json!({"parent":parent})).unwrap();
+    write(&mut store, live("media:1"));
+    let initial = BTreeMap::from([(keys[0].clone(), "media:1".to_owned())]);
+    assert_eq!(store.parents(&keys).unwrap(), initial);
+    let mut other = reopen(&database, &source, &["media"]);
+    assert!(other.parents(&keys).unwrap().is_empty());
+
+    let moved = || Update {
+        content: None,
+        metadata: json!({"parent":"media:2"}),
+    };
+    let broken = BTreeMap::from([(keys[0].clone(), moved()), (keys[1].clone(), moved())]);
+    assert!(commit(&mut store, broken).is_err());
+    assert_eq!(store.parents(&keys).unwrap(), initial);
+    write(&mut store, moved());
+    assert_eq!(store.parents(&keys).unwrap()[&keys[0]], "media:2");
+    assert!(store.children("media:1", "").unwrap().is_empty());
+    assert_eq!(store.children("media:2", "").unwrap(), ["episode:1"]);
+
+    write(
+        &mut store,
+        Update::deletion(&json!({}), json!({"parent":"media:2"})).unwrap(),
+    );
+    assert!(store.parents(&keys).unwrap().is_empty());
+    assert!(store.children("media:2", "").unwrap().is_empty());
+    write(&mut store, live("media:1"));
+    assert_eq!(store.parents(&keys).unwrap(), initial);
+    write(
+        &mut store,
+        Update {
+            content: None,
+            metadata: json!({}),
+        },
+    );
+    assert!(store.parents(&keys).unwrap().is_empty());
 }
 
 #[test]

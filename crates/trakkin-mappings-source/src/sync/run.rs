@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     ActiveRun, BATCH_SIZE, Checkpoint, Observation, Phase, Report, RequestUsage, RunProgress,
-    RunSummary, SyncOptions, load_checkpoint, persist, saved, select_mode,
+    RunSummary, SyncOptions, descriptor, load_checkpoint, persist, saved, select_mode,
 };
 use crate::{
     Content, Discovery, Mode, Resume, Source,
@@ -246,9 +246,15 @@ pub(super) fn sync(
                 Discovery::Absent { evidence } => (None, evidence.clone()),
             };
             let entry = entries.get(key);
+            let supplied = record
+                .and_then(|payload| provider.record_metadata(key, payload))
+                .unwrap_or_else(|| {
+                    entry.map_or_else(|| json!({}), |entry| descriptor(entry.metadata.clone()))
+                });
             let content = Content::new(record.unwrap_or(&deletion), record.is_none())?;
             let changed = !entry.is_some_and(|entry| entry.matches(&content));
-            let metadata = observation.metadata(provider.record_domain(key), entry, changed);
+            let metadata =
+                observation.metadata(provider.record_domain(key), &supplied, entry, changed)?;
             let metadata_changed = entry.map(|entry| &entry.metadata) != Some(&metadata);
             report.unchanged += u64::from(!changed);
             if changed || metadata_changed {

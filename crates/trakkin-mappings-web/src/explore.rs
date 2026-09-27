@@ -50,6 +50,7 @@ pub(crate) struct Search {
     offset: usize,
     #[param(value_type = Option<String>)]
     reference: Option<NativeRef>,
+    structure: Option<bool>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -84,6 +85,8 @@ pub(crate) struct Entity {
     targets: Vec<String>,
     metadata: Vec<(String, String)>,
     related: Vec<Row>,
+    #[schema(required = true)]
+    children: Option<Vec<Row>>,
     mappings: Vec<Row>,
     #[schema(required = true)]
     more: Option<String>,
@@ -319,7 +322,16 @@ async fn page(app: WebState, mut search: Search, id: Option<Digest>) -> WebResul
         inspector.mapping = Some(search.mapping(&app, &id, expected, &params).await?);
     } else if let Some(reference) = &search.reference {
         selected = reference.to_string();
-        inspector.entity = Some(Entity::load(&app, reference, &sources, visible.as_ref()).await?);
+        inspector.entity = Some(
+            Entity::load(
+                &app,
+                reference,
+                &sources,
+                visible.as_ref(),
+                search.structure == Some(true),
+            )
+            .await?,
+        );
     }
     Ok(Json(Explore {
         context: search.context,
@@ -384,32 +396,50 @@ impl Entity {
         reference: &NativeRef,
         sources: &[String],
         visible: Option<&Commit>,
+        structure: bool,
     ) -> WebResult<Self> {
         let entry = app.catalog.inspect(reference).await?;
         let relations: Vec<_> = entry
             .document
             .iter()
-            .flat_map(|doc| &doc.relations)
-            .map(|relation| (relation.kind.as_str(), &relation.reference))
+            .flat_map(|doc| {
+                doc.parent.iter().map(|parent| ("Parent", parent)).chain(
+                    doc.relations
+                        .iter()
+                        .map(|relation| (relation.kind.as_str(), &relation.reference)),
+                )
+            })
             .filter(|(_, reference)| sources.iter().any(|source| source == reference.namespace()))
             .take(40)
             .collect();
+        let children = if structure {
+            Some(app.catalog.children(reference, 24).await?)
+        } else {
+            None
+        };
         let related_refs: Vec<_> = relations
             .iter()
             .map(|(_, reference)| (*reference).clone())
+            .chain(children.iter().flatten().cloned())
             .collect();
         let metadata = app.catalog.lookup(&related_refs).await?;
+        let resolve = |reference: &NativeRef| Row {
+            key: reference.to_string(),
+            content: RowContent::Entry(Entry::resolve(reference, &metadata)),
+            detail: String::new(),
+            href: app
+                .public_url
+                .href("/entity", &[("reference", reference.as_str())]),
+        };
         let related = relations
             .into_iter()
-            .map(|(relation, reference)| Row {
-                key: reference.to_string(),
-                content: RowContent::Entry(Entry::resolve(reference, &metadata)),
-                detail: relation.into(),
-                href: app
-                    .public_url
-                    .href("/entity", &[("reference", reference.as_str())]),
+            .map(|(relation, reference)| {
+                let mut row = resolve(reference);
+                row.detail = relation.into();
+                row
             })
             .collect();
+        let children = children.map(|refs| refs.iter().map(resolve).collect());
         let asserted = if let Some(revision) = visible {
             Some(
                 app.index
@@ -445,6 +475,7 @@ impl Entity {
             targets: entry.document.map(|doc| doc.targets).unwrap_or_default(),
             metadata: entry.metadata,
             related,
+            children,
             mappings: mapping_rows,
             more,
         })
@@ -507,7 +538,7 @@ mod tests {
             let mut writer = PostgresStore::connect(url, source, &["item"]).unwrap();
             writer.begin().unwrap();
             let item = json!({"id": 1, "kind": "film", "title": "Sky"});
-            publish(&mut writer, &[("item:1", item)]);
+            publish(&mut writer, &[("item:1", item, json!({}))]);
             writer.finish().unwrap();
             index_native(url, source).unwrap();
         }

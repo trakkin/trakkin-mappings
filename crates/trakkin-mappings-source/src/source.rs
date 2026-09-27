@@ -77,6 +77,10 @@ pub trait Source {
         Value::Null
     }
 
+    fn record_metadata(&self, _key: &str, _payload: &Value) -> Option<Value> {
+        None
+    }
+
     fn discover(
         &mut self,
         mode: Mode,

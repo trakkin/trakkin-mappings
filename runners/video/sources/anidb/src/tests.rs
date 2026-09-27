@@ -1,3 +1,5 @@
+mod episodes;
+
 use std::{
     io::{Cursor, Write},
     net::TcpListener,
@@ -134,13 +136,7 @@ fn sync_orders_regular_episodes_without_filling_gaps_or_counting_extras() {
     let summary = refresh(&mut source, &mut store, 100).unwrap();
     server.join().unwrap();
     assert_eq!(summary.report.requests, 1);
-    assert_eq!(summary.report.changed, 2);
-    let complete = store.get("anime:1").unwrap().unwrap();
-    assert_eq!(complete.payload["episodes"].as_array().unwrap().len(), 2);
-    assert_eq!(complete.payload["extras"].as_array().unwrap().len(), 5);
-    let reference = DEFINITION.reference_for_key("anime:1").unwrap();
-    let obs = Observation::project(&reference, &complete).unwrap();
-    assert_eq!(obs.counts["episode"], 2);
+    assert_eq!(summary.report.changed, 11);
 
     let partial = DEFINITION.reference_for_key("anime:2").unwrap();
     let record = store.get("anime:2").unwrap().unwrap();
@@ -238,11 +234,14 @@ fn restarting_a_partial_refresh_must_not_reuse_the_previous_snapshot_validator()
 }
 
 #[test]
-fn resumed_pages_continue_without_refetching() {
+fn resumed_pages_continue_inside_the_episode_domain_without_refetching() {
     let db = Database::start();
     let mut store = store(&db);
-    let count = PAGE_SIZE as u64 + 7;
-    let (mut source, server) = serve_versions(vec![("v1", archive((1..=count).map(entry)))]);
+    let anime_count = PAGE_SIZE as u64 - 1;
+    let entries = [("1.xml".into(), SERIES.into())]
+        .into_iter()
+        .chain((2..=anime_count).map(entry));
+    let (mut source, server) = serve_versions(vec![("v1", archive(entries))]);
     interrupt_after_page(&mut source, &mut store, 100);
     server.join().unwrap();
     assert_eq!(store.inspect("", 1000, false).unwrap().len(), PAGE_SIZE);
@@ -250,8 +249,9 @@ fn resumed_pages_continue_without_refetching() {
     let summary = refresh(&mut resumed, &mut store, 200).unwrap();
     assert_eq!(summary.started_at, 100);
     assert_eq!(summary.report.requests, 1);
-    assert_eq!(summary.report.changed, count);
+    assert_eq!(summary.report.changed, anime_count + 7);
     assert_eq!(summary.report.discovered, summary.report.changed);
+    assert_eq!(store.children("anime:1", "").unwrap().len(), 7);
 }
 
 #[test]
@@ -270,31 +270,4 @@ fn invalid_dumps_are_rejected_before_staging() {
     ] {
         assert!(dump::Snapshot::read(Cursor::new(bytes)).is_err());
     }
-}
-
-#[test]
-fn a_partial_catalogue_cannot_trigger_mass_deletions_even_if_new_ids_mask_the_loss() {
-    let db = Database::start();
-    let mut store = store(&db);
-    let baseline = archive([entry(1), entry(2), entry(3)]);
-    let (mut source, server) = serve_versions(vec![
-        ("complete", baseline.clone()),
-        ("few", archive([entry(1)])),
-        ("replaced", archive([entry(1), entry(4), entry(5)])),
-        ("restored", baseline),
-    ]);
-    refresh(&mut source, &mut store, 100).unwrap();
-    let revision = store.revision().unwrap();
-    for now in [200, 300] {
-        let err = refresh(&mut source, &mut store, now).unwrap_err();
-        assert!(err.to_string().contains("catalogue shrinkage"));
-        assert_eq!(store.revision().unwrap(), revision);
-        assert!(!store.get("anime:2").unwrap().unwrap().deleted);
-    }
-    let summary = refresh(&mut source, &mut store, 400).unwrap();
-    assert_eq!(summary.report.changed, 0);
-    assert_eq!(
-        server.join().unwrap(),
-        ["", "\"complete\"", "\"complete\"", "\"complete\""]
-    );
 }

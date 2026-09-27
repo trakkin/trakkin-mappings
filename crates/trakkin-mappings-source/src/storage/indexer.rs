@@ -213,7 +213,11 @@ mod tests {
             let key = format!("item:{id}");
             publish(
                 &mut writer,
-                &[(&key, json!({"id":id,"kind":"show","title":title}))],
+                &[(
+                    &key,
+                    json!({"id":id,"kind":"show","title":title}),
+                    json!({}),
+                )],
             );
         }
         assert!(projector.step(Some(1)).unwrap());
@@ -231,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn interrupted_reprojection_matches_a_clean_rebuild() {
+    fn interrupted_reprojection_matches_a_clean_rebuild_after_refresh_only_revisions() {
         crate::testing::fixture::install();
         let database = Database::start();
         let url = database.url.as_str();
@@ -243,8 +247,8 @@ mod tests {
         };
         let keys = (1..=257).map(|n| format!("item:{n}")).collect::<Vec<_>>();
         writer.begin().unwrap();
-        for _ in 0..4 {
-            let inputs=keys.iter().enumerate().map(|(index,key)|(key.as_str(),json!({"id":index+1,"kind":"film","title":format!("Feature {index}"),"payload":"x".repeat(2048)}))).collect::<Vec<_>>();
+        for refresh in 0..4 {
+            let inputs=keys.iter().enumerate().map(|(index,key)|(key.as_str(),json!({"id":index+1,"kind":"film","title":format!("Feature {index}"),"payload":"x".repeat(2048)}),json!({"refresh":refresh}))).collect::<Vec<_>>();
             publish(&mut writer, &inputs);
             index_native(url, source).unwrap();
         }
@@ -286,7 +290,7 @@ mod tests {
         for title in ["First Sky", "Second Sky"] {
             let payload = json!({"id":1,"kind":"film","title":title,"first_date":"2023-01-02"});
             let hash = crate::content_hash(&payload).unwrap();
-            publish(&mut writer, &[("item:1", payload)]);
+            publish(&mut writer, &[("item:1", payload, json!({}))]);
             assert!(
                 runtime
                     .block_on(catalog.search_page(&query, None, 1))
@@ -322,6 +326,7 @@ mod tests {
                 "item:1",
                 json!({"id":1,"kind":"film","title":"Fixture",
                     "poster":"https://images.example/poster.jpg"}),
+                json!({}),
             )],
         );
         writer.finish().unwrap();

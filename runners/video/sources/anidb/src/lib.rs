@@ -1,6 +1,7 @@
 mod anime;
 mod dump;
 mod episode;
+mod placements;
 mod projection;
 
 use std::{io::BufReader, time::Duration};
@@ -20,7 +21,7 @@ use trakkin_mappings_source::{
 const DUMP_URL: &str = "https://static.animap.id/anidb_dump.zip";
 const MAX_DOWNLOAD_BYTES: u64 = 384 * 1024 * 1024;
 const PAGE_SIZE: usize = 500;
-const DOMAINS: &[&str] = &["anime"];
+const DOMAINS: &[&str] = &["anime", "episode"];
 
 pub const DEFINITION: SourceDefinition = SourceDefinition {
     namespace: "net.anidb",
@@ -42,7 +43,7 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
 #[serde(deny_unknown_fields)]
 struct Checkpoint {
     etag: Option<String>,
-    count: Option<usize>,
+    counts: Option<dump::Counts>,
 }
 
 pub struct AniDB {
@@ -76,11 +77,21 @@ impl AniDB {
     }
 
     fn page(&self, inventory: &mut dyn DurableInventory, after: Option<&str>) -> Result<Page> {
-        let rows = inventory.page(InventoryPageRequest {
-            domain: "anime",
-            after,
-            limit: PAGE_SIZE + 1,
-        })?;
+        let mut rows = Vec::new();
+        let mut after = after;
+        for &domain in DOMAINS {
+            if after.is_some_and(|key| self.record_domain(key) != Some(domain)) {
+                continue;
+            }
+            rows.extend(inventory.page(InventoryPageRequest {
+                domain,
+                after: after.take(),
+                limit: PAGE_SIZE + 1 - rows.len(),
+            })?);
+            if rows.len() > PAGE_SIZE {
+                break;
+            }
+        }
         let next = (rows.len() > PAGE_SIZE).then(|| json!(rows[PAGE_SIZE - 1].key));
         let mut changes = Vec::with_capacity(rows.len());
         for row in rows.into_iter().take(PAGE_SIZE) {
@@ -133,6 +144,15 @@ impl Source for AniDB {
         json!(self.checkpoint)
     }
 
+    fn record_metadata(&self, key: &str, payload: &Value) -> Option<Value> {
+        if key.starts_with("episode:")
+            && let Some(id) = payload["anime_id"].as_u64()
+        {
+            return Some(json!({"parent":format!("anime:{id}")}));
+        }
+        Some(json!({}))
+    }
+
     fn inventory_discovery(&mut self) -> Option<&mut dyn InventoryDiscovery> {
         Some(self)
     }
@@ -175,11 +195,11 @@ impl InventoryDiscovery for AniDB {
                 return Ok(Page::default());
             };
             let snapshot = dump::Snapshot::read(BufReader::new(file))?;
-            let count = snapshot.count;
-            snapshot.stage(inventory, request.mode, self.checkpoint.count)?;
+            let counts = snapshot.counts;
+            snapshot.stage(inventory, request.mode, self.checkpoint.counts)?;
             self.checkpoint = Checkpoint {
                 etag,
-                count: Some(count),
+                counts: Some(counts),
             };
         }
         self.page(inventory, None)

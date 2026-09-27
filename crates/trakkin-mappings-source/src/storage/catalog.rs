@@ -8,7 +8,7 @@ use trakkin_mappings_language::NativeRef;
 use super::native_search::{NativeSearch, SearchCursor};
 use crate::{
     projection::{State, domains, observation_key, public_https_url},
-    registry::registered,
+    registry::{definition, registered},
 };
 
 #[derive(Default, Serialize)]
@@ -56,6 +56,7 @@ pub struct NativeDocument {
     pub year: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<String, u64>,
+    pub parent: Option<NativeRef>,
     #[serde(default)]
     pub relations: Vec<NativeRelation>,
     #[serde(default)]
@@ -306,6 +307,44 @@ impl Catalog {
             sources.entry(source.namespace.into()).or_default();
         }
         Ok(sources)
+    }
+
+    pub async fn children(&self, parent: &NativeRef, limit: u32) -> Result<Vec<NativeRef>> {
+        let mut tx = self.read().await?;
+        let children = if installed(&mut tx).await? {
+            sqlx::query_as::<_, (String, Option<String>)>(
+                "SELECT r.key, p.reference
+                 FROM ingestion.parents r
+                 LEFT JOIN ingestion.native_projection p USING (source, key, revision)
+                 WHERE
+                     r.source = $1
+                     AND r.parent = coalesce(
+                         $2,
+                         (
+                             SELECT key FROM ingestion.native_projection
+                             WHERE source = $1 AND reference = $3
+                         )
+                     )
+                 ORDER BY r.key LIMIT $4",
+            )
+            .bind(parent.namespace())
+            .bind(observation_key(parent).ok())
+            .bind(parent.as_str())
+            .bind(i64::from(limit.clamp(1, 100)))
+            .fetch_all(&mut *tx)
+            .await?
+        } else {
+            Vec::new()
+        };
+        tx.commit().await?;
+        let source = definition(parent.namespace());
+        Ok(children
+            .into_iter()
+            .filter_map(|(key, reference)| match reference {
+                Some(reference) => reference.parse().ok(),
+                None => source?.reference_for_key(&key).ok(),
+            })
+            .collect())
     }
 
     async fn read(&self) -> Result<Transaction<'_, Postgres>> {

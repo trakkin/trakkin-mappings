@@ -9,7 +9,7 @@ pub(super) struct Kind {
     #[serde(rename = "episode_type")]
     name: &'static str,
     #[serde(skip)]
-    prefix: &'static str,
+    pub prefix: &'static str,
 }
 
 macro_rules! episode_kinds {

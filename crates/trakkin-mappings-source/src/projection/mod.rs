@@ -26,7 +26,7 @@ pub trait Projection: Sync {
 
     fn targets(&self, kind: &str) -> &'static [&'static str];
 
-    fn fixtures(&self) -> Vec<(&'static str, Value)>;
+    fn fixtures(&self) -> Vec<(&'static str, Value, Value)>;
 }
 
 pub fn domains(namespace: &str) -> Option<&'static [&'static str]> {

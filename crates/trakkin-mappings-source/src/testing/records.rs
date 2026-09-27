@@ -13,13 +13,18 @@ pub fn record(key: &str, payload: Value) -> Record {
     }
 }
 
-pub fn publish(store: &mut PostgresStore, records: &[(&str, Value)]) {
+pub fn publish(store: &mut PostgresStore, records: &[(&str, Value, Value)]) {
     let updates = records
         .iter()
-        .map(|(key, payload)| {
+        .map(|(key, payload, metadata)| {
+            let metadata = if metadata.is_null() {
+                json!({})
+            } else {
+                metadata.clone()
+            };
             (
                 (*key).to_owned(),
-                Update::record(payload, json!({})).unwrap(),
+                Update::record(payload, metadata).unwrap(),
             )
         })
         .collect();

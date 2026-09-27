@@ -28,12 +28,15 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
     writer.begin().unwrap();
     publish(
         &mut writer,
-        &[("media:1", json!({})), ("episode:2", json!({}))],
+        &[
+            ("media:1", json!({}), json!({})),
+            ("episode:2", json!({}), json!({"parent":"media:1"})),
+        ],
     );
     writer.finish().unwrap();
     let mut other = reopen(&db, "test.other", &["media"]);
     other.begin().unwrap();
-    publish(&mut other, &[("media:1", json!({}))]);
+    publish(&mut other, &[("media:1", json!({}), json!({}))]);
     other.finish().unwrap();
 
     runtime.block_on(async {
@@ -78,8 +81,8 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
             .unwrap();
         assert_ne!(first.records[0].reference, next.records[0].reference);
         assert!(next.next.is_none());
-        let reference = "test.catalog://media/1".parse().unwrap();
-        let entry = catalog.inspect(&reference).await.unwrap();
+        let parent = "test.catalog://media/1".parse().unwrap();
+        let entry = catalog.inspect(&parent).await.unwrap();
         assert_eq!(entry.state, "Present");
         assert_eq!(
             entry.metadata,
@@ -88,7 +91,11 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
                 ("format".into(), "TV_100%".into())
             ]
         );
-        assert_eq!(entry.document.unwrap().reference, reference);
+        assert_eq!(entry.document.unwrap().reference, parent);
+        let children = catalog.children(&parent, 10).await.unwrap();
+        assert_eq!(children, ["test.catalog://episode/2".parse().unwrap()]);
+        let other = "test.catalog://media/other".parse().unwrap();
+        assert!(catalog.children(&other, 10).await.unwrap().is_empty());
         let query = NativeSearch::plain("sky").in_namespace(&source);
         let page = catalog.search_page(&query, None, 10).await.unwrap();
         assert_eq!(page.records.len(), 2);

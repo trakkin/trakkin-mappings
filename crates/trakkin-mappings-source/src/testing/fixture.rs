@@ -73,19 +73,27 @@ impl Projection for Fixture {
         }
     }
 
-    fn fixtures(&self) -> Vec<(&'static str, Value)> {
+    fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         vec![
             (
                 "item:1",
                 json!({"id":1,"kind":"film","title":"Film","first_date":"2025-01-01"}),
+                Value::Null,
             ),
             (
                 "item:2",
                 json!({"id":2,"kind":"show","title":"Show","episodes":2,"status":"finished"}),
+                Value::Null,
+            ),
+            (
+                "part:4",
+                json!({"id":4,"kind":"part"}),
+                json!({"parent":"item:2"}),
             ),
             (
                 "item:7",
                 json!({"id":7,"kind":"book","title":"Book","chapters":3}),
+                Value::Null,
             ),
         ]
     }
