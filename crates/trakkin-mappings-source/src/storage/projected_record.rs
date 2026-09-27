@@ -3,7 +3,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::Record;
-use crate::projection::{MediaClass, Observation, State};
+use crate::projection::{Item, MediaClass, Observation, State};
 
 #[derive(Serialize)]
 pub(super) struct ProjectedRecord<'a> {
@@ -16,6 +16,8 @@ pub(super) struct ProjectedRecord<'a> {
     pub fields: Map<String, Value>,
     #[serde(skip)]
     pub document: Value,
+    #[serde(skip)]
+    pub item: Option<Item>,
 }
 
 pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<ProjectedRecord<'a>> {
@@ -34,6 +36,11 @@ pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<Projec
         .filter(|text| text.len() <= 1024 && !text.contains('\0'))
         .collect::<Vec<_>>();
     let search_text = titles.join(" ");
+    let item = present
+        .map(|observation| observation.item(record))
+        .transpose()?
+        .flatten();
+
     let mut document = observation
         .as_ref()
         .map(serde_json::to_value)
@@ -61,6 +68,7 @@ pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<Projec
         search_text,
         fields,
         document,
+        item,
     })
 }
 
@@ -70,7 +78,7 @@ mod tests {
     use crate::registry::definition;
 
     #[test]
-    fn source_urls_survive_indexing_only_when_they_are_public() {
+    fn optional_source_urls_survive_indexing_without_changing_matching_inputs() {
         use crate::{storage::catalog::NativeDocument, testing};
 
         testing::fixture::install();
@@ -80,16 +88,41 @@ mod tests {
                 testing::record("item:1", json!({"id":1, "kind":"film", "source_url":url}));
             let row = materialize(source.namespace, &record).unwrap();
             let document: NativeDocument = serde_json::from_value(row.document).unwrap();
-            document.source_url
+            (document.source_url, row.item)
         };
         let url = "https://example.test/item/1";
-        assert_eq!(project(Some(url)).as_deref(), Some(url));
+        let (link, item) = project(Some(url));
+        assert_eq!(link.as_deref(), Some(url));
+        assert!(item.is_some());
         for missing in [
             None,
             Some("javascript:alert(1)"),
             Some("https://user@example.test/1"),
         ] {
-            assert!(project(missing).is_none());
+            let (link, other) = project(missing);
+            assert!(link.is_none());
+            assert_eq!(other, item);
         }
+    }
+
+    #[test]
+    fn projected_fields_and_matching_inputs_are_independent() {
+        crate::testing::fixture::install();
+        let source = definition("example.left").unwrap();
+        let project = |title| {
+            let record = crate::testing::record(
+                "item:1",
+                json!({"id":1,"kind":"show","title":title,"format":"TV","episodes":12}),
+            );
+            let row = materialize(source.namespace, &record).unwrap();
+            (Value::Object(row.fields), row.item.unwrap())
+        };
+        let (fields, item) = project("Spider-Man");
+        let (_, renamed) = project("Spider Man");
+        assert_eq!(
+            fields,
+            json!({"title":"Spider-Man","format":"TV","episode_count":12})
+        );
+        assert_ne!(item, renamed);
     }
 }

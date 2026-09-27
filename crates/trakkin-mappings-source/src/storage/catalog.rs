@@ -7,7 +7,7 @@ use trakkin_mappings_language::NativeRef;
 
 use super::native_search::{NativeSearch, SearchCursor};
 use crate::{
-    projection::{State, domains, observation_key, public_https_url},
+    projection::{Link, State, domains, observation_key, public_https_url},
     registry::{definition, registered},
 };
 
@@ -42,6 +42,8 @@ pub struct NativeDocument {
     pub revision: i64,
     #[serde(default)]
     pub hash: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
     pub state: State,
     #[serde(default)]
     pub titles: Vec<String>,

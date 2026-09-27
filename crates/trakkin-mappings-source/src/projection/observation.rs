@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use trakkin_mappings_language::NativeRef;
 
-use super::{MediaClass, native_parts, public_https_url, related_reference, release_date};
+use super::{Link, MediaClass, native_parts, public_https_url, related_reference, release_date};
 use crate::storage::Record;
 
 #[derive(Debug, Serialize)]
@@ -30,6 +30,8 @@ pub struct Observation<'a> {
     pub counts: BTreeMap<&'static str, u64>,
     pub parent: Option<NativeRef>,
     pub relations: Vec<Relation<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
     pub poster_url: Option<String>,
@@ -76,6 +78,7 @@ impl<'a> Observation<'a> {
             counts: BTreeMap::new(),
             parent: None,
             relations: Vec::new(),
+            links: Vec::new(),
             source_url: None,
             poster_url: None,
             fields: Map::new(),
@@ -120,6 +123,8 @@ impl<'a> Observation<'a> {
                 .entry(format!("{axis}_count"))
                 .or_insert((*count).into());
         }
+        observation.links.sort_unstable();
+        observation.links.dedup();
         observation
             .relations
             .sort_unstable_by(|a, b| (a.kind, &a.reference).cmp(&(b.kind, &b.reference)));
@@ -136,6 +141,15 @@ impl<'a> Observation<'a> {
             self.reference
         );
         Ok(())
+    }
+
+    pub fn add_link(&mut self, reference: &str, field: &str) {
+        if let Ok(reference) = reference.parse() {
+            self.links.push(Link {
+                reference,
+                field: field.into(),
+            });
+        }
     }
 
     pub fn text(&mut self, name: &str, value: Option<&str>) {

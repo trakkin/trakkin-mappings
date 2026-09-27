@@ -39,7 +39,7 @@ fn record(xml: &str) -> Record {
 }
 
 #[test]
-fn projects_localized_titles_search_fields_and_relations() {
+fn projects_localized_titles_search_fields_and_anime_level_references() {
     let record = record(SERIES);
     let reference = DEFINITION.reference_for_key(&record.key).unwrap();
     let obs = Observation::project(&reference, &record).unwrap();
@@ -57,9 +57,38 @@ fn projects_localized_titles_search_fields_and_relations() {
         obs.relations[0].reference.to_string(),
         "net.anidb://anime/2"
     );
+    let links: Vec<_> = obs
+        .links
+        .iter()
+        .map(|link| link.reference.to_string())
+        .collect();
+    assert_eq!(links, ["net.myanimelist://anime/290"]);
     let fields = &obs.fields;
     assert_eq!(fields["title_native"], "星と月");
     assert_eq!(fields["episode_count"], 2);
+}
+
+#[test]
+fn ambiguous_and_malformed_resources_do_not_become_identifier_matches() {
+    let xml = anime_xml(
+        1,
+        0,
+        r#"
+        <resources>
+          <resource type="2">
+            <externalentity><identifier>290</identifier></externalentity>
+            <externalentity><identifier>291</identifier></externalentity>
+          </resource>
+        </resources>"#,
+    );
+    let record = record(&xml);
+    let reference = DEFINITION.reference_for_key(&record.key).unwrap();
+    assert!(
+        Observation::project(&reference, &record)
+            .unwrap()
+            .links
+            .is_empty()
+    );
 }
 
 fn archive(entries: impl IntoIterator<Item = (String, String)>) -> Vec<u8> {

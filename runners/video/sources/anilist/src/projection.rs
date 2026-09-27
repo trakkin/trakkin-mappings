@@ -1,6 +1,6 @@
 use anyhow::Result;
 use serde_json::Value;
-use trakkin_mappings_source::projection::*;
+use trakkin_mappings_source::{projection::*, storage::Record};
 
 pub(super) struct NativeProjection;
 
@@ -37,6 +37,9 @@ impl Projection for NativeProjection {
             obs.number("episode_duration_minutes", &payload["duration"]);
             obs.source_url = Some(format!("https://anilist.co/anime/{id}"));
             obs.add_count("episode", payload["episodes"].as_u64());
+            if let Some(id) = payload["idMal"].as_u64().filter(|&id| id > 0) {
+                obs.add_link(&format!("net.myanimelist://anime/{id}"), "idMal");
+            }
         }
         let title = &payload["title"];
         obs.title("title_romaji", title["romaji"].as_str());
@@ -62,6 +65,31 @@ impl Projection for NativeProjection {
             "ANIME" => &["episode"],
             _ => &[],
         }
+    }
+
+    fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
+        matches!((kind, target), ("ANIME" | "media", "episode"))
+            .then_some(TargetDescriptor { comparable: true })
+    }
+
+    fn observed_count(&self, obs: &Observation<'_>, record: &Record, target: &str) -> Option<u64> {
+        if obs.status == Some("RELEASING") {
+            let count = record.payload["nextAiringEpisode"]["episode"]
+                .as_u64()?
+                .checked_sub(1)?;
+            Some(
+                obs.counts
+                    .get(target)
+                    .map_or(count, |&total| count.min(total)),
+            )
+            .filter(|&n| n > 0)
+        } else {
+            obs.counts.get(target).copied()
+        }
+    }
+
+    fn complete(&self, obs: &Observation<'_>, _target: &str) -> bool {
+        matches!(obs.status, Some("FINISHED" | "CANCELLED"))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {

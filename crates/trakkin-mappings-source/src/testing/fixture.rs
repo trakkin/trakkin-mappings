@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Source,
-    projection::{MediaClass, Observation, Projection},
+    projection::{MediaClass, Observation, Projection, TargetDescriptor},
     registry::{SourceDefinition, numeric_key},
 };
 
@@ -54,6 +54,11 @@ impl Projection for Fixture {
         observation.text("format", payload["format"].as_str());
         observation.add_count("episode", payload["episodes"].as_u64());
         observation.add_count("chapter", payload["chapters"].as_u64());
+        for link in payload["links"].as_array().into_iter().flatten() {
+            if let Some(reference) = link.as_str() {
+                observation.add_link(reference, "links");
+            }
+        }
         Ok(())
     }
 
@@ -73,11 +78,21 @@ impl Projection for Fixture {
         }
     }
 
+    fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
+        matches!((kind, target), ("show", "episode") | ("book", "chapter"))
+            .then_some(TargetDescriptor { comparable: true })
+    }
+
+    fn complete(&self, observation: &Observation<'_>, _target: &str) -> bool {
+        observation.status == Some("finished")
+    }
+
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         vec![
             (
                 "item:1",
-                json!({"id":1,"kind":"film","title":"Film","first_date":"2025-01-01"}),
+                json!({"id":1,"kind":"film","title":"Film","first_date":"2025-01-01",
+                    "links":["example.registry://title/1"]}),
                 Value::Null,
             ),
             (

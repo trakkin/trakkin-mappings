@@ -1,13 +1,37 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
 use sqlx::{Row as _, types::Json};
 
 use super::{
     Record,
     postgres::ingestion_client,
-    projected_record::materialize,
+    projected_record::{ProjectedRecord, materialize},
     records::Page,
     session::{Session, Transaction},
 };
+
+const ITEM_STATEMENTS: [&str; 4] = [
+    "INSERT INTO ingestion.item(source,key,revision,digest,reference,kind,media_class,shape,
+        first_date)
+     SELECT $1,input.key,input.revision,input.digest,f->>'reference',f->>'kind',f->>'media_class',f->>'shape',
+        (f->>'first_date')::date
+     FROM jsonb_to_recordset($2) AS input(key text,revision bigint,digest text,item jsonb),
+        LATERAL (SELECT input.item AS f) item",
+    "INSERT INTO ingestion.item_title(source,key,position,title,normalized,media_class,first_date)
+     SELECT $1,input.key,t.position,t.value->>'text',t.value->>'normalized',
+        input.item->>'media_class',(input.item->>'first_date')::date
+     FROM jsonb_to_recordset($2) AS input(key text,item jsonb),
+        jsonb_array_elements(input.item->'titles') WITH ORDINALITY AS t(value,position)",
+    "INSERT INTO ingestion.item_target(source,key,target,count,comparable,complete)
+     SELECT $1,input.key,t.key,(t.value->>'count')::bigint,(t.value->>'comparable')::boolean,
+        (t.value->>'complete')::boolean
+     FROM jsonb_to_recordset($2) AS input(key text,item jsonb), jsonb_each(input.item->'targets') AS t",
+    "INSERT INTO ingestion.item_link(source,key,reference,field)
+     SELECT $1,input.key,l.value->>'reference',l.value->>'field'
+     FROM jsonb_to_recordset($2) AS input(key text,item jsonb), jsonb_array_elements(input.item->'links') AS l",
+];
 
 pub struct NativeIndexer {
     client: Session,
@@ -172,17 +196,65 @@ ON CONFLICT (source, key) DO UPDATE SET
 "#,
         &[&source, &Json(&rows), &documents],
     )?;
+    store_items(transaction, source, rows)
+}
+
+fn store_items(
+    transaction: &mut Transaction<'_>,
+    source: &str,
+    rows: Vec<ProjectedRecord<'_>>,
+) -> Result<()> {
+    let keys = rows.iter().map(|row| row.key).collect::<Vec<_>>();
+    let current = transaction
+        .query(
+            "SELECT key,digest FROM ingestion.item WHERE source=$1 AND key=ANY($2)",
+            &[&source, &keys],
+        )?
+        .into_iter()
+        .map(|row| Ok((row.try_get::<String, _>(0)?, row.try_get::<String, _>(1)?)))
+        .collect::<Result<HashMap<_, _>>>()?;
+    let mut stale = Vec::new();
+    let mut items = Vec::new();
+    for row in rows {
+        let item = row.item.map(serde_json::to_value).transpose()?;
+        let digest = item.as_ref().map(crate::content_hash).transpose()?;
+        if current.get(row.key) == digest.as_ref() {
+            continue;
+        }
+        if current.contains_key(row.key) {
+            stale.push(row.key);
+        }
+        if let Some(digest) = digest {
+            items.push(json!({
+                "key": row.key, "revision": row.revision, "digest": digest, "item": item,
+            }));
+        }
+    }
+    if !stale.is_empty() {
+        transaction.execute(
+            "DELETE FROM ingestion.item WHERE source=$1 AND key=ANY($2)",
+            &[&source, &stale],
+        )?;
+    }
+    if !items.is_empty() {
+        let items = Value::Array(items);
+        for statement in ITEM_STATEMENTS {
+            transaction.execute(statement, &[&source, &items])?;
+        }
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::json;
 
     use super::*;
     use crate::{
         storage::{
-            PostgresStore,
+            Commit, PostgresStore, Update,
             catalog::{Catalog, NativeDocument},
             native_search::NativeSearch,
         },
@@ -243,7 +315,7 @@ mod tests {
         let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
         let mut client = ingestion_client(url).unwrap();
         let signature = |client: &mut Session| {
-            client.query_one("SELECT md5(string_agg(key||document::text,',' ORDER BY key)) FROM ingestion.native_projection WHERE source=$1",&[&source]).unwrap().get::<String,_>(0)
+            client.query_one("SELECT md5(string_agg(p.key||p.document::text||i.digest,',' ORDER BY p.key)) FROM ingestion.native_projection p JOIN ingestion.item i USING(source,key) WHERE p.source=$1",&[&source]).unwrap().get::<String,_>(0)
         };
         let keys = (1..=257).map(|n| format!("item:{n}")).collect::<Vec<_>>();
         writer.begin().unwrap();
@@ -271,6 +343,108 @@ mod tests {
                 .unwrap()
                 .get::<bool, _>(0)
         );
+    }
+
+    #[test]
+    fn indexer_rewrites_items_only_when_they_change() {
+        crate::testing::fixture::install();
+        let database = Database::start();
+        let url = database.url.as_str();
+        let source = "example.left";
+        let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
+        writer.begin().unwrap();
+        let mut commit = |update: Update| {
+            writer
+                .commit(Commit {
+                    state: &json!({}),
+                    batch: &crate::storage::Batch {
+                        updates: BTreeMap::from([("item:1".to_owned(), update)]),
+                    },
+                    seen: &[],
+                    run_id: "items",
+                })
+                .unwrap();
+            index_native(url, source).unwrap();
+        };
+        let media = |title: &str, popularity: u64| {
+            json!({"id":1,"kind":"show","format":"TV","episodes":12,
+                "popularity":popularity,"native_title":title})
+        };
+        let item = || {
+            let mut session = Session::read_only(url).unwrap();
+            let mut transaction = session.snapshot().unwrap();
+            let row = transaction
+                .query_opt(
+                    "SELECT item.revision, string_agg(title.title, ',' ORDER BY title.position)
+                     FROM ingestion.item AS item
+                     LEFT JOIN ingestion.item_title AS title USING (source, key)
+                     WHERE item.source = $1 GROUP BY item.revision",
+                    &[&source],
+                )
+                .unwrap()
+                .map(|row| (row.get::<i64, _>(0), row.get::<Option<String>, _>(1)));
+            transaction.commit().unwrap();
+            row
+        };
+        commit(Update::record(&media("最初", 1), json!({})).unwrap());
+        let (first, titles) = item().unwrap();
+        assert_eq!(titles.as_deref(), Some("最初"));
+        commit(Update::record(&media("最初", 2), json!({})).unwrap());
+        assert_eq!(item().unwrap().0, first);
+        commit(Update::record(&media("二番目", 2), json!({})).unwrap());
+        let (renamed, titles) = item().unwrap();
+        assert!(renamed > first);
+        assert_eq!(titles.as_deref(), Some("二番目"));
+        commit(Update::deletion(&media("二番目", 2), json!({})).unwrap());
+        assert_eq!(item(), None);
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn indexer_materializes_items_with_native_documents() {
+        crate::testing::fixture::install();
+        let database = Database::start();
+        let url = database.url.as_str();
+        let source = "example.left";
+        let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
+        writer.begin().unwrap();
+        publish(
+            &mut writer,
+            &[
+                ("item:1", json!({"id":1,"kind":"show"}), json!({})),
+                (
+                    "part:2",
+                    json!({"id":2,"kind":"part"}),
+                    json!({"parent":"item:1"}),
+                ),
+            ],
+        );
+        let mut projector = NativeIndexer::connect(url, source).unwrap();
+        assert!(projector.step(None).unwrap());
+        let keys = |projector: &mut NativeIndexer, sql| {
+            projector
+                .client
+                .query_one(sql, &[&source])
+                .unwrap()
+                .get::<Vec<String>, _>(0)
+        };
+        assert_eq!(
+            keys(
+                &mut projector,
+                "SELECT array_agg(key ORDER BY key) FROM ingestion.native_projection WHERE source=$1"
+            ),
+            ["item:1", "part:2"]
+        );
+        let item = projector
+            .client
+            .query_one(
+                "SELECT reference, kind FROM ingestion.item WHERE source=$1 AND key='item:1'",
+                &[&source],
+            )
+            .unwrap();
+        assert_eq!(item.get::<String, _>(0), "example.left://item/1");
+        assert_eq!(item.get::<String, _>(1), "show");
+        writer.finish().unwrap();
     }
 
     #[test]

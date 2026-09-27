@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 
 use crate::episode::Kind;
 
+pub(super) const MYANIMELIST: &str = "2";
+
 #[derive(Serialize)]
 pub(super) struct Anime<'a> {
     pub id: u64,
@@ -19,6 +21,7 @@ pub(super) struct Anime<'a> {
     enddate: Option<&'a str>,
     picture: Option<&'a str>,
     relatedanime: Vec<Value>,
+    resources: BTreeMap<&'a str, Vec<Vec<&'a str>>>,
     episodecount: u64,
     pub episodes: Vec<Episode<'a>>,
     pub extras: Vec<Episode<'a>>,
@@ -72,6 +75,7 @@ pub(super) fn parse<'a>(document: &'a Document<'_>, expected_id: &str) -> Result
         enddate: text(anime, "enddate"),
         picture: text(anime, "picture"),
         relatedanime: related_anime(anime),
+        resources: resources(anime),
         episodecount: text(anime, "episodecount")
             .context("Missing episode count")?
             .parse()?,
@@ -123,6 +127,25 @@ fn related_anime(anime: Node<'_, '_>) -> Vec<Value> {
             Some(json!({"id": id, "type": node.attribute("type")}))
         })
         .collect()
+}
+
+fn resources<'a>(anime: Node<'a, '_>) -> BTreeMap<&'a str, Vec<Vec<&'a str>>> {
+    let mut resources = BTreeMap::new();
+    for resource in group(anime, "resources", "resource") {
+        let Some(kind @ MYANIMELIST) = resource.attribute("type") else {
+            continue;
+        };
+        for entity in children(resource, "externalentity") {
+            let identifiers = children(entity, "identifier")
+                .map(|identifier| identifier.text().unwrap_or_default().trim())
+                .collect();
+            resources
+                .entry(kind)
+                .or_insert_with(Vec::new)
+                .push(identifiers);
+        }
+    }
+    resources
 }
 
 fn episodes<'a>(anime: Node<'a, '_>) -> Result<(Vec<Episode<'a>>, Vec<Episode<'a>>)> {

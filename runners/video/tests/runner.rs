@@ -1,3 +1,5 @@
+mod discovery;
+
 use trakkin_mappings_cli::testing::Runner;
 
 const RUNNER: Runner = Runner {
@@ -6,7 +8,7 @@ const RUNNER: Runner = Runner {
 };
 
 #[test]
-fn every_source_projects_its_fixtures() {
+fn every_source_conforms_and_round_trips_through_the_item_tables() {
     trakkin_mappings_source::testing::conformance(RUNNER.sources);
 }
 

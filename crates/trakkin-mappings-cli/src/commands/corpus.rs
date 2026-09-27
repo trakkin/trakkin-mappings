@@ -20,7 +20,7 @@ pub struct Command {
 }
 
 #[derive(Args)]
-struct Selection {
+pub(crate) struct Selection {
     #[arg(
         long,
         default_value = ".",
@@ -164,7 +164,7 @@ enum DraftEdit {
 }
 
 impl Selection {
-    fn open(self) -> Result<Corpus> {
+    pub(crate) fn open(self) -> Result<Corpus> {
         let location = locate(&self.corpus, &self.branch)?;
         open(&location, self.instance.as_deref())
     }

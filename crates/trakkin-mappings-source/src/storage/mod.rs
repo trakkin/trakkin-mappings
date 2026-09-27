@@ -1,6 +1,8 @@
 pub mod catalog;
 mod indexer;
 mod inventory;
+#[cfg(any(test, feature = "testing"))]
+mod items;
 pub mod native_search;
 mod observations;
 mod postgres;
@@ -9,6 +11,8 @@ mod records;
 mod session;
 
 pub use indexer::{NativeIndexer, index_native, rebuild_native, refresh_native};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use items::read_items;
 pub use observations::{ObservationReader, with_observations};
 pub use postgres::PostgresStore;
 
@@ -48,6 +52,9 @@ pub struct Commit<'a, State = Value> {
     pub seen: &'a [String],
     pub run_id: &'a str,
 }
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Pins(BTreeMap<String, i64>);
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Record {
@@ -117,6 +124,20 @@ impl Batch {
                 })?;
         }
         Ok(())
+    }
+}
+
+impl Pins {
+    pub fn new(revisions: BTreeMap<String, i64>) -> Self {
+        Self(revisions)
+    }
+
+    pub fn revision(&self, source: &str) -> Option<i64> {
+        self.0.get(source).copied()
+    }
+
+    pub fn revisions(&self) -> &BTreeMap<String, i64> {
+        &self.0
     }
 }
 

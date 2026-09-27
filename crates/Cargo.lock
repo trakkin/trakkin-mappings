@@ -2841,6 +2841,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "trakkin-mappings-corpus",
+ "trakkin-mappings-discovery",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
  "trakkin-mappings-source",
@@ -2861,6 +2862,20 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "trakkin-mappings-language",
  "url",
+]
+
+[[package]]
+name = "trakkin-mappings-discovery"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "trakkin-mappings-corpus",
+ "trakkin-mappings-language",
+ "trakkin-mappings-source",
 ]
 
 [[package]]
@@ -2910,6 +2925,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "trakkin-mappings-language",
+ "unicode-normalization",
  "url",
  "utoipa",
 ]

@@ -24,7 +24,7 @@ fn listing(aid: u64, epno: &str, date: Option<&str>) -> (String, String) {
 }
 
 #[test]
-fn all_six_types_are_saved_but_only_regular_episodes_are_counted() {
+fn all_six_types_are_addressable_but_only_regular_episodes_drive_matching() {
     let db = Database::start();
     let mut store = store(&db);
     let (mut source, server) =
@@ -35,19 +35,21 @@ fn all_six_types_are_saved_but_only_regular_episodes_are_counted() {
     let raw = store.get("anime:1").unwrap().unwrap();
     let anime = Observation::project(&parent, &raw).unwrap();
     assert_eq!(anime.counts["episode"], 2);
+    let item = anime.item(&raw).unwrap().unwrap();
     let children = store.children("anime:1", "").unwrap();
     assert_eq!(children.len(), 7);
     let parents = store.parents(&children).unwrap();
     assert_eq!(parents.len(), children.len());
     assert!(parents.values().all(|parent| parent == "anime:1"));
-    for (eid, epno) in [
-        (11, "1"),
-        (33, "S1"),
-        (44, "C1"),
-        (55, "T2"),
-        (66, "P1"),
-        (77, "O1"),
+    for (target, eid, epno) in [
+        ("episode", 11, "1"),
+        ("special", 33, "S1"),
+        ("credit", 44, "C1"),
+        ("trailer", 55, "T2"),
+        ("parody", 66, "P1"),
+        ("other", 77, "O1"),
     ] {
+        assert_eq!(item.targets[target].comparable, target == "episode");
         let raw = store.get(&format!("episode:{eid}")).unwrap().unwrap();
         let reference = DEFINITION.reference_for_key(&raw.key).unwrap();
         let obs = Observation::project(&reference, &raw).unwrap();
@@ -61,6 +63,7 @@ fn all_six_types_are_saved_but_only_regular_episodes_are_counted() {
     let raw = store.get("episode:11").unwrap().unwrap();
     let reference = DEFINITION.reference_for_key(&raw.key).unwrap();
     let obs = Observation::project(&reference, &raw).unwrap();
+    assert!(obs.item(&raw).unwrap().is_none());
     assert_eq!(obs.titles, ["Beginning", "始まり"]);
     assert_eq!(obs.first_date.as_deref(), Some("2020-01-01"));
     let fields = &obs.fields;

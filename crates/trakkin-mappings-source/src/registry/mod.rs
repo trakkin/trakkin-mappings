@@ -73,6 +73,12 @@ pub fn inherit<T>(job: impl FnOnce() -> T) -> impl FnOnce() -> T {
     move || definitions.run(job)
 }
 
+pub fn blocking<T: Send + 'static>(
+    job: impl FnOnce() -> T + Send + 'static,
+) -> tokio::task::JoinHandle<T> {
+    tokio::task::spawn_blocking(inherit(job))
+}
+
 #[cfg(any(test, feature = "testing"))]
 pub fn install(sources: &'static [SourceDefinition]) {
     FIXTURE.set(Definitions::new(sources).unwrap());

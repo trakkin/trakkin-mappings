@@ -28,6 +28,7 @@ serde_json.workspace = true
 sqlx = { workspace = true, features = ["runtime-tokio", "tls-rustls-ring-native-roots"] }
 tokio.workspace = true
 trakkin-mappings-corpus.workspace = true
+trakkin-mappings-discovery.workspace = true
 trakkin-mappings-index.workspace = true
 trakkin-mappings-language.workspace = true
 trakkin-mappings-source.workspace = true

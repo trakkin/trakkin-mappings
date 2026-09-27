@@ -99,6 +99,11 @@ CREATE TABLE ingestion.projections (
     PRIMARY KEY (source, key)
 );
 
+CREATE INDEX projection_changes
+ON ingestion.projections (source, revision);
+CREATE INDEX invalid_projections ON ingestion.projections (source)
+WHERE state = 'invalid';
+
 CREATE FUNCTION ingestion.native_reference(source text, key text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT source || '://' || overlay(key PLACING '/' FROM strpos(key, ':') FOR 1)
@@ -116,6 +121,70 @@ CREATE INDEX native_projection_terms ON ingestion.projections USING gin (
 CREATE INDEX native_projection_ref ON ingestion.projections (
     ingestion.native_reference(source, key)
 );
+
+CREATE TABLE ingestion.item (
+    source text NOT NULL,
+    key text NOT NULL,
+    revision bigint NOT NULL,
+    reference text COLLATE "C" NOT NULL,
+    kind text NOT NULL,
+    media_class text NOT NULL,
+    shape text NOT NULL,
+    first_date date,
+    digest text NOT NULL,
+    PRIMARY KEY (source, key),
+    FOREIGN KEY (source, key)
+    REFERENCES ingestion.projections (source, key) ON DELETE CASCADE
+);
+
+CREATE INDEX item_revision ON ingestion.item (source, revision);
+CREATE INDEX item_reference ON ingestion.item (reference);
+CREATE INDEX item_first_date ON ingestion.item (media_class, first_date);
+
+CREATE TABLE ingestion.item_title (
+    source text NOT NULL,
+    key text NOT NULL,
+    position integer NOT NULL,
+    title text NOT NULL,
+    normalized text COLLATE "C" NOT NULL,
+    media_class text NOT NULL,
+    first_date date,
+    PRIMARY KEY (source, key, position),
+    FOREIGN KEY (source, key)
+    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+);
+
+CREATE INDEX item_title_normalized ON ingestion.item_title (
+    normalized, media_class, first_date
+) INCLUDE (source, key);
+
+CREATE INDEX item_title_source ON ingestion.item_title (
+    source, media_class, normalized
+) INCLUDE (key);
+
+CREATE TABLE ingestion.item_target (
+    source text NOT NULL,
+    key text NOT NULL,
+    target text NOT NULL,
+    count bigint,
+    comparable boolean NOT NULL,
+    complete boolean NOT NULL,
+    PRIMARY KEY (source, key, target),
+    FOREIGN KEY (source, key)
+    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+);
+
+CREATE TABLE ingestion.item_link (
+    source text NOT NULL,
+    key text NOT NULL,
+    reference text COLLATE "C" NOT NULL,
+    field text NOT NULL,
+    PRIMARY KEY (source, key, reference, field),
+    FOREIGN KEY (source, key)
+    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+);
+
+CREATE INDEX item_link_reference ON ingestion.item_link (reference);
 
 CREATE VIEW ingestion.current_native AS
 SELECT projection.*

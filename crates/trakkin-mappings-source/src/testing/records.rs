@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::storage::{Batch, Commit, PostgresStore, Record, Update};
+use crate::storage::{Batch, Commit, PostgresStore, Record, Update, index_native};
 
 pub fn record(key: &str, payload: Value) -> Record {
     Record {
@@ -36,4 +36,12 @@ pub fn publish(store: &mut PostgresStore, records: &[(&str, Value, Value)]) {
             run_id: "fixture",
         })
         .unwrap();
+}
+
+pub fn publish_source(url: &str, source: &str, domains: &[&str], records: &[(&str, Value, Value)]) {
+    let mut store = PostgresStore::connect(url, source, domains).unwrap();
+    store.begin().unwrap();
+    publish(&mut store, records);
+    store.finish().unwrap();
+    index_native(url, source).unwrap();
 }

@@ -49,6 +49,7 @@ tempfile.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["io-util"] }
 trakkin-mappings-language.workspace = true
+unicode-normalization.workspace = true
 url.workspace = true
 utoipa = { workspace = true, optional = true }
 

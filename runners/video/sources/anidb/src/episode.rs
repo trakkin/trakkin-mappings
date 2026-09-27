@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use serde_json::Value;
+use trakkin_mappings_source::projection::TargetDescriptor;
 
 #[derive(Serialize)]
 pub(super) struct Kind {
@@ -10,6 +11,8 @@ pub(super) struct Kind {
     name: &'static str,
     #[serde(skip)]
     pub prefix: &'static str,
+    #[serde(skip)]
+    target: &'static str,
 }
 
 macro_rules! episode_kinds {
@@ -19,6 +22,7 @@ macro_rules! episode_kinds {
             code: $code,
             prefix: $prefix,
             name: $name,
+            target: $target,
         }),+];
     };
 }
@@ -49,8 +53,18 @@ impl Kind {
         Ok((kind, number))
     }
 
+    pub fn for_target(target: &str) -> Option<&'static Self> {
+        KINDS.iter().find(|kind| kind.target == target)
+    }
+
     pub fn regular(&self) -> bool {
         self.prefix.is_empty()
+    }
+
+    pub fn descriptor(&self) -> TargetDescriptor {
+        TargetDescriptor {
+            comparable: self.regular(),
+        }
     }
 }
 

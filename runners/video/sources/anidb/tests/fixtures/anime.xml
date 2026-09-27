@@ -14,6 +14,11 @@
     <anime id="2" type="Sequel">Second</anime>
   </relatedanime>
   <picture>123.jpg</picture>
+  <resources>
+    <resource type="2">
+      <externalentity><identifier>290</identifier></externalentity>
+    </resource>
+  </resources>
   <episodes>
     <episode id="22"><epno type="1">2</epno></episode>
     <episode id="33" update="2025-02-14"><epno type="2">S1</epno></episode>

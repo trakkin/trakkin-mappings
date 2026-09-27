@@ -1,4 +1,5 @@
 mod corpus;
+mod discovery;
 mod io;
 mod language;
 mod serve;
@@ -21,6 +22,8 @@ enum Operation {
     Language(language::Command),
     #[command(about = "Work with a Git repository of reviewed mappings")]
     Corpus(corpus::Command),
+    #[command(about = "Find potential matches between catalogs")]
+    Discovery(discovery::Command),
     #[command(about = "Sync and search source catalogs", hide = registered().is_empty())]
     Source(source::Command),
     #[command(about = "Start the web application")]
@@ -31,6 +34,7 @@ pub(super) fn run() -> Result<()> {
     match Cli::parse().command {
         Operation::Language(command) => command.run(),
         Operation::Corpus(command) => command.run(),
+        Operation::Discovery(command) => command.run(),
         Operation::Source(command) => {
             require_sources()?;
             command.run()

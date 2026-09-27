@@ -1,15 +1,21 @@
+mod descriptor;
+mod item;
 mod observation;
 mod payload;
 
+pub use descriptor::*;
+pub use item::*;
 pub use observation::*;
 pub use payload::*;
-pub use trakkin_mappings_language::Identifier as MediaClass;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
 use trakkin_mappings_language::NativeRef;
 
-use crate::registry::{SourceDefinition, definition};
+use crate::{
+    registry::{SourceDefinition, definition},
+    storage::Record,
+};
 
 pub trait Projection: Sync {
     fn describe<'a>(
@@ -25,6 +31,21 @@ pub trait Projection: Sync {
     }
 
     fn targets(&self, kind: &str) -> &'static [&'static str];
+
+    fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor>;
+
+    fn observed_count(
+        &self,
+        observation: &Observation<'_>,
+        _record: &Record,
+        target: &str,
+    ) -> Option<u64> {
+        observation.counts.get(target).copied()
+    }
+
+    fn complete(&self, _observation: &Observation<'_>, _target: &str) -> bool {
+        false
+    }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)>;
 }

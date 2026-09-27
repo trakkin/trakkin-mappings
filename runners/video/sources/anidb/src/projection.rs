@@ -2,7 +2,10 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use trakkin_mappings_source::projection::*;
 
-use crate::{anime, episode};
+use crate::{
+    anime::{self, MYANIMELIST},
+    episode,
+};
 
 const NATIVE_LANGUAGES: &[&str] = &["ja", "zh-Hans", "zh-Hant", "zh", "ko", "th"];
 const EPISODE_LANGUAGES: &[&str] = &[
@@ -53,6 +56,11 @@ impl Projection for NativeProjection {
         obs.number("episode_count", &payload["episodecount"]);
         add_titles(obs, payload);
         add_relations(obs, &payload["relatedanime"]);
+        for (kind, entities) in payload["resources"].as_object().into_iter().flatten() {
+            if let Some(reference) = unambiguous_link(kind, entities) {
+                obs.add_link(&reference, &format!("resources.{kind}"));
+            }
+        }
         Ok(())
     }
 
@@ -66,6 +74,17 @@ impl Projection for NativeProjection {
         } else {
             &[]
         }
+    }
+
+    fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
+        if kind != "anime" {
+            return None;
+        }
+        episode::Kind::for_target(target).map(episode::Kind::descriptor)
+    }
+
+    fn complete(&self, obs: &Observation<'_>, target: &str) -> bool {
+        obs.last_date.is_some() && obs.counts.contains_key(target)
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
@@ -99,6 +118,16 @@ fn poster_url(name: &str) -> Option<String> {
 fn add_relations<'a>(obs: &mut Observation<'a>, relations: &'a Value) {
     for related in relations.as_array().into_iter().flatten() {
         obs.add_relation(&related["type"], "anime", &related["id"]);
+    }
+}
+
+fn unambiguous_link(kind: &str, entities: &Value) -> Option<String> {
+    let [entity] = entities.as_array()?.as_slice() else {
+        return None;
+    };
+    match (kind, entity.as_array()?.as_slice()) {
+        (MYANIMELIST, [id]) => Some(format!("net.myanimelist://anime/{}", numeric_external(id)?)),
+        _ => None,
     }
 }
 

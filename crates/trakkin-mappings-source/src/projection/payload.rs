@@ -25,6 +25,19 @@ pub fn release_date(value: &str) -> Option<&str> {
     Some(date)
 }
 
+pub fn numeric_external(value: &Value) -> Option<u64> {
+    value
+        .as_u64()
+        .or_else(|| {
+            let raw = value.as_str()?;
+            raw.bytes()
+                .all(|byte| byte.is_ascii_digit())
+                .then(|| raw.parse().ok())
+                .flatten()
+        })
+        .filter(|id| *id > 0)
+}
+
 pub fn public_https_url(raw: &str) -> Option<String> {
     if raw.len() > 2048 || raw.chars().any(char::is_control) {
         return None;
