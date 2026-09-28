@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -166,6 +166,16 @@ enum DraftEdit {
 impl Selection {
     pub(crate) fn open(self) -> Result<Corpus> {
         let location = locate(&self.corpus, &self.branch)?;
+        open(&location, self.instance.as_deref())
+    }
+
+    pub(crate) fn checkout(self) -> Result<Corpus> {
+        let location = locate(&self.corpus, &self.branch)?;
+        ensure!(
+            !location.is_remote(),
+            "Writing requires a local checkout; clone {} and pass its path",
+            location.repository()
+        );
         open(&location, self.instance.as_deref())
     }
 }

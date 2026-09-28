@@ -1,16 +1,34 @@
-use std::fmt;
+use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc};
 
 use anyhow::Result;
-use sqlx::{Connection, PgPool};
-use trakkin_mappings_corpus::Snapshot;
+use sqlx::{Connection, PgConnection, PgPool};
+use trakkin_mappings_corpus::{Corpus, Edit, Patch, PatchLimits, Snapshot};
 use trakkin_mappings_language::Identifier;
 
-use crate::{catalog::Catalog, report::Report, rules::engine};
+use crate::{
+    catalog::Catalog,
+    pairs,
+    pairs::RuleStats,
+    report::Report,
+    rules::{
+        Tier,
+        engine::{self, RuleRun},
+    },
+    select::{self, Context, Selection},
+};
+
+const BULK_LIMITS: PatchLimits = PatchLimits {
+    edits: 4_000_000,
+    bytes: 1024 * 1024 * 1024,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Stage {
     Loading,
     Matching,
+    Verifying,
+    Staging,
+    Publishing,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -20,6 +38,8 @@ pub struct Progress {
     pub done: usize,
     pub total: Option<usize>,
 }
+
+type Discovery = (Selection, BTreeMap<String, RuleStats>);
 
 impl Progress {
     fn stage(stage: Stage) -> Self {
@@ -40,6 +60,15 @@ impl fmt::Display for Progress {
             if let Some(total) = self.total {
                 write!(formatter, " ({}/{total})", self.done + 1)?;
             }
+        } else if let Some(total) = self.total {
+            write!(
+                formatter,
+                ": {}/{total} ({}%)",
+                self.done,
+                self.done * 100 / total.max(1)
+            )?;
+        } else if self.done > 0 {
+            write!(formatter, ": {}", self.done)?;
         }
         Ok(())
     }
@@ -50,25 +79,70 @@ impl fmt::Display for Stage {
         formatter.write_str(match self {
             Self::Loading => "Loading source records",
             Self::Matching => "Matching records",
+            Self::Verifying => "Verifying mappings",
+            Self::Staging => "Preparing changes",
+            Self::Publishing => "Publishing Git candidate",
         })
     }
 }
 
 pub async fn run(
     pool: &PgPool,
-    snapshot: &Snapshot,
-    progress: impl Fn(Progress) + Send + Sync,
+    url: &str,
+    corpus: &Corpus,
+    snapshot: Arc<Snapshot>,
+    connections: NonZeroUsize,
+    progress: impl Fn(Progress) + Send + Sync + 'static,
 ) -> Result<Report> {
+    let progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(progress);
     trakkin_mappings_source::storage::install(pool).await?;
     let mut conn = pool.acquire().await?;
     progress(Progress::stage(Stage::Loading));
-    let mut tx = conn
-        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        .await?;
-    let catalog = Catalog::load(&mut tx, &namespaces(snapshot), &classes(snapshot)).await?;
-    let runs = engine::run_rules(&mut tx, &catalog, &progress).await?;
-    tx.commit().await?;
-    Ok(Report::new(runs, snapshot, &catalog))
+    let (catalog, runs) = find(&mut conn, &snapshot, &*progress).await?;
+    let url = url.to_owned();
+    let notify = progress.clone();
+    let (catalog, snapshot, discovered) = trakkin_mappings_source::registry::blocking(move || {
+        let context = Context {
+            url: &url,
+            connections,
+            catalog: &catalog,
+            snapshot: &snapshot,
+            progress: &*progress,
+        };
+        let discovered = discover(&context, runs)?;
+        Ok::<_, anyhow::Error>((catalog, snapshot, discovered))
+    })
+    .await??;
+    let (selection, rules) = discovered;
+    notify(Progress::stage(Stage::Staging));
+    let patch = Patch {
+        edits: selection
+            .mappings
+            .iter()
+            .filter(|mapping| mapping.tier == Tier::Commit)
+            .map(|mapping| Edit::Add {
+                text: mapping.text.clone(),
+            })
+            .collect(),
+    };
+    let mut report = Report::new(selection, rules, &patch, &snapshot, &catalog);
+    let candidate =
+        corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
+    report.commit = candidate.commit().map(ToString::to_string);
+    notify(Progress::stage(Stage::Publishing));
+    candidate.publish()?;
+    Ok(report)
+}
+
+fn discover(context: &Context, runs: Vec<RuleRun>) -> Result<Discovery> {
+    let mut claims = Vec::new();
+    let mut stats = BTreeMap::new();
+    for run in runs {
+        let (found, rule_stats) = pairs::claims(context.catalog, &run);
+        claims.extend(found);
+        stats.insert(run.rule.name.to_string(), rule_stats);
+    }
+    Ok((select::select(context, claims)?, stats))
 }
 
 fn namespaces(snapshot: &Snapshot) -> Vec<&str> {
@@ -88,4 +162,20 @@ fn classes(snapshot: &Snapshot) -> Vec<String> {
         .iter()
         .map(ToString::to_string)
         .collect()
+}
+
+async fn find(
+    conn: &mut PgConnection,
+    snapshot: &Snapshot,
+    progress: &(dyn Fn(Progress) + Sync),
+) -> Result<(Catalog, Vec<RuleRun>)> {
+    let mut tx = conn
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let sources = namespaces(snapshot);
+    let classes = classes(snapshot);
+    let catalog = Catalog::load(&mut tx, &sources, &classes, progress).await?;
+    let runs = engine::run_rules(&mut tx, &catalog, progress).await?;
+    tx.commit().await?;
+    Ok((catalog, runs))
 }

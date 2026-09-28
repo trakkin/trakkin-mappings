@@ -1,43 +1,118 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{Context, Result, ensure};
-use sqlx::PgConnection;
-use trakkin_mappings_source::storage::Pins;
+use futures_util::TryStreamExt;
+use serde::de::{DeserializeOwned, IntoDeserializer, value::Error as ValueError};
+use sqlx::{PgConnection, Row};
+use trakkin_mappings_language::{Identifier, NativeRef};
+use trakkin_mappings_source::{
+    projection::{ItemTarget, MediaClass, Shape},
+    storage::Pins,
+};
+
+use crate::{Progress, Stage};
+
+pub(crate) struct Item {
+    pub reference: NativeRef,
+    pub media_class: MediaClass,
+    pub shape: Shape,
+    pub targets: Vec<(Identifier, ItemTarget)>,
+}
 
 pub(crate) struct Catalog {
-    pub items: usize,
+    pub rows: Vec<Item>,
+    order: Vec<u32>,
     pub pins: Pins,
     pub classes: Vec<String>,
 }
 
+impl Item {
+    pub fn comparable(&self, other: &Item, target: Option<&Identifier>) -> bool {
+        self.media_class == other.media_class
+            && self.reference.namespace() != other.reference.namespace()
+            && target.is_none_or(|target| {
+                [self, other].iter().all(|item| {
+                    item.target(target)
+                        .is_some_and(|counted| counted.comparable)
+                })
+            })
+    }
+
+    pub fn whole(&self) -> bool {
+        match self.shape {
+            Shape::Single => true,
+            Shape::Run => self.targets.iter().all(|(_, target)| {
+                !target.comparable || (target.complete && target.count == Some(1))
+            }),
+        }
+    }
+
+    pub fn target(&self, name: &Identifier) -> Option<&ItemTarget> {
+        self.targets
+            .iter()
+            .find_map(|(target, counted)| (target == name).then_some(counted))
+    }
+}
+
+#[test]
+fn supplementary_targets_do_not_change_whether_a_movie_is_whole() {
+    let mut movie = crate::testing::item("example.left://movie/1", Shape::Run, Some(1));
+    let mut special = movie.targets[0].1.clone();
+    special.comparable = false;
+    special.complete = false;
+    special.count = Some(3);
+    movie.targets.push(("special".parse().unwrap(), special));
+    assert!(movie.whole());
+    movie.targets[0].1.count = Some(2);
+    assert!(!movie.whole());
+}
+
 impl Catalog {
+    pub fn new(mut rows: Vec<Item>) -> Self {
+        let mut order =
+            (0..u32::try_from(rows.len()).expect("catalog fits u32 indexes")).collect::<Vec<_>>();
+        order
+            .sort_unstable_by(|&a, &b| rows[a as usize].reference.cmp(&rows[b as usize].reference));
+        for row in &mut rows {
+            row.targets.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        }
+        Self {
+            rows,
+            order,
+            pins: Pins::default(),
+            classes: Vec::new(),
+        }
+    }
+
+    pub fn get(&self, key: &NativeRef) -> Option<usize> {
+        self.order
+            .binary_search_by(|&i| self.rows[i as usize].reference.cmp(key))
+            .ok()
+            .map(|position| self.order[position] as usize)
+    }
+
     pub async fn load(
         conn: &mut PgConnection,
         sources: &[&str],
         classes: &[String],
+        progress: &(dyn Fn(Progress) + Sync),
     ) -> Result<Self> {
         let pins = pins(conn, sources).await?;
-        let mut items = 0;
+        let mut rows = Vec::new();
         for &source in sources {
             let through = pins.revision(source).expect("pinned source");
-            let count: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ingestion.item
-                 WHERE
-                     source = $1
-                     AND revision <= $2
-                     AND (cardinality($3::text[]) = 0 OR media_class = any($3))",
-            )
-            .bind(source)
-            .bind(through)
-            .bind(classes)
-            .fetch_one(&mut *conn)
-            .await?;
-            items += usize::try_from(count)?;
+            load_source(conn, source, through, classes, &mut rows).await?;
+            progress(Progress {
+                stage: Stage::Loading,
+                rule: None,
+                done: rows.len(),
+                total: None,
+            });
         }
         Ok(Self {
-            items,
             pins,
             classes: classes.to_vec(),
+            ..Self::new(rows)
         })
     }
 }
@@ -74,4 +149,86 @@ async fn pins(conn: &mut PgConnection, sources: &[&str]) -> Result<Pins> {
         missing.join(", ")
     );
     Ok(Pins::new(revisions))
+}
+
+async fn load_source(
+    conn: &mut PgConnection,
+    source: &str,
+    through: i64,
+    classes: &[String],
+    rows: &mut Vec<Item>,
+) -> Result<()> {
+    let mut index = HashMap::new();
+    let mut items = sqlx::query(
+        "SELECT
+             key,
+             reference,
+             media_class,
+             shape
+         FROM ingestion.item
+         WHERE
+             source = $1
+             AND revision <= $2
+             AND (cardinality($3::text[]) = 0 OR media_class = any($3))
+         ORDER BY key",
+    )
+    .bind(source)
+    .bind(through)
+    .bind(classes)
+    .persistent(false)
+    .fetch(&mut *conn);
+    while let Some(row) = items.try_next().await? {
+        let reference: NativeRef = row.try_get::<&str, _>("reference")?.parse()?;
+        index.insert(row.try_get::<String, _>("key")?, rows.len());
+        rows.push(Item {
+            reference,
+            media_class: variant(row.try_get("media_class")?)?,
+            shape: variant(row.try_get("shape")?)?,
+            targets: Vec::new(),
+        });
+    }
+    drop(items);
+    let item = |key: &str| {
+        index
+            .get(key)
+            .copied()
+            .with_context(|| format!("{source} item {key} has detail rows but no item"))
+    };
+    let mut targets = sqlx::query(
+        "SELECT
+             target.key, target.target, target.count, target.comparable, target.complete
+         FROM ingestion.item_target AS target
+         INNER JOIN ingestion.item AS item
+             ON target.source = item.source AND target.key = item.key
+         WHERE
+             target.source = $1
+             AND item.revision <= $2
+             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))",
+    )
+    .bind(source)
+    .bind(through)
+    .bind(classes)
+    .persistent(false)
+    .fetch(&mut *conn);
+    while let Some(row) = targets.try_next().await? {
+        let position = item(row.try_get("key")?)?;
+        rows[position].targets.push((
+            row.try_get::<&str, _>("target")?.parse()?,
+            ItemTarget {
+                count: row
+                    .try_get::<Option<i64>, _>("count")?
+                    .map(u64::try_from)
+                    .transpose()?,
+                comparable: row.try_get("comparable")?,
+                complete: row.try_get("complete")?,
+            },
+        ));
+    }
+    Ok(())
+}
+
+fn variant<T: DeserializeOwned>(text: &str) -> Result<T> {
+    Ok(T::deserialize(
+        IntoDeserializer::<ValueError>::into_deserializer(text),
+    )?)
 }

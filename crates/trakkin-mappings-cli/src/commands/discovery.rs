@@ -36,8 +36,8 @@ pub struct Command {
 
 #[derive(Subcommand)]
 enum Action {
-    #[command(about = "Report catalog entries that look alike without saving changes")]
-    Candidates {
+    #[command(about = "Commit discovered mappings locally and fast-forward the branch")]
+    Commit {
         #[command(flatten)]
         corpus: Selection,
     },
@@ -61,12 +61,20 @@ impl Command {
                 let snapshot = runtime.block_on(async { indexed(&connect(&url).await?).await })?;
                 write_json(&verify(&url, &snapshot, self.connections)?)
             }
-            Action::Candidates { corpus } => {
-                let mut corpus = corpus.open()?;
+            Action::Commit { corpus } => {
+                let mut corpus = corpus.checkout()?;
                 let snapshot = corpus.refresh()?;
                 let report = runtime.block_on(async {
                     let pool = connect(&url).await?;
-                    run(&pool, &snapshot, Reporter::start()).await
+                    run(
+                        &pool,
+                        &url,
+                        &corpus,
+                        snapshot,
+                        self.connections,
+                        Reporter::start(),
+                    )
+                    .await
                 })?;
                 write_json(&report)
             }

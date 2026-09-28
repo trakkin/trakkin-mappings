@@ -1,10 +1,13 @@
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result};
 use futures_util::TryStreamExt;
-use serde::Serialize;
 use sqlx::{PgConnection, Row};
-use trakkin_mappings_language::NativeRef;
+use trakkin_mappings_language::{Argument, Identifier, NativeRef};
 
 use super::{Rule, Tier};
 use crate::{Progress, Stage, catalog::Catalog};
@@ -12,16 +15,16 @@ use crate::{Progress, Stage, catalog::Catalog};
 const RULE_WORK_MEMORY: &str = "64MB";
 const SCOPE: &str = include_str!("scope.cte");
 
-#[derive(Clone, Serialize)]
-pub struct Pair {
+#[derive(Clone)]
+pub(crate) struct Pair {
     pub left: NativeRef,
     pub right: NativeRef,
-    pub fields: Vec<String>,
+    pub fields: Arc<[Argument]>,
     pub tier: Tier,
 }
 
 pub(crate) struct RuleRun {
-    pub rule: Rule,
+    pub rule: Arc<Rule>,
     pub pairs: Vec<Pair>,
     pub elapsed: Duration,
 }
@@ -42,7 +45,7 @@ pub(crate) async fn run_rules(
             done: runs.len(),
             total: Some(total),
         });
-        runs.push(run_rule(conn, rule).await?);
+        runs.push(run_rule(conn, rule, catalog).await?);
     }
     Ok(runs)
 }
@@ -78,9 +81,9 @@ async fn set_local(conn: &mut PgConnection, name: &str, value: &str) -> Result<(
     Ok(())
 }
 
-async fn run_rule(conn: &mut PgConnection, rule: Rule) -> Result<RuleRun> {
+async fn run_rule(conn: &mut PgConnection, rule: Arc<Rule>, catalog: &Catalog) -> Result<RuleRun> {
     let started = Instant::now();
-    let pairs = fetch(conn, &rule).await?;
+    let pairs = fetch(conn, &rule, catalog).await?;
     Ok(RuleRun {
         rule,
         pairs,
@@ -88,7 +91,7 @@ async fn run_rule(conn: &mut PgConnection, rule: Rule) -> Result<RuleRun> {
     })
 }
 
-async fn fetch(conn: &mut PgConnection, rule: &Rule) -> Result<Vec<Pair>> {
+async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Result<Vec<Pair>> {
     let sql = rule.query;
     let query = format!(
         "WITH {SCOPE}, rule AS ({sql})
@@ -105,6 +108,7 @@ async fn fetch(conn: &mut PgConnection, rule: &Rule) -> Result<Vec<Pair>> {
          ORDER BY a, b, tier IS DISTINCT FROM 'commit', fields"
     );
     let invalid = || format!("rule {} returned an invalid reference", rule.name);
+    let mut interned = HashMap::<Vec<String>, Arc<[Argument]>>::new();
     let mut pairs = Vec::new();
     let mut rows = sqlx::query(sqlx::AssertSqlSafe(query))
         .persistent(false)
@@ -114,15 +118,41 @@ async fn fetch(conn: &mut PgConnection, rule: &Rule) -> Result<Vec<Pair>> {
         .await
         .with_context(|| format!("Run discovery rule {}", rule.name))?
     {
+        let left: NativeRef = row.try_get::<&str, _>("a")?.parse().with_context(invalid)?;
+        let right: NativeRef = row.try_get::<&str, _>("b")?.parse().with_context(invalid)?;
+        if catalog.get(&left).is_none() || catalog.get(&right).is_none() {
+            continue;
+        }
+        let tier = row
+            .try_get::<&str, _>("tier")?
+            .parse()
+            .with_context(|| format!("rule {} returned an invalid tier", rule.name))?;
+        let fields = row.try_get::<Vec<String>, _>("fields")?;
+        let fields = match interned.get(&fields) {
+            Some(fields) => fields.clone(),
+            None => {
+                let arguments = fields
+                    .iter()
+                    .map(|field| argument(field.clone()))
+                    .collect::<Arc<[_]>>();
+                interned.insert(fields, arguments.clone());
+                arguments
+            }
+        };
         pairs.push(Pair {
-            left: row.try_get::<&str, _>("a")?.parse().with_context(invalid)?,
-            right: row.try_get::<&str, _>("b")?.parse().with_context(invalid)?,
-            fields: row.try_get("fields")?,
-            tier: row
-                .try_get::<&str, _>("tier")?
-                .parse()
-                .with_context(|| format!("rule {} returned an invalid tier", rule.name))?,
+            left,
+            right,
+            fields,
+            tier,
         });
     }
+    drop(rows);
     Ok(pairs)
+}
+
+fn argument(field: String) -> Argument {
+    match field.parse::<Identifier>() {
+        Ok(identifier) => Argument::Identifier(identifier),
+        Err(_) => Argument::Text(field),
+    }
 }
