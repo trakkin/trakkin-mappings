@@ -102,7 +102,7 @@ fn read_snapshot<T>(
     client: &mut Session,
     read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
 ) -> Result<T> {
-    let mut transaction = client.snapshot()?;
+    let mut transaction = client.snapshot(true)?;
     let (connection, runtime) = transaction.parts();
     let mut reader = ObservationReader::new(connection, runtime);
     let result = read(&mut reader)?;
@@ -189,7 +189,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        storage::PostgresStore,
+        storage::{PostgresStore, index_native},
         testing::{Database, publish},
     };
 
@@ -297,5 +297,45 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn pins_reject_later_changes_to_a_record() {
+        use crate::projection::Checker;
+        let database = Database::start();
+        let url = database.url.as_str();
+        crate::testing::fixture::install();
+        let source = "example.left";
+        let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
+        writer.begin().unwrap();
+        let show = |title: &str| json!({"id":1,"kind":"show","title":title,"episodes":2});
+        publish(&mut writer, &[("item:1", show("Show"), json!({}))]);
+        index_native(url, source).unwrap();
+        let record = trakkin_mappings_language::parse_record(
+            "example.left://item/1 :: episode(episode=1..2) <=> \
+             example.left://item/1 :: episode(episode=1..2)",
+            Default::default(),
+        )
+        .unwrap();
+        let pins = super::super::Pins::new(BTreeMap::from([(
+            source.to_owned(),
+            writer.revision().unwrap(),
+        )]));
+        let check = || {
+            with_observations(url, |reader| {
+                let mut checker = Checker::new(reader).pinned(&pins);
+                checker.prefetch([&record])?;
+                Ok(checker.check(&record))
+            })
+            .unwrap()
+        };
+        assert!(check().is_empty());
+        publish(&mut writer, &[("item:1", show("Renamed"), json!({}))]);
+        index_native(url, source).unwrap();
+        let findings = check();
+        assert!(!findings.is_empty());
+        assert!(findings.iter().all(|finding| finding.unavailable()
+            && finding.target.as_ref().map(|target| target.as_str()) == Some("episode")));
+        writer.finish().unwrap();
     }
 }

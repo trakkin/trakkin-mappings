@@ -15,7 +15,9 @@ use crate::{
     Accepted, Progress, Stage,
     catalog::Catalog,
     claim::{self, Claim},
+    patch::Unavailable,
     rules::Tier,
+    statement::owned,
     verify::{Mapping, Verification},
 };
 
@@ -30,7 +32,10 @@ pub(crate) struct Context<'a> {
 }
 
 pub(crate) struct Discovered {
+    pub id: Digest,
     pub text: String,
+    pub left: NativeRef,
+    pub right: NativeRef,
     pub tier: Tier,
 }
 
@@ -39,6 +44,7 @@ pub(crate) struct Selection {
     pub mappings: Vec<Discovered>,
     pub accepted: BTreeMap<String, Accepted>,
     pub verified: Verification,
+    pub unavailable: Unavailable,
 }
 
 type Rank = (String, Tier, u8, i64);
@@ -104,7 +110,7 @@ impl Occupancy {
         sides
     }
 
-    fn reserve(&mut self, catalog: &Catalog, meaning: &Meaning) {
+    pub(crate) fn reserve(&mut self, catalog: &Catalog, meaning: &Meaning) {
         for (key, intervals) in Self::sides(catalog, meaning) {
             self.spans
                 .entry(key)
@@ -113,9 +119,15 @@ impl Occupancy {
         }
     }
 
+    pub(crate) fn competes(&self, catalog: &Catalog, meaning: &Meaning) -> bool {
+        !self.blockers(&Self::sides(catalog, meaning)).is_empty()
+    }
+
     fn seed(&mut self, catalog: &Catalog, snapshot: &Snapshot) {
         for (_, assertion) in snapshot.assertions(None, usize::MAX) {
-            if assertion.record.statement().operator.polarity != Polarity::Assert {
+            if owned(&assertion.record)
+                || assertion.record.statement().operator.polarity != Polarity::Assert
+            {
                 continue;
             }
             self.reserve(catalog, &assertion.evaluated());
@@ -151,6 +163,9 @@ impl Occupancy {
 pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Selection> {
     let catalog = context.catalog;
     let mut selection = Selection::default();
+    for root in &catalog.deferred {
+        selection.unavailable.record(root.clone());
+    }
     claim::order(&mut claims);
     let total = claims.len();
     context.report(Stage::Verifying, 0, Some(total));
@@ -162,6 +177,7 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
         let batch = candidates.by_ref().take(BATCH).collect::<Vec<_>>();
         (!batch.is_empty()).then_some(batch)
     });
+    let pins = &catalog.pins;
     let mut verified = 0;
     with_observation_batches(
         context.url,
@@ -173,7 +189,7 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
                 .into_iter()
                 .filter_map(|claim| Mapping::resolve(catalog, context.snapshot, claim))
                 .collect::<Vec<_>>();
-            let mut checker = Checker::new(reader);
+            let mut checker = Checker::new(reader).pinned(pins);
             checker.prefetch(resolved.iter().map(|mapping| &mapping.record))?;
             let checked = resolved
                 .into_iter()
@@ -188,6 +204,11 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
             for (mapping, findings) in results {
                 if checked.insert(mapping.fingerprint.clone()) {
                     selection.verified.record(&mapping.id, &findings);
+                    for finding in findings.iter().filter(|finding| finding.unavailable()) {
+                        selection
+                            .unavailable
+                            .structure(finding.reference.clone(), finding.target.clone());
+                    }
                 }
                 if findings.iter().all(Finding::informational) {
                     admission.admit(&mut selection, catalog, mapping);
@@ -230,10 +251,9 @@ impl Admission {
         }
         self.occupancy.occupy(sides, rank);
         self.admitted.insert(mapping.fingerprint);
-        let (a, b) = (
-            catalog.rows[claim.a].reference.namespace(),
-            catalog.rows[claim.b].reference.namespace(),
-        );
+        let left = catalog.rows[claim.a].reference.clone();
+        let right = catalog.rows[claim.b].reference.clone();
+        let (a, b) = (left.namespace(), right.namespace());
         selection
             .accepted
             .entry(format!(
@@ -248,6 +268,9 @@ impl Admission {
         selection.mappings.push(Discovered {
             text: mapping.record.format(),
             tier,
+            id: mapping.id,
+            left,
+            right,
         });
     }
 }
@@ -355,19 +378,14 @@ mod tests {
             selection
                 .mappings
                 .iter()
-                .map(|mapping| {
-                    (
-                        mapping.text.lines().last().unwrap().to_owned(),
-                        mapping.tier,
-                    )
-                })
+                .map(|mapping| (mapping.left.to_string(), mapping.tier))
                 .collect::<Vec<_>>()
         };
         assert_eq!(
             tiers(&selection),
             [
-                ("a://film/1 <=> b://film/1".to_owned(), Tier::Commit),
-                ("a://film/2 <=> b://film/2".to_owned(), Tier::Commit)
+                ("a://film/1".to_owned(), Tier::Commit),
+                ("a://film/2".to_owned(), Tier::Commit)
             ]
         );
         let mut selection = Selection::default();
@@ -378,8 +396,8 @@ mod tests {
         assert_eq!(
             tiers(&selection),
             [
-                ("a://film/1 <=> b://film/1".to_owned(), Tier::Propose),
-                ("a://film/2 <=> b://film/1".to_owned(), Tier::Propose)
+                ("a://film/1".to_owned(), Tier::Propose),
+                ("a://film/2".to_owned(), Tier::Propose)
             ]
         );
     }

@@ -24,6 +24,7 @@ pub(crate) struct Catalog {
     order: Vec<u32>,
     pub pins: Pins,
     pub classes: Vec<String>,
+    pub deferred: Vec<NativeRef>,
 }
 
 impl Item {
@@ -80,6 +81,7 @@ impl Catalog {
             rows,
             order,
             pins: Pins::default(),
+            deferred: Vec::new(),
             classes: Vec::new(),
         }
     }
@@ -99,9 +101,10 @@ impl Catalog {
     ) -> Result<Self> {
         let pins = pins(conn, sources).await?;
         let mut rows = Vec::new();
+        let mut deferred = Vec::new();
         for &source in sources {
             let through = pins.revision(source).expect("pinned source");
-            load_source(conn, source, through, classes, &mut rows).await?;
+            load_source(conn, source, through, classes, &mut rows, &mut deferred).await?;
             progress(Progress {
                 stage: Stage::Loading,
                 rule: None,
@@ -112,12 +115,13 @@ impl Catalog {
         Ok(Self {
             pins,
             classes: classes.to_vec(),
+            deferred,
             ..Self::new(rows)
         })
     }
 }
 
-async fn pins(conn: &mut PgConnection, sources: &[&str]) -> Result<Pins> {
+pub(crate) async fn pins(conn: &mut PgConnection, sources: &[&str]) -> Result<Pins> {
     let rows: Vec<(String, i64, String)> = sqlx::query_as(
         "SELECT
              source,
@@ -157,6 +161,7 @@ async fn load_source(
     through: i64,
     classes: &[String],
     rows: &mut Vec<Item>,
+    deferred: &mut Vec<NativeRef>,
 ) -> Result<()> {
     let mut index = HashMap::new();
     let mut items = sqlx::query(
@@ -164,11 +169,11 @@ async fn load_source(
              key,
              reference,
              media_class,
-             shape
+             shape,
+             revision <= $2 AS pinned
          FROM ingestion.item
          WHERE
              source = $1
-             AND revision <= $2
              AND (cardinality($3::text[]) = 0 OR media_class = any($3))
          ORDER BY key",
     )
@@ -179,6 +184,10 @@ async fn load_source(
     .fetch(&mut *conn);
     while let Some(row) = items.try_next().await? {
         let reference: NativeRef = row.try_get::<&str, _>("reference")?.parse()?;
+        if !row.try_get::<bool, _>("pinned")? {
+            deferred.push(reference);
+            continue;
+        }
         index.insert(row.try_get::<String, _>("key")?, rows.len());
         rows.push(Item {
             reference,

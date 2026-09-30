@@ -138,6 +138,10 @@ impl Pins {
         self.0.get(source).copied()
     }
 
+    pub fn admits(&self, source: &str, revision: i64) -> bool {
+        self.revision(source).is_none_or(|pin| revision <= pin)
+    }
+
     pub fn revisions(&self) -> &BTreeMap<String, i64> {
         &self.0
     }

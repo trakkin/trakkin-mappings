@@ -14,7 +14,7 @@ use trakkin_mappings_source::{
     storage::with_observation_batches,
 };
 
-use crate::{catalog::Catalog, claim::Claim};
+use crate::{catalog::Catalog, claim::Claim, statement::owned};
 
 #[derive(Clone, Default, serde::Deserialize, Serialize)]
 pub struct Verification {
@@ -88,7 +88,7 @@ impl Mapping {
     pub fn resolve(catalog: &Catalog, snapshot: &Snapshot, claim: Claim) -> Option<Self> {
         let record = parse_record(&claim.text(catalog), Default::default()).ok()?;
         let id = record.assertion_id();
-        if snapshot.get(&id).is_some() {
+        if snapshot.get(&id).is_some_and(|row| !owned(&row.record)) {
             return None;
         }
         let meaning = evaluate(&record, &mut EvaluationBudget::default()).ok()?;
@@ -114,7 +114,7 @@ fn fits(snapshot: &Snapshot, candidate: &Meaning) -> bool {
     while let Some(root) = pending.pop_first() {
         visited.insert(root.clone());
         for (id, row) in snapshot.by_reference(&root, None, usize::MAX) {
-            if claims.contains_key(id) {
+            if owned(&row.record) || claims.contains_key(id) {
                 continue;
             }
             let existing = row.evaluated();

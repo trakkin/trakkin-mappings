@@ -119,8 +119,12 @@ impl Session {
         self.begin_with("BEGIN")
     }
 
-    pub(super) fn snapshot(&mut self) -> Result<Transaction<'_>> {
-        self.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    pub(super) fn snapshot(&mut self, read_only: bool) -> Result<Transaction<'_>> {
+        self.begin_with(if read_only {
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+        } else {
+            "BEGIN ISOLATION LEVEL REPEATABLE READ"
+        })
     }
 
     fn begin_with(&mut self, sql: &'static str) -> Result<Transaction<'_>> {

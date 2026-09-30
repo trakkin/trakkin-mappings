@@ -1,10 +1,17 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use trakkin_mappings_corpus::{Patch, Snapshot};
-use trakkin_mappings_language::Digest;
+use trakkin_mappings_corpus::{Edit, Patch, Snapshot};
+use trakkin_mappings_language::{Digest, domain_digest};
 
-use crate::{catalog::Catalog, pairs::RuleStats, select::Selection, verify::Verification};
+use crate::{
+    catalog::Catalog,
+    pairs::RuleStats,
+    patch::{Action, Change},
+    select::Selection,
+    semantics::Engine,
+    verify::Verification,
+};
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Accepted {
@@ -17,14 +24,29 @@ pub struct Accepted {
 
 #[derive(Deserialize, Serialize)]
 pub struct Report {
+    pub engine: Digest,
+    pub projections: BTreeMap<String, String>,
+    pub changes: Vec<Change>,
+    pub deferred: usize,
     pub base: String,
     pub commit: Option<String>,
+    pub digest: Digest,
     pub items: usize,
     pub add: usize,
+    pub replace: usize,
+    pub withdraw: usize,
+    pub unavailable: usize,
     pub verified: Verification,
     pub accepted: BTreeMap<String, Accepted>,
     pub rules: BTreeMap<String, RuleStats>,
     pub pins: BTreeMap<String, i64>,
+}
+
+pub(crate) struct Outcome<'a> {
+    pub engine: Engine,
+    pub rules: BTreeMap<String, RuleStats>,
+    pub selection: &'a Selection,
+    pub patch: &'a Patch,
 }
 
 impl Accepted {
@@ -46,26 +68,56 @@ impl Accepted {
 }
 
 impl Report {
-    pub(crate) fn new(
-        selection: Selection,
-        rules: BTreeMap<String, RuleStats>,
-        patch: &Patch,
-        snapshot: &Snapshot,
-        catalog: &Catalog,
-    ) -> Self {
+    pub(crate) fn new(outcome: Outcome<'_>, snapshot: &Snapshot, catalog: &Catalog) -> Self {
+        let Outcome {
+            engine,
+            rules,
+            selection,
+            patch,
+        } = outcome;
+        let count =
+            |wanted: fn(&Edit) -> bool| patch.edits.iter().filter(|edit| wanted(edit)).count();
+        let mut published = selection
+            .mappings
+            .iter()
+            .map(|mapping| format!("{} {:?}", mapping.id, mapping.tier))
+            .collect::<Vec<_>>();
+        published.sort_unstable();
         Self {
+            engine: engine.fingerprint,
+            projections: engine.projections,
+            changes: Vec::new(),
+            deferred: 0,
             base: snapshot.commit().to_string(),
             commit: None,
+            digest: domain_digest(
+                "trakkin:discovery-selection:v1",
+                published.join("\n").as_bytes(),
+            ),
             items: catalog.rows.len(),
-            add: patch.edits.len(),
-            verified: selection.verified,
-            accepted: selection.accepted,
+            add: count(|edit| matches!(edit, Edit::Add { .. })),
+            replace: count(|edit| matches!(edit, Edit::Replace { .. })),
+            withdraw: count(|edit| matches!(edit, Edit::Remove { .. })),
+            unavailable: selection.unavailable.len(),
+            verified: selection.verified.clone(),
+            accepted: selection.accepted.clone(),
             rules,
             pins: catalog.pins.revisions().clone(),
         }
     }
 
     pub fn commit_message(&self) -> String {
-        format!("data(discovery): update mappings (+{})", self.add)
+        format!(
+            "data(discovery): update mappings (+{} ~{} -{})\n\nTrakkin-Discovery-Engine: {}",
+            self.add, self.replace, self.withdraw, self.engine
+        )
+    }
+
+    pub(crate) fn record(&mut self, changes: Vec<Change>) {
+        self.deferred = changes
+            .iter()
+            .filter(|change| change.action == Action::Defer)
+            .count();
+        self.changes = changes;
     }
 }

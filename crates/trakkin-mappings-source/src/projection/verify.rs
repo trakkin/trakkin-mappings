@@ -9,7 +9,7 @@ use trakkin_mappings_language::{
 use super::{
     Observation, Structure, observation_key, structure::build_structure, target_descriptor,
 };
-use crate::storage::{ObservationReader, Record as NativeRecord};
+use crate::storage::{ObservationReader, Pins, Record as NativeRecord};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +28,8 @@ pub enum FindingKind {
 pub struct Finding {
     pub kind: FindingKind,
     pub reference: NativeRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Identifier>,
     pub message: String,
 }
 
@@ -35,6 +37,7 @@ type Saved<T> = Result<T, String>;
 
 pub struct Checker<'a, 'snapshot> {
     reader: &'a mut ObservationReader<'snapshot>,
+    pins: Option<&'a Pins>,
     observations: BTreeMap<NativeRef, Saved<Option<NativeRecord>>>,
     structures: BTreeMap<(NativeRef, Identifier), Saved<Structure>>,
 }
@@ -49,12 +52,24 @@ impl Finding {
         Self {
             kind,
             reference: reference.clone(),
+            target: None,
             message: message.into(),
+        }
+    }
+
+    fn within(self, target: &Identifier) -> Self {
+        Self {
+            target: Some(target.clone()),
+            ..self
         }
     }
 
     pub fn informational(&self) -> bool {
         self.kind == FindingKind::UnevenProgress
+    }
+
+    pub fn unavailable(&self) -> bool {
+        self.kind == FindingKind::UnavailableStructure
     }
 }
 
@@ -66,9 +81,15 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
     pub fn new(reader: &'a mut ObservationReader<'snapshot>) -> Self {
         Self {
             reader,
+            pins: None,
             observations: BTreeMap::new(),
             structures: BTreeMap::new(),
         }
+    }
+
+    pub fn pinned(mut self, pins: &'a Pins) -> Self {
+        self.pins = Some(pins);
+        self
     }
 
     fn built(
@@ -99,7 +120,7 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
                     .map_err(|error| error.to_string())
             })
             .as_ref()
-            .map_err(|error| Finding::new(root, UnavailableStructure, error.clone()))
+            .map_err(|error| Finding::new(root, UnavailableStructure, error.clone()).within(target))
     }
 
     pub fn prefetch<'r>(&mut self, records: impl IntoIterator<Item = &'r Record>) -> Result<()> {
@@ -185,6 +206,27 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
     }
 
     fn check_selection(&mut self, selection: &Selection) -> Result<Extent, Finding> {
+        let measured = self.measure_selection(selection);
+        let observed = self.observations.get(&selection.root);
+        let changed = self.pins.zip(observed).is_some_and(|(pins, record)| {
+            matches!(record, Ok(Some(record))
+                if !pins.admits(selection.root.namespace(), record.revision))
+        });
+        if !changed {
+            return measured;
+        }
+        let finding = Finding::new(
+            &selection.root,
+            FindingKind::UnavailableStructure,
+            "the record changed after the pinned source revision",
+        );
+        Err(match &selection.selector {
+            Some(selector) => finding.within(&selector.target),
+            None => finding,
+        })
+    }
+
+    fn measure_selection(&mut self, selection: &Selection) -> Result<Extent, Finding> {
         use FindingKind::*;
         let root = &selection.root;
         let key = observation_key(root)

@@ -1,20 +1,19 @@
 use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc};
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use sqlx::{Connection, PgConnection, PgPool};
-use trakkin_mappings_corpus::{Corpus, Edit, Patch, PatchLimits, Snapshot};
+use trakkin_mappings_corpus::{Corpus, PatchLimits, Snapshot};
 use trakkin_mappings_language::Identifier;
 
 use crate::{
     catalog::Catalog,
     pairs,
     pairs::RuleStats,
-    report::Report,
-    rules::{
-        Tier,
-        engine::{self, RuleRun},
-    },
+    patch,
+    report::{Outcome, Report},
+    rules::engine::{self, RuleRun},
     select::{self, Context, Selection},
+    semantics::Engine,
 };
 
 const BULK_LIMITS: PatchLimits = PatchLimits {
@@ -99,6 +98,7 @@ pub async fn run(
     let mut conn = pool.acquire().await?;
     progress(Progress::stage(Stage::Loading));
     let (catalog, runs) = find(&mut conn, &snapshot, &*progress).await?;
+    let engine = Engine::for_pins(&catalog.pins);
     let url = url.to_owned();
     let notify = progress.clone();
     let (catalog, snapshot, discovered) = trakkin_mappings_source::registry::blocking(move || {
@@ -115,17 +115,33 @@ pub async fn run(
     .await??;
     let (selection, rules) = discovered;
     notify(Progress::stage(Stage::Staging));
-    let patch = Patch {
-        edits: selection
-            .mappings
-            .iter()
-            .filter(|mapping| mapping.tier == Tier::Commit)
-            .map(|mapping| Edit::Add {
-                text: mapping.text.clone(),
-            })
-            .collect(),
+    let mut tx = conn.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+    let fresh = crate::catalog::pins(&mut tx, &namespaces(&snapshot)).await?;
+    ensure!(
+        fresh == catalog.pins,
+        "Projection advanced during selection; recompute discovery"
+    );
+    let decisions = patch::decisions(
+        &mut tx,
+        &selection.mappings,
+        &selection.unavailable,
+        &snapshot,
+        &catalog,
+    )
+    .await?;
+    tx.commit().await?;
+    let patch = decisions.patch;
+    let outcome = Outcome {
+        engine,
+        rules,
+        selection: &selection,
+        patch: &patch,
     };
-    let mut report = Report::new(selection, rules, &patch, &snapshot, &catalog);
+    let mut report = Report::new(outcome, &snapshot, &catalog);
+    report.record(decisions.changes);
     let candidate =
         corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
     report.commit = candidate.commit().map(ToString::to_string);
