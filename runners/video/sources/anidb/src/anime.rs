@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::episode::Kind;
 
 pub(super) const MYANIMELIST: &str = "2";
+pub(super) const TMDB: &str = "44";
 
 #[derive(Serialize)]
 pub(super) struct Anime<'a> {
@@ -132,7 +133,7 @@ fn related_anime(anime: Node<'_, '_>) -> Vec<Value> {
 fn resources<'a>(anime: Node<'a, '_>) -> BTreeMap<&'a str, Vec<Vec<&'a str>>> {
     let mut resources = BTreeMap::new();
     for resource in group(anime, "resources", "resource") {
-        let Some(kind @ MYANIMELIST) = resource.attribute("type") else {
+        let Some(kind @ (MYANIMELIST | TMDB)) = resource.attribute("type") else {
             continue;
         };
         for entity in children(resource, "externalentity") {

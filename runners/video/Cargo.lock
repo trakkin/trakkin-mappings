@@ -2272,6 +2272,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "source-tmdb"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "flate2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "trakkin-mappings-language",
+ "trakkin-mappings-source",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2938,6 +2952,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "flate2",
  "fs2",
  "futures-util",
  "hex",
@@ -2966,6 +2981,7 @@ dependencies = [
  "serde_json",
  "source-anidb",
  "source-anilist",
+ "source-tmdb",
  "sqlx",
  "tokio",
  "trakkin-mappings-cli",

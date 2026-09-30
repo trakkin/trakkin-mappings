@@ -11,6 +11,7 @@ use super::{
 };
 use crate::inventory::{
     DurableInventory, InventoryClassifier, InventoryEntry, InventoryPageRequest, InventoryStage,
+    MissingRecords,
 };
 
 struct RunInventory<'a> {
@@ -71,7 +72,7 @@ impl DurableInventory for RunInventory<'_> {
             domains,
             entries,
             should_acquire,
-            validate_missing,
+            missing,
         } = stage;
         ensure!(!domains.is_empty(), "Inventory requires a domain");
         for domain in domains {
@@ -113,7 +114,8 @@ impl DurableInventory for RunInventory<'_> {
             )?;
         }
         for &domain in domains {
-            let absent = tx.execute(
+            if let MissingRecords::Reconcile(validate) = missing {
+                let absent = tx.execute(
                     "INSERT INTO ingestion.discovery_inventory(source,scope,run,domain,key,dirty,reason)
                      SELECT $1,$2,$3,$4,r.key,true,'inventory_absent' FROM ingestion.records r
                      WHERE r.source=$1 AND r.domain=$4 AND NOT r.deleted
@@ -121,12 +123,13 @@ impl DurableInventory for RunInventory<'_> {
                            WHERE i.source=$1 AND i.scope=$2 AND i.run=$3 AND i.domain=$4 AND i.key=r.key)",
                     &[&self.source, &self.scope, &self.run, &domain],
                 )?;
-            if absent > 0 {
-                let live: i64 = tx.query_one(
+                if absent > 0 {
+                    let live: i64 = tx.query_one(
                         "SELECT count(*) FROM ingestion.records WHERE source=$1 AND domain=$2 AND NOT deleted",
                         &[&self.source, &domain],
                     )?.try_get(0)?;
-                validate_missing(domain, live.try_into()?, absent.try_into()?)?;
+                    validate(domain, live.try_into()?, absent.try_into()?)?;
+                }
             }
             publish_inventory(&mut tx, self.source, self.scope, self.run, domain)?;
         }

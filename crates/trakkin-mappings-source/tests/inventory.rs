@@ -1,6 +1,8 @@
 use serde_json::json;
 use trakkin_mappings_source::{
-    inventory::{DurableInventory, InventoryEntry, InventoryPageRequest, InventoryStage},
+    inventory::{
+        DurableInventory, InventoryEntry, InventoryPageRequest, InventoryStage, MissingRecords,
+    },
     storage::PostgresStore,
     testing::Database,
 };
@@ -15,7 +17,7 @@ fn stage_one(inventory: &mut dyn DurableInventory) {
                 reason: None,
             })),
             should_acquire: &|_, local| Ok(local.is_none().then_some("new_record")),
-            validate_missing: &|_, _, _| Ok(()),
+            missing: MissingRecords::Ignore,
         })
         .unwrap();
 }
@@ -114,7 +116,7 @@ fn failed_classification_rolls_back_every_domain_in_the_snapshot() {
                 anyhow::ensure!(entry.key != "episode:501", "fixture classification failure");
                 Ok(Some("fixture"))
             },
-            validate_missing: &|_, _, _| Ok(()),
+            missing: MissingRecords::Ignore,
         })
         .unwrap_err();
     assert_eq!(error.to_string(), "fixture classification failure");
@@ -155,7 +157,7 @@ fn published_worklist_resumes_after_reconnecting() {
                 should_acquire: &|entry, _| {
                     Ok(entry.inline_payload.is_some().then_some("archive_changed"))
                 },
-                validate_missing: &|_, _, _| Ok(()),
+                missing: MissingRecords::Ignore,
             })
             .unwrap();
         store.finish().unwrap();

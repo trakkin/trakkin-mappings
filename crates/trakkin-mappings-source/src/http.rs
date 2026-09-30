@@ -1,11 +1,13 @@
 use std::{
     fmt,
-    io::{self, Read, Seek},
+    fs::File,
+    io::{self, Read, Seek, Write},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
 use anyhow::{Context, Result, bail};
+use flate2::read::MultiGzDecoder;
 use futures_util::TryStreamExt;
 use reqwest::{Client, RequestBuilder, Response};
 use serde_json::Value;
@@ -14,6 +16,8 @@ use tokio::{runtime::Runtime, time::Instant};
 use tokio_util::io::{StreamReader, SyncIoBridge};
 
 const JSON_BYTES: u64 = 32 * 1024 * 1024;
+const COMPRESSED_EXPORT_BYTES: u64 = 128 * 1024 * 1024;
+const EXPORT_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_REQUEST_ATTEMPTS: usize = 6;
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(120);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -62,18 +66,35 @@ impl fmt::Display for BodyLimit {
 
 impl std::error::Error for BodyLimit {}
 
-async fn save_export(response: Response, limit: u64) -> Result<NamedTempFile> {
+async fn save_export(
+    response: Response,
+    copy: impl FnOnce(&mut dyn Read, &mut File) -> Result<()> + Send + 'static,
+) -> Result<NamedTempFile> {
     tokio::task::spawn_blocking(move || {
         let reader = StreamReader::new(response.bytes_stream().map_err(io::Error::other));
         let mut file = NamedTempFile::new()?;
-        let mut bounded = SyncIoBridge::new(reader).take(limit.saturating_add(1));
-        if io::copy(&mut bounded, &mut file)? > limit {
-            return Err(BodyLimit("export").into());
-        }
+        copy(&mut SyncIoBridge::new(reader), file.as_file_mut())?;
         file.rewind()?;
         Ok(file)
     })
     .await?
+}
+
+fn copy_gzip_export(
+    input: impl Read,
+    output: &mut impl Write,
+    compressed_limit: u64,
+    expanded_limit: u64,
+) -> Result<()> {
+    let mut decoder = MultiGzDecoder::new(input.take(compressed_limit + 1));
+    let copied = io::copy(&mut (&mut decoder).take(expanded_limit + 1), output);
+    if decoder.get_ref().limit() == 0 {
+        return Err(BodyLimit("compressed export").into());
+    }
+    if copied.context("Download and verify upstream gzip export")? > expanded_limit {
+        return Err(BodyLimit("decompressed export").into());
+    }
+    Ok(())
 }
 
 impl fmt::Display for HttpStatusError {
@@ -225,6 +246,11 @@ impl Http {
         })
     }
 
+    pub fn json(&self, route: &str, request: RequestBuilder) -> Result<Value> {
+        self.json_optional(route, request)?
+            .context("Discovery endpoint not found")
+    }
+
     pub fn json_response(&self, route: &str, request: RequestBuilder) -> Result<(u16, Value)> {
         let (status, body) =
             self.runtime
@@ -236,6 +262,19 @@ impl Http {
             status,
             serde_json::from_slice(&body).context("Decode upstream JSON")?,
         ))
+    }
+
+    pub fn json_optional(&self, route: &str, request: RequestBuilder) -> Result<Option<Value>> {
+        self.runtime
+            .block_on(self.send_and_read(route, request, &[], async |response| {
+                if response.status() == reqwest::StatusCode::NOT_FOUND {
+                    Ok(None)
+                } else {
+                    read_body(response).await.map(Some)
+                }
+            }))?
+            .map(|body| serde_json::from_slice(&body).context("Decode upstream JSON"))
+            .transpose()
     }
 
     pub fn file_export(
@@ -263,10 +302,32 @@ impl Http {
                     .get(reqwest::header::ETAG)
                     .and_then(|value| value.to_str().ok())
                     .map(str::to_owned);
-                let file = save_export(response, limit).await?;
+                let file = save_export(response, move |input, output| {
+                    let mut bounded = input.take(limit.saturating_add(1));
+                    if io::copy(&mut bounded, output)? > limit {
+                        return Err(BodyLimit("export").into());
+                    }
+                    Ok(())
+                })
+                .await?;
                 Ok(FileExport::Downloaded { file, etag })
             }),
         )
+    }
+
+    pub fn gzip_export(&self, route: &str, request: RequestBuilder) -> Result<NamedTempFile> {
+        self.runtime
+            .block_on(self.send_and_read(route, request, &[], async |response| {
+                if response.status() == reqwest::StatusCode::NOT_FOUND {
+                    return Ok(None);
+                }
+                save_export(response, |input, output| {
+                    copy_gzip_export(input, output, COMPRESSED_EXPORT_BYTES, EXPORT_BYTES)
+                })
+                .await
+                .map(Some)
+            }))?
+            .context("Upstream gzip export not found")
     }
 
     #[cfg(test)]
@@ -358,6 +419,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn export_decodes_every_member_and_bounds_both_byte_counts() {
+        let member = |bytes: &[u8]| {
+            let mut writer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            writer.write_all(bytes).unwrap();
+            writer.finish().unwrap()
+        };
+        let mut input = member(b"first");
+        input.extend(member(b"second"));
+        let mut output = Vec::new();
+        copy_gzip_export(input.as_slice(), &mut output, input.len() as u64, 11).unwrap();
+        assert_eq!(output, b"firstsecond");
+        let expanded = copy_gzip_export(input.as_slice(), &mut Vec::new(), input.len() as u64, 10)
+            .unwrap_err();
+        assert!(matches!(
+            expanded.downcast_ref(),
+            Some(BodyLimit("decompressed export"))
+        ));
+        let compressed = copy_gzip_export(
+            input.as_slice(),
+            &mut Vec::new(),
+            (input.len() - 1) as u64,
+            11,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            compressed.downcast_ref(),
+            Some(BodyLimit("compressed export"))
+        ));
+        input.pop();
+        assert!(
+            copy_gzip_export(input.as_slice(), &mut Vec::new(), input.len() as u64, 11).is_err()
+        );
+    }
+
+    #[test]
     fn file_exports_reject_oversized_partial_or_unrequested_not_modified_responses() {
         use crate::testing::{Reply, server};
 
@@ -385,6 +481,59 @@ mod tests {
             }
             handle.join().unwrap();
         }
+    }
+
+    #[test]
+    fn synchronous_export_retries_and_streams_multiple_gzip_members() {
+        use std::{
+            io::{BufRead, BufReader},
+            net::TcpListener,
+        };
+
+        let mut compressed = Vec::new();
+        for bytes in [b"first".as_slice(), b"second".as_slice()] {
+            let mut writer =
+                flate2::write::GzEncoder::new(&mut compressed, flate2::Compression::fast());
+            writer.write_all(bytes).unwrap();
+            writer.finish().unwrap();
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/export", listener.local_addr().unwrap());
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for retry in [true, false] {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    let mut stream = loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => break stream,
+                            Err(error) if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                            Err(error) => panic!("fixture did not receive an export request: {error}"),
+                        }
+                    };
+                    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                    let mut reader = BufReader::new(&stream);
+                    for line in (&mut reader).lines() {
+                        if line.unwrap().is_empty() { break; }
+                    }
+                    if retry {
+                        stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    } else {
+                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", compressed.len()).unwrap();
+                        stream.write_all(&compressed).unwrap();
+                    }
+                }
+            });
+            let http = Http::new(Duration::ZERO).unwrap();
+            let file = http
+                .gzip_export("GET /export", http.client.get(url))
+                .unwrap();
+            assert_eq!(std::fs::read(file.path()).unwrap(), b"firstsecond");
+            assert_eq!(http.requests.used(), 2);
+            assert_eq!(http.requests.endpoints()["GET /export"], 2);
+        });
     }
 
     #[test]

@@ -18,6 +18,9 @@
     <resource type="2">
       <externalentity><identifier>290</identifier></externalentity>
     </resource>
+    <resource type="44">
+      <externalentity><identifier>26209</identifier><identifier>tv</identifier></externalentity>
+    </resource>
   </resources>
   <episodes>
     <episode id="22"><epno type="1">2</epno></episode>

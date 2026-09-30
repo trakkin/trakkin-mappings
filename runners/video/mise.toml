@@ -1,3 +1,6 @@
+[env]
+_.file = ".env"
+
 [tasks.build]
 run = "cargo build --locked --workspace --all-features"
 

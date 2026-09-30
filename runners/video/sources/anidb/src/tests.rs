@@ -62,7 +62,10 @@ fn projects_localized_titles_search_fields_and_anime_level_references() {
         .iter()
         .map(|link| link.reference.to_string())
         .collect();
-    assert_eq!(links, ["net.myanimelist://anime/290"]);
+    assert_eq!(
+        links,
+        ["net.myanimelist://anime/290", "org.themoviedb://tv/26209"]
+    );
     let fields = &obs.fields;
     assert_eq!(fields["title_native"], "星と月");
     assert_eq!(fields["episode_count"], 2);
@@ -78,6 +81,9 @@ fn ambiguous_and_malformed_resources_do_not_become_identifier_matches() {
           <resource type="2">
             <externalentity><identifier>290</identifier></externalentity>
             <externalentity><identifier>291</identifier></externalentity>
+          </resource>
+          <resource type="44">
+            <externalentity><identifier>26209</identifier><identifier>season</identifier></externalentity>
           </resource>
         </resources>"#,
     );

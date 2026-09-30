@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_source::{
     Mode, content_hash,
-    inventory::{DurableInventory, InventoryEntry, InventoryStage},
+    inventory::{DurableInventory, InventoryEntry, InventoryStage, MissingRecords},
     storage::Entry,
 };
 use zip::ZipArchive;
@@ -133,9 +133,9 @@ impl Snapshot {
             domains: DOMAINS,
             entries: &mut entries,
             should_acquire: &|entry, local| acquisition_reason(mode, entry, local),
-            validate_missing: &|domain, live, missing| {
+            missing: MissingRecords::Reconcile(&|domain, live, missing| {
                 validate_removals(previous, domain, live, missing)
-            },
+            }),
         })
     }
 }

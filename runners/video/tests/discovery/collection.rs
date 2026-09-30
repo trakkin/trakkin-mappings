@@ -70,6 +70,21 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert!(commit()["commit"].is_null());
     let mut corpus = Corpus::local_inferred(fixture.git.clone(), "refs/heads/main").unwrap();
     let applied = corpus.refresh().unwrap();
+    let annotations: Vec<_> = applied
+        .assertions(None, 10)
+        .filter_map(|(_, row)| {
+            row.record
+                .metadata()
+                .annotation(DISCOVERED)
+                .map(|annotation| annotation.to_string())
+        })
+        .collect();
+    assert!(
+        annotations
+            .iter()
+            .any(|annotation| annotation == r#"#[discovered identifier "resources.44"]"#),
+        "{annotations:?}"
+    );
     let (id, discovered) = applied
         .assertions(None, 10)
         .find(|(_, row)| {
@@ -123,20 +138,16 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert_eq!(rerun["add"], 0);
     assert!(rerun["commit"].is_null());
 
-    let postponed = json!({
-        "id": 9,
-        "title": "Distant Shore",
-        "title_native": "遠い海岸の物語",
-        "startdate": "2025-03-20",
-        "enddate": "2025-03-20",
-        "episodecount": 1,
-        "episodes": [{"id": 10, "episode_type": "regular", "number": 1}]
+    let movie = json!({
+        "id": 10,
+        "original_title": "遠い海岸の物語",
+        "release_date": "2025-03-20"
     });
     publish_source(
         url,
-        "net.anidb",
-        &["anime"],
-        &[("anime:9", postponed, json!({}))],
+        "org.themoviedb",
+        &["movie"],
+        &[("movie:10", movie, json!({}))],
     );
     let demoted = commit();
     let demotions = demoted["changes"]
@@ -181,8 +192,8 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
                 run_id: "retire",
                 batch: &Batch {
                     updates: std::collections::BTreeMap::from([(
-                        "anime:2".into(),
-                        Update::deletion(&json!({"id":2}), json!({})).unwrap(),
+                        "anime:9".into(),
+                        Update::deletion(&json!({"id":9}), json!({})).unwrap(),
                     )]),
                 },
             })

@@ -29,6 +29,9 @@ b = {}
 [namespaces."co.anilist".references]
 'media/[0-9]+' = { episode = ["episode"] }
 
+[namespaces."org.themoviedb".references]
+'movie/[0-9]+' = {}
+
 [namespaces."net.anidb".references]
 'anime/[0-9]+' = { episode = ["episode"] }
 "#,
@@ -89,11 +92,27 @@ fn publish_catalogs(url: &str) {
             json!({
                 "id": 9,
                 "title": "Distant Shore",
-                "title_native": "遠い海岸の物語",
-                "startdate": "2025-03-01",
-                "enddate": "2025-03-01",
+                "enddate": "2025-01-01",
                 "episodecount": 1,
-                "episodes": [{"id": 10, "episode_type": "regular", "number": 1}]
+                "episodes": [{"id": 10, "episode_type": "regular", "number": 1}],
+                "resources": {"44": [["8", "movie"]]}
+            }),
+        ),
+        (
+            "org.themoviedb",
+            "movie",
+            "movie:8",
+            json!({"id": 8, "title": "Rivage lointain"}),
+        ),
+        (
+            "org.themoviedb",
+            "movie",
+            "movie:10",
+            json!({
+                "id": 10,
+                "original_title": "遠い海岸の物語",
+                "release_date": "2025-03-01",
+                "genres": [{"id": 16}]
             }),
         ),
     ] {

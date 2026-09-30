@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, env};
 
 use anyhow::{Context, Result, ensure};
 use trakkin_mappings_language::{EVALUATION_REVISION, NativeRef, domain_digest};
@@ -146,6 +146,10 @@ pub fn definition(namespace: &str) -> Option<&'static SourceDefinition> {
     registered()
         .iter()
         .find(|source| source.namespace == namespace)
+}
+
+pub fn required_env(name: &str) -> Result<String> {
+    env::var(name).with_context(|| format!("Set {name}"))
 }
 
 pub fn numeric_key(kind: &str, id: &str) -> Result<String> {

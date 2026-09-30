@@ -28,6 +28,7 @@ required-features = ["testing"]
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
+flate2.workspace = true
 fs2 = { workspace = true, optional = true }
 futures-util.workspace = true
 hex.workspace = true

@@ -21,11 +21,16 @@ pub trait InventoryDiscovery {
 pub type InventoryClassifier<'a> =
     dyn Fn(&InventoryEntry, Option<&Entry>) -> Result<Option<&'static str>> + 'a;
 
+pub enum MissingRecords<'a> {
+    Ignore,
+    Reconcile(&'a dyn Fn(&str, usize, usize) -> Result<()>),
+}
+
 pub struct InventoryStage<'a> {
     pub domains: &'a [&'a str],
     pub entries: &'a mut dyn Iterator<Item = Result<InventoryEntry>>,
     pub should_acquire: &'a InventoryClassifier<'a>,
-    pub validate_missing: &'a dyn Fn(&str, usize, usize) -> Result<()>,
+    pub missing: MissingRecords<'a>,
 }
 
 pub struct InventoryPageRequest<'a> {

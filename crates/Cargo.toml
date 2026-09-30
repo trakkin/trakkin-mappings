@@ -16,6 +16,7 @@ anyhow = "1.0.104"
 axum = "0.8.9"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 clap = { version = "4.6.7", features = ["derive"] }
+flate2 = "1.1.10"
 fs2 = "0.4.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 hex = "0.4.3"

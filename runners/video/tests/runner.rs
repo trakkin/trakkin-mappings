@@ -19,10 +19,10 @@ fn status_and_show_read_live_and_deleted_records_without_credentials() {
 
 #[test]
 fn invalid_keys_fail_before_connecting() {
-    for key in ["123", "episode:", "movie:123"] {
+    for key in ["123", "episode:", "media:123"] {
         let output = RUNNER
             .source()
-            .args(["show", "co.anilist", key])
+            .args(["show", "org.themoviedb", key])
             .output()
             .unwrap();
         assert!(!output.status.success());
