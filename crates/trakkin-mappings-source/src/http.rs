@@ -115,6 +115,12 @@ impl HttpStatusError {
     }
 }
 
+pub fn is_fatal(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<HttpStatusError>()
+        .is_some_and(|error| matches!(error.0.as_u16(), 401 | 403))
+}
+
 impl Pacing {
     fn new(interval: Duration) -> Self {
         Self {

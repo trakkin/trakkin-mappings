@@ -1,0 +1,492 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{Row, types::Json};
+
+use super::{PostgresStore, postgres::SAVE_STATE};
+use crate::{Acquired, TaskDescriptor, WorkRequest};
+
+#[derive(Clone, Debug)]
+pub struct Task {
+    pub root: String,
+    pub generation: i64,
+    pub key: String,
+    pub descriptor: TaskDescriptor,
+}
+
+pub struct TaskCompletion {
+    pub task: Task,
+    pub acquired: Acquired,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct ReadyRoot {
+    pub key: String,
+    pub generation: i64,
+}
+
+pub struct RootCompletion {
+    pub root: String,
+    pub generation: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct QueuedRequirement {
+    token: String,
+    descriptor: TaskDescriptor,
+}
+
+struct Outstanding {
+    current: QueuedRequirement,
+    next: Option<QueuedRequirement>,
+    pending: bool,
+    frozen: bool,
+}
+
+impl QueuedRequirement {
+    fn merged(mut self, next: Self) -> Self {
+        self.token = next.token;
+        self.descriptor.merge_pending(&next.descriptor);
+        self
+    }
+}
+
+impl Outstanding {
+    fn plan(self, incoming: QueuedRequirement) -> Option<(QueuedRequirement, bool)> {
+        if !self.pending {
+            return (self.current != incoming).then_some((incoming, false));
+        }
+        let mut incoming = incoming;
+        let conflict = self
+            .current
+            .descriptor
+            .conflicting_observation(&incoming.descriptor);
+        let merged = self.current.clone().merged(incoming.clone());
+        if self.current == incoming || (!conflict && merged == self.current) {
+            return None;
+        }
+        if self.frozen {
+            if conflict {
+                incoming.descriptor.require_current_observation();
+            }
+            return match self.next {
+                Some(next) => {
+                    let merged = next.clone().merged(incoming);
+                    (merged != next).then_some((merged, true))
+                }
+                None => Some((incoming, true)),
+            };
+        }
+        (merged != self.current).then_some((merged, false))
+    }
+}
+
+impl PostgresStore {
+    pub fn capture(
+        &mut self,
+        state: &impl Serialize,
+        token: &str,
+        work: &[WorkRequest],
+    ) -> Result<()> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before capturing work"
+        );
+        let capture = "WITH incoming AS (
+                SELECT root, requirement, preserve, requirement->>'token' token,
+                       requirement->'descriptor' descriptor
+                FROM json_to_recordset($3::text::json) input(root text,requirement json,preserve boolean)
+             ), updated AS (
+                UPDATE ingestion.acquisitions work SET
+                    next_requirement=CASE WHEN incoming.preserve THEN incoming.requirement ELSE NULL END,
+                    generation=CASE WHEN incoming.preserve THEN work.generation
+                        ELSE nextval('ingestion.acquisition_generation') END,
+                    token=CASE WHEN incoming.preserve THEN work.token ELSE incoming.token END,
+                    descriptor=CASE WHEN incoming.preserve THEN work.descriptor ELSE incoming.descriptor END,
+                    unfinished=CASE WHEN incoming.preserve THEN work.unfinished ELSE 1 END,
+                    scheduled_at=CASE WHEN work.pending THEN work.scheduled_at ELSE clock_timestamp() END,
+                    pending=true
+                FROM incoming WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root
+             )
+             INSERT INTO ingestion.acquisitions(source,scope,root,token,descriptor)
+             SELECT $1,$2,root,token,descriptor FROM incoming
+             WHERE NOT EXISTS (SELECT 1 FROM ingestion.acquisitions work
+                WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root)";
+        let discard =
+            "DELETE FROM ingestion.acquisition_tasks task USING ingestion.acquisitions work
+             WHERE task.source=$1 AND task.scope=$2 AND task.root=ANY($3)
+                AND work.source=task.source AND work.scope=task.scope AND work.root=task.root
+                AND work.generation<>task.generation";
+        let initialize = "INSERT INTO ingestion.acquisition_tasks(source,scope,root,generation,key,descriptor)
+             SELECT source,scope,root,generation,root,descriptor::jsonb
+             FROM ingestion.acquisitions work WHERE source=$1 AND scope=$2 AND root=ANY($3)
+                AND pending AND NOT EXISTS(SELECT 1 FROM ingestion.acquisition_tasks task
+                    WHERE task.source=work.source AND task.scope=work.scope AND task.root=work.root)";
+        let checkpoint = SAVE_STATE;
+        let mut transaction = self.client.transaction()?;
+        let mut incoming = BTreeMap::<String, TaskDescriptor>::new();
+        for request in work {
+            ensure!(!request.root.is_empty(), "Empty acquisition root");
+            incoming
+                .entry(request.root.clone())
+                .and_modify(|current| current.merge_pending(&request.descriptor))
+                .or_insert_with(|| request.descriptor.clone());
+        }
+        if !incoming.is_empty() {
+            let keys: Vec<_> = incoming.keys().cloned().collect();
+            let mut existing: BTreeMap<String, Outstanding> = transaction
+                .query(
+                    "SELECT
+                         work.root, work.token, work.descriptor, work.next_requirement,
+                         work.pending,
+                         work.pending AND EXISTS (
+                             SELECT 1 FROM ingestion.acquisition_tasks task
+                             WHERE task.source = $1 AND task.scope = $2 AND task.root = work.root
+                                 AND task.generation = work.generation AND task.result IS NOT NULL
+                         )
+                     FROM ingestion.acquisitions work
+                     WHERE work.source = $1 AND work.scope = $2 AND work.root = ANY($3)",
+                    &[&self.source, &self.scope, &keys],
+                )?
+                .into_iter()
+                .map(|row| {
+                    Ok((
+                        row.try_get(0)?,
+                        Outstanding {
+                            current: QueuedRequirement {
+                                token: row.try_get(1)?,
+                                descriptor: row.try_get::<Json<_>, _>(2)?.0,
+                            },
+                            next: row.try_get::<Option<Json<_>>, _>(3)?.map(|json| json.0),
+                            pending: row.try_get(4)?,
+                            frozen: row.try_get(5)?,
+                        },
+                    ))
+                })
+                .collect::<Result<_>>()?;
+            let mut updates = Vec::new();
+            let mut keys = Vec::new();
+            for (root, descriptor) in incoming {
+                let incoming = QueuedRequirement {
+                    token: token.into(),
+                    descriptor,
+                };
+                let planned = if let Some(old) = existing.remove(&root) {
+                    old.plan(incoming)
+                } else {
+                    Some((incoming, false))
+                };
+                if let Some((requirement, preserve)) = planned {
+                    updates
+                        .push(json!({"root":root,"requirement":requirement,"preserve":preserve}));
+                    keys.push(root);
+                }
+            }
+            if !keys.is_empty() {
+                transaction.execute(
+                    capture,
+                    &[&self.source, &self.scope, &serde_json::to_string(&updates)?],
+                )?;
+                transaction.execute(discard, &[&self.source, &self.scope, &keys])?;
+                transaction.execute(initialize, &[&self.source, &self.scope, &keys])?;
+            }
+        }
+        transaction.execute(checkpoint, &[&self.source, &self.scope, &Json(state)])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn tasks(&mut self, limit: usize) -> Result<Vec<Task>> {
+        self.tasks_for(limit, None)
+    }
+
+    pub fn tasks_for(&mut self, limit: usize, root: Option<&str>) -> Result<Vec<Task>> {
+        ensure!(
+            (1..=1000).contains(&limit),
+            "Invalid acquisition task limit"
+        );
+        let statement = "SELECT work.root,work.generation,task.key,task.descriptor
+             FROM ingestion.acquisitions work CROSS JOIN LATERAL (
+                SELECT key,descriptor FROM ingestion.acquisition_tasks
+                WHERE source=$1 AND scope=$2 AND root=work.root AND generation=work.generation
+                    AND result IS NULL AND error IS NULL ORDER BY key LIMIT $3
+             ) task WHERE work.source=$1 AND work.scope=$2 AND work.pending AND work.unfinished>0
+                AND ($4::text IS NULL OR work.root=$4)
+             ORDER BY work.scheduled_at,work.root,task.key LIMIT $3";
+        self.client
+            .query(
+                statement,
+                &[&self.source, &self.scope, &(limit as i64), &root],
+            )?
+            .into_iter()
+            .map(|row| {
+                Ok(Task {
+                    root: row.try_get(0)?,
+                    generation: row.try_get(1)?,
+                    key: row.try_get(2)?,
+                    descriptor: row.try_get::<Json<TaskDescriptor>, _>(3)?.0,
+                })
+            })
+            .collect()
+    }
+
+    pub fn finish_task(&mut self, task: &Task, acquired: Acquired) -> Result<bool> {
+        Ok(self.finish_tasks(&[TaskCompletion {
+            task: task.clone(),
+            acquired,
+        }])? > 0)
+    }
+
+    pub fn finish_tasks(&mut self, completed: &[TaskCompletion]) -> Result<u64> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before completing work"
+        );
+        if completed.is_empty() {
+            return Ok(0);
+        }
+        let mut incoming = BTreeMap::new();
+        for TaskCompletion { task, acquired } in completed {
+            let identity = (task.root.as_str(), task.generation, task.key.as_str());
+            if let Some(previous) = incoming.insert(identity, acquired) {
+                ensure!(previous == acquired, "Conflicting acquisition task result");
+            }
+        }
+        let document = Value::Array(
+            incoming
+                .iter()
+                .map(|((root, generation, key), result)| {
+                    Ok(json!({"root":root,"generation":generation,"key":key,"result":serde_json::to_string(result)?}))
+                })
+                .collect::<Result<_>>()?,
+        );
+        let finish = "WITH incoming AS (
+                SELECT * FROM jsonb_to_recordset($3) input(root text,generation bigint,key text,result text)
+             ), finished AS (
+                UPDATE ingestion.acquisition_tasks task SET result=incoming.result,error=NULL
+                FROM incoming JOIN ingestion.acquisitions work ON work.source=$1 AND work.scope=$2
+                    AND work.root=incoming.root AND work.generation=incoming.generation AND work.pending
+                WHERE task.source=$1 AND task.scope=$2 AND task.root=incoming.root
+                    AND task.generation=incoming.generation AND task.key=incoming.key AND task.result IS NULL
+                RETURNING task.root,task.generation,task.key
+             ), progress AS (
+                UPDATE ingestion.acquisitions work SET unfinished=work.unfinished-finished.count
+                FROM (SELECT root,generation,count(*)::integer count FROM finished GROUP BY root,generation) finished
+                WHERE work.source=$1 AND work.scope=$2 AND work.root=finished.root AND work.generation=finished.generation
+             ) SELECT root,generation,key FROM finished";
+        let has_followups = incoming.values().any(|acquired| !acquired.tasks.is_empty());
+        let followup_statements = if has_followups {
+            Some(("SELECT incoming.root,incoming.key FROM jsonb_to_recordset($3)
+                    incoming(root text,generation bigint,key text,descriptor jsonb)
+                 JOIN ingestion.acquisition_tasks task ON task.source=$1 AND task.scope=$2
+                    AND task.root=incoming.root AND task.generation=incoming.generation AND task.key=incoming.key
+                 WHERE task.descriptor<>incoming.descriptor LIMIT 1", "WITH inserted AS (
+                    INSERT INTO ingestion.acquisition_tasks(source,scope,root,generation,key,descriptor)
+                    SELECT $1,$2,root,generation,key,descriptor FROM jsonb_to_recordset($3)
+                        incoming(root text,generation bigint,key text,descriptor jsonb)
+                    ON CONFLICT(source,scope,root,key) DO NOTHING RETURNING root,generation
+                 ) UPDATE ingestion.acquisitions work SET unfinished=work.unfinished+inserted.count
+                   FROM (SELECT root,generation,count(*)::integer count FROM inserted GROUP BY root,generation) inserted
+                   WHERE work.source=$1 AND work.scope=$2 AND work.root=inserted.root AND work.generation=inserted.generation"))
+        } else {
+            None
+        };
+        let mut transaction = self.client.transaction()?;
+        let finished = transaction
+            .query(finish, &[&self.source, &self.scope, &document])
+            .context("Persist ingestion acquisition task results")?;
+        let accepted: BTreeSet<_> = finished
+            .iter()
+            .map(|row| {
+                (
+                    row.get::<String, _>(0),
+                    row.get::<i64, _>(1),
+                    row.get::<String, _>(2),
+                )
+            })
+            .collect();
+        if let Some((conflicts, insert)) = followup_statements {
+            let mut followups = BTreeMap::new();
+            for ((root, generation, key), acquired) in incoming {
+                if !accepted.contains(&(root.to_owned(), generation, key.to_owned())) {
+                    continue;
+                }
+                for crate::TaskRequest { key, descriptor } in &acquired.tasks {
+                    ensure!(!key.is_empty(), "Empty acquisition task key");
+                    if let Some(previous) = followups.insert((root, generation, key), descriptor) {
+                        ensure!(
+                            previous == descriptor,
+                            "Conflicting acquisition task {key} in {root}"
+                        );
+                    }
+                }
+            }
+            if !followups.is_empty() {
+                let document = Value::Array(followups.into_iter().map(|((root,generation,key),descriptor)|
+                    json!({"root":root,"generation":generation,"key":key,"descriptor":descriptor})).collect());
+                let conflict =
+                    transaction.query_opt(conflicts, &[&self.source, &self.scope, &document])?;
+                if let Some(conflict) = conflict {
+                    anyhow::bail!(
+                        "Conflicting acquisition task {} in {}",
+                        conflict.get::<String, _>(1),
+                        conflict.get::<String, _>(0)
+                    );
+                }
+                transaction.execute(insert, &[&self.source, &self.scope, &document])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(accepted.len() as u64)
+    }
+
+    pub fn pending_work(&mut self) -> Result<u64> {
+        let statement =
+            "SELECT count(*) FROM ingestion.acquisitions WHERE source=$1 AND scope=$2 AND pending";
+        Ok(self
+            .client
+            .query_one(statement, &[&self.source, &self.scope])?
+            .get::<i64, _>(0) as u64)
+    }
+
+    pub fn retry_errors(&mut self) -> Result<()> {
+        let statement = "UPDATE ingestion.acquisition_tasks SET error=NULL WHERE source=$1 AND scope=$2 AND error IS NOT NULL";
+        self.client
+            .execute(statement, &[&self.source, &self.scope])?;
+        Ok(())
+    }
+
+    pub fn scope_progress(&mut self, scope: &str) -> Result<(u64, Vec<String>)> {
+        let pending = self.client.query_one("SELECT count(*) FROM ingestion.acquisitions WHERE source=$1 AND scope=$2 AND pending", &[&self.source,&scope])?.get::<i64, _>(0) as u64;
+        let errors = self.client.query("SELECT root || ': ' || error FROM ingestion.acquisition_tasks WHERE source=$1 AND scope=$2 AND error IS NOT NULL ORDER BY root,key LIMIT 32", &[&self.source,&scope])?.into_iter().map(|row|row.get(0)).collect();
+        Ok((pending, errors))
+    }
+
+    pub(crate) fn ready_roots(&mut self) -> Result<Vec<ReadyRoot>> {
+        let statement = "SELECT root,generation
+             FROM ingestion.acquisitions WHERE source=$1 AND scope=$2 AND pending AND unfinished=0
+             ORDER BY scheduled_at,root LIMIT 64";
+        self.client
+            .query(statement, &[&self.source, &self.scope])?
+            .into_iter()
+            .map(|row| {
+                Ok(ReadyRoot {
+                    key: row.try_get(0)?,
+                    generation: row.try_get(1)?,
+                })
+            })
+            .collect()
+    }
+
+    pub fn pieces(&mut self, root: &str, generation: i64) -> Result<Vec<crate::Acquired>> {
+        let statement = "SELECT result FROM ingestion.acquisition_tasks WHERE source=$1 AND scope=$2 AND root=$3
+             AND generation=$4 ORDER BY key";
+        self.client
+            .query(statement, &[&self.source, &self.scope, &root, &generation])
+            .context("Read ingestion acquisition task results")?
+            .into_iter()
+            .map(|row| {
+                serde_json::from_str(&row.get::<String, _>(0))
+                    .context("Decode ingestion acquisition task result")
+            })
+            .collect()
+    }
+
+    pub fn complete_root(&mut self, root: &str, generation: i64) -> Result<bool> {
+        Ok(self.complete_roots(&[RootCompletion {
+            root: root.into(),
+            generation,
+        }])? > 0)
+    }
+
+    pub fn complete_roots(&mut self, roots: &[RootCompletion]) -> Result<u64> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before completing work"
+        );
+        if roots.is_empty() {
+            return Ok(0);
+        }
+        let mut incoming = BTreeMap::new();
+        for RootCompletion { root, generation } in roots {
+            if let Some(previous) = incoming.insert(root, *generation) {
+                ensure!(
+                    previous == *generation,
+                    "Conflicting acquisition completion for {root}"
+                );
+            }
+        }
+        let document = Value::Array(
+            incoming
+                .into_iter()
+                .map(|(root, generation)| json!({"root":root,"generation":generation}))
+                .collect(),
+        );
+        let complete = "UPDATE ingestion.acquisitions work SET pending=false
+             FROM jsonb_to_recordset($3) incoming(root text,generation bigint)
+             WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root
+                AND work.generation=incoming.generation AND work.pending AND work.unfinished=0
+             RETURNING work.root,work.next_requirement IS NOT NULL";
+        let discard =
+            "DELETE FROM ingestion.acquisition_tasks WHERE source=$1 AND scope=$2 AND root=ANY($3)";
+        let requeue = "WITH scheduled AS (
+                UPDATE ingestion.acquisitions SET token=next_requirement->>'token',
+                    descriptor=next_requirement->'descriptor',next_requirement=NULL,
+                    pending=true,unfinished=1,generation=nextval('ingestion.acquisition_generation'),
+                    scheduled_at=clock_timestamp()
+                WHERE source=$1 AND scope=$2 AND root=ANY($3) AND next_requirement IS NOT NULL
+                RETURNING source,scope,root,generation,descriptor
+             ) INSERT INTO ingestion.acquisition_tasks(source,scope,root,generation,key,descriptor)
+               SELECT source,scope,root,generation,root,descriptor::jsonb FROM scheduled";
+        let mut transaction = self.client.transaction()?;
+        let finished = transaction.query(complete, &[&self.source, &self.scope, &document])?;
+        if !finished.is_empty() {
+            let keys: Vec<String> = finished.iter().map(|row| row.get(0)).collect();
+            transaction.execute(discard, &[&self.source, &self.scope, &keys])?;
+            if finished.iter().any(|row| row.get::<bool, _>(1)) {
+                transaction.execute(requeue, &[&self.source, &self.scope, &keys])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(finished.len() as u64)
+    }
+
+    pub fn task_error(&mut self, task: &Task, message: &str) -> Result<()> {
+        let statement =
+            "UPDATE ingestion.acquisition_tasks SET error=$6 WHERE source=$1 AND scope=$2
+             AND root=$3 AND generation=$4 AND key=$5";
+        self.client.execute(
+            statement,
+            &[
+                &self.source,
+                &self.scope,
+                &task.root,
+                &task.generation,
+                &task.key,
+                &message,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn reset_pending(&mut self, state: &impl Serialize) -> Result<()> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before resetting pending work"
+        );
+        let discard = "DELETE FROM ingestion.acquisitions WHERE source=$1 AND scope=$2 AND pending";
+        let checkpoint = SAVE_STATE;
+        let mut transaction = self.client.transaction()?;
+        transaction.execute(discard, &[&self.source, &self.scope])?;
+        transaction.execute(checkpoint, &[&self.source, &self.scope, &Json(state)])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn selected(&self, key: &str) -> bool {
+        key.split_once(':')
+            .is_some_and(|(domain, _)| self.domains.iter().any(|selected| selected == domain))
+    }
+}

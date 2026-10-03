@@ -1,14 +1,32 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    net::TcpListener,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    SyncOptions,
+    Source, SyncOptions,
     storage::{Batch, Commit, PostgresStore, Update},
     sync,
-    testing::{self, Database, reply, server},
+    testing::{self, Database, Reply, read_request, reply, server, write_reply},
 };
 
 use crate::Tmdb;
+
+struct RuntimeServer {
+    endpoint: String,
+    stopped: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+    failed_details: Arc<AtomicUsize>,
+    successful_details: Arc<AtomicUsize>,
+    change_requests: Arc<AtomicUsize>,
+}
 
 fn seed(database: &Database, domains: &[&str], records: BTreeMap<String, Update>) -> PostgresStore {
     let mut store =
@@ -23,6 +41,134 @@ fn seed(database: &Database, domains: &[&str], records: BTreeMap<String, Update>
         })
         .unwrap();
     store
+}
+
+impl RuntimeServer {
+    fn start(movies: u64) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let stopped = Arc::new(AtomicBool::new(false));
+        let failed_details = Arc::new(AtomicUsize::new(0));
+        let successful_details = Arc::new(AtomicUsize::new(0));
+        let change_requests = Arc::new(AtomicUsize::new(0));
+        let stop = stopped.clone();
+        let failures = failed_details.clone();
+        let successes = successful_details.clone();
+        let changes = change_requests.clone();
+        let handle = thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let request = read_request(&mut stream);
+                        let path = request
+                            .lines()
+                            .next()
+                            .unwrap()
+                            .split_whitespace()
+                            .nth(1)
+                            .unwrap();
+                        let response = if path.starts_with("/movie/changes?") {
+                            changes.fetch_add(1, Ordering::Relaxed);
+                            reply(
+                                "",
+                                json!({"results":(1..=movies).map(|id|json!({"id":id})).collect::<Vec<_>>(),"total_pages":1}),
+                            )
+                        } else {
+                            let id = path
+                                .strip_prefix("/movie/")
+                                .unwrap()
+                                .split('?')
+                                .next()
+                                .unwrap()
+                                .parse::<u64>()
+                                .unwrap();
+                            assert!((1..=movies).contains(&id));
+                            if request
+                                .to_ascii_lowercase()
+                                .contains("authorization: bearer expired")
+                            {
+                                failures.fetch_add(1, Ordering::Relaxed);
+                                Reply {
+                                    status: 401,
+                                    ..reply("", json!({"status_code":35,"success":false}))
+                                }
+                            } else {
+                                assert!(
+                                    request
+                                        .to_ascii_lowercase()
+                                        .contains("authorization: bearer fixture")
+                                );
+                                successes.fetch_add(1, Ordering::Relaxed);
+                                reply("", json!({"id":id,"title":format!("Movie {id}")}))
+                            }
+                        };
+                        write_reply(&mut stream, response, "0");
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        });
+        Self {
+            endpoint,
+            stopped,
+            handle: Some(handle),
+            failed_details,
+            successful_details,
+            change_requests,
+        }
+    }
+}
+
+impl Drop for RuntimeServer {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        self.handle.take().unwrap().join().unwrap();
+    }
+}
+
+#[test]
+fn refreshed_credentials_resume_captured_work_after_early_authentication_stop() {
+    let database = Database::start();
+    let domains = ["movie"];
+    let mut store = seed(&database, &domains, BTreeMap::new());
+    let server = RuntimeServer::start(128);
+    let mut provider =
+        Tmdb::with_endpoints("expired".into(), &server.endpoint, &server.endpoint).unwrap();
+    let error = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        259200,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert!(provider.is_fatal_error(&error));
+    assert!((1..=16).contains(&server.failed_details.load(Ordering::Relaxed)));
+    assert_eq!(store.pending_work().unwrap(), 128);
+    assert_eq!(server.successful_details.load(Ordering::Relaxed), 0);
+    let mut provider =
+        Tmdb::with_endpoints("fixture".into(), &server.endpoint, &server.endpoint).unwrap();
+    let result = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        262800,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(result.report.complete);
+    assert_eq!(server.successful_details.load(Ordering::Relaxed), 128);
+    assert_eq!(server.change_requests.load(Ordering::Relaxed), 1);
+    assert_eq!(store.pending_work().unwrap(), 0);
+    for id in [1, 64, 128] {
+        let record = store.get(&format!("movie:{id}")).unwrap().unwrap();
+        assert_eq!(record.payload["title"], format!("Movie {id}"));
+        assert!(!record.deleted);
+    }
 }
 
 #[test]

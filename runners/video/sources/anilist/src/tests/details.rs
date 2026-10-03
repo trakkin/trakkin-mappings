@@ -65,7 +65,13 @@ fn mixed_fetches_preserve_request_order_after_failure() {
         ),
     ]);
     let mut provider = anime_provider(&endpoint);
-    let requests: Vec<_> = [2, 1].into_iter().map(|id| format!("media:{id}")).collect();
+    let requests: Vec<_> = [2, 1]
+        .into_iter()
+        .map(|id| trakkin_mappings_source::FetchRequest {
+            key: format!("media:{id}"),
+            descriptor: json!({}),
+        })
+        .collect();
     assert!(provider.fetch(&requests).is_err());
     assert_eq!(
         provider.fetch(&requests).unwrap(),

@@ -1,16 +1,23 @@
 mod acquisition;
 mod catalog;
+mod queue;
 mod reconciliation;
+mod recovery;
 mod sync;
 mod transactions;
+mod work;
 
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use trakkin_mappings_source::{
-    Discovered, Mode, Page, Report, Resume, Source, SyncOptions,
+    Acquired, Discovered, FetchRequest, Membership, Mode, Page, Report, Resume, Snapshot, Source,
+    SyncOptions, TaskDescriptor,
     storage::{Batch, Commit, PostgresStore, Update},
     testing::Database,
 };
@@ -18,13 +25,17 @@ use trakkin_mappings_source::{
 struct Fixture {
     source: String,
     batch_size: usize,
+    queued: bool,
     pages: Vec<Vec<String>>,
     records: BTreeMap<String, Value>,
     metadata: BTreeMap<String, Value>,
     fail_key: Option<String>,
     fail_page: Option<usize>,
-    fetched: Vec<String>,
+    fetched: Mutex<Vec<String>>,
+    requests: Mutex<Vec<FetchRequest>>,
     incomplete: bool,
+    membership: Option<(String, BTreeSet<String>)>,
+    membership_pages: Vec<Option<(String, BTreeSet<String>)>>,
     required_domains: Vec<String>,
     modes: Vec<Mode>,
     watermarks: Vec<Option<i64>>,
@@ -37,6 +48,7 @@ impl Fixture {
         Self {
             source: source.to_owned(),
             batch_size: 1000,
+            queued: false,
             pages: vec![keys.iter().map(|key| (*key).into()).collect()],
             records: keys
                 .iter()
@@ -45,8 +57,11 @@ impl Fixture {
             metadata: BTreeMap::new(),
             fail_key: None,
             fail_page: None,
-            fetched: vec![],
+            fetched: Mutex::new(vec![]),
+            requests: Mutex::new(vec![]),
             incomplete: false,
+            membership: None,
+            membership_pages: vec![],
             required_domains: vec![],
             modes: vec![],
             watermarks: vec![],
@@ -78,6 +93,34 @@ impl Source for Fixture {
         &self.source
     }
 
+    fn acquisition(&self) -> Option<trakkin_mappings_source::Acquisition<'_>> {
+        self.queued.then(|| {
+            trakkin_mappings_source::Acquisition::new(
+                1,
+                |request| {
+                    let key = &request.task.key;
+                    self.requests.lock().unwrap().push(FetchRequest {
+                        key: key.clone(),
+                        descriptor: Value::Object(request.task.descriptor.metadata.clone()),
+                    });
+                    if self.fail_key.as_ref() == Some(key) {
+                        bail!("Interrupted fetch");
+                    }
+                    self.fetched.lock().unwrap().push(key.clone());
+                    Ok(Acquired {
+                        records: vec![Snapshot {
+                            key: key.clone(),
+                            value: self.records.get(key).cloned(),
+                            descriptor: request.task.descriptor.clone(),
+                        }],
+                        ..Acquired::default()
+                    })
+                },
+                |_| true,
+            )
+        })
+    }
+
     fn resume(&self, _: Mode) -> Resume {
         Resume::Cursor
     }
@@ -104,28 +147,51 @@ impl Source for Fixture {
         if self.fail_page == Some(page) {
             bail!("Interrupted enumeration");
         }
+        let memberships = self
+            .membership_pages
+            .get(page)
+            .and_then(Option::as_ref)
+            .or(self.membership.as_ref())
+            .map(|(parent, members)| Membership {
+                parent: parent.clone(),
+                members: members.clone(),
+            })
+            .into_iter()
+            .collect();
         Ok(Page {
             changes: self.pages[page]
                 .iter()
-                .map(|key| Discovered::fetch(key.clone()))
+                .map(|key| {
+                    let metadata = self
+                        .metadata
+                        .get(key)
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    Discovered::acquire(
+                        key.clone(),
+                        TaskDescriptor {
+                            metadata,
+                            ..TaskDescriptor::default()
+                        },
+                    )
+                })
                 .collect(),
             next: (page + 1 < self.pages.len()).then(|| json!(page + 1)),
+            memberships,
         })
     }
 
-    fn record_metadata(&self, key: &str, _: &Value) -> Option<Value> {
-        self.metadata.get(key).cloned()
-    }
-
-    fn fetch(&mut self, keys: &[String]) -> Result<Vec<Option<Value>>> {
-        let mut records = keys
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+        self.requests.get_mut().unwrap().extend_from_slice(requests);
+        let mut records = requests
             .iter()
-            .map(|key| {
-                if self.fail_key.as_ref() == Some(key) {
+            .map(|request| {
+                if self.fail_key.as_deref() == Some(request.key.as_str()) {
                     bail!("Interrupted fetch");
                 }
-                self.fetched.push(key.clone());
-                Ok(self.records.get(key).cloned())
+                self.fetched.get_mut().unwrap().push(request.key.clone());
+                Ok(self.records.get(&request.key).cloned())
             })
             .collect::<Result<Vec<_>>>()?;
         if self.incomplete {

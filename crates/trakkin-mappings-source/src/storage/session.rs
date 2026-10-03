@@ -61,6 +61,13 @@ macro_rules! queries {
                 sqlx::query_with(sql, arguments(params)?).fetch_one(&mut $($deref)* self.connection),
             )?)
         }
+
+        pub(crate) fn execute<'q>(&mut self, sql: &'static str, params: &[&'q dyn Parameter<'q>]) -> Result<u64> {
+            Ok(self
+                .runtime
+                .block_on(sqlx::query_with(sql, arguments(params)?).execute(&mut $($deref)* self.connection))?
+                .rows_affected())
+        }
     };
 }
 
@@ -140,17 +147,6 @@ impl Session {
 
 impl Transaction<'_> {
     queries!(*);
-
-    pub(crate) fn execute<'q>(
-        &mut self,
-        sql: &'static str,
-        params: &[&'q dyn Parameter<'q>],
-    ) -> Result<u64> {
-        Ok(self
-            .runtime
-            .block_on(sqlx::query_with(sql, arguments(params)?).execute(&mut *self.connection))?
-            .rows_affected())
-    }
 
     pub(super) fn parts(&mut self) -> (&mut PgConnection, &Runtime) {
         (&mut self.connection, self.runtime)

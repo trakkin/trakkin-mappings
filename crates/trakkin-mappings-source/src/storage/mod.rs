@@ -9,6 +9,7 @@ mod postgres;
 mod projected_record;
 mod records;
 mod session;
+mod work;
 
 pub use indexer::{NativeIndexer, index_native, rebuild_native, refresh_native};
 #[cfg(any(test, feature = "testing"))]
@@ -17,6 +18,7 @@ pub use observations::{
     OBSERVATION_CONNECTIONS, ObservationReader, with_observation_batches, with_observations,
 };
 pub use postgres::PostgresStore;
+pub use work::{RootCompletion, Task, TaskCompletion};
 
 use std::collections::BTreeMap;
 

@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Mode, Page, RequestCounter, Resume, Source,
+    FetchRequest, Mode, Page, RequestCounter, Resume, Source,
     http::Http,
     registry::{Attribution, SourceDefinition, numeric_key},
 };
@@ -117,8 +117,8 @@ impl Source for AniList {
         IDS_PER_PAGE
     }
 
-    fn fetch(&mut self, keys: &[String]) -> Result<Vec<Option<Value>>> {
-        self.fetch_media(keys)
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+        self.fetch_media(requests)
     }
 }
 

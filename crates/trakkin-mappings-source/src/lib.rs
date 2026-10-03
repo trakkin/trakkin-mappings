@@ -1,3 +1,4 @@
+mod acquisition;
 mod content;
 pub mod http;
 pub mod inventory;
@@ -11,9 +12,13 @@ mod sync;
 pub mod testing;
 mod workers;
 
+pub use acquisition::Acquisition;
 pub use content::{Content, canonical_json, content_hash};
 pub use requests::RequestCounter;
-pub use source::{Discovered, Discovery, Mode, Page, Resume, Source};
+pub use source::{
+    Acquired, AcquisitionRequest, Discovered, Discovery, FetchRequest, Membership, Mode, Page,
+    Resume, Snapshot, Source, TaskDescriptor, TaskRequest, WorkRequest,
+};
 pub use sync::{
     Phase, Report, RunProgress, RunStatus, RunSummary, ScopeStatus, Status, SyncOptions, status,
     sync,

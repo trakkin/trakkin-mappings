@@ -8,12 +8,12 @@ use super::{
     RunSummary, SyncOptions, descriptor, load_checkpoint, persist, saved, select_mode,
 };
 use crate::{
-    Content, Discovery, Mode, Resume, Source,
+    Content, Discovered, Discovery, FetchRequest, Mode, Resume, Source,
     inventory::InventoryDiscoveryRequest,
     storage::{Batch, Commit, PostgresStore, Update},
 };
 
-pub(super) fn sync(
+pub(super) fn sync_flat(
     provider: &mut (impl Source + ?Sized),
     storage: &mut PostgresStore,
     options: SyncOptions,
@@ -83,6 +83,9 @@ pub(super) fn sync(
         let mut sweeping = false;
         let mut consumed = None;
         let changes = match &active.progress {
+            RunProgress::Acquire => {
+                anyhow::bail!("Unexpected hierarchical acquisition progress for a batch source")
+            }
             RunProgress::Discover { cursor } => {
                 progress(Phase::Discovering, &report);
                 let page = if let Some(discovery) = provider.inventory_discovery() {
@@ -116,11 +119,28 @@ pub(super) fn sync(
                         .map(|change| change.reason.as_deref().unwrap_or("discovery")),
                 );
                 requests.update(&mut report, reason);
-                let changes: BTreeMap<_, _> = page
+                let mut changes: BTreeMap<_, _> = page
                     .changes
                     .into_iter()
                     .map(|change| (change.key.clone(), change))
                     .collect();
+                for membership in page.memberships {
+                    let mut after = String::new();
+                    loop {
+                        let previous = storage.children(&membership.parent, &after)?;
+                        if previous.is_empty() {
+                            break;
+                        }
+                        for key in previous {
+                            after.clone_from(&key);
+                            if !membership.members.contains(&key) {
+                                changes.entry(key.clone()).or_insert_with(|| Discovered::absent(
+                                    key, json!({"reason":"parent_membership_absent","parent":membership.parent}),
+                                ));
+                            }
+                        }
+                    }
+                }
                 active.progress = RunProgress::Batch { next: page.next };
                 active.provider = provider.checkpoint();
                 active.report = report.clone();
@@ -175,38 +195,56 @@ pub(super) fn sync(
         };
         let keys: Vec<_> = changes.iter().map(|change| change.key.clone()).collect();
         let entries = storage.entries(&keys)?;
+        let mut descriptors = BTreeMap::new();
         let mut fetch = Vec::new();
         let mut reasons = BTreeMap::new();
         let mut skipped = BTreeSet::new();
         for change in &changes {
             let key = &change.key;
             let entry = entries.get(key);
+            let mut supplied = descriptor(
+                entry
+                    .map(|entry| entry.metadata.clone())
+                    .unwrap_or_else(|| json!({})),
+            );
+            if let Some(task) = change.task() {
+                supplied
+                    .as_object_mut()
+                    .context("Source metadata must be an object")?
+                    .extend(task.record_metadata().as_object().unwrap().clone());
+            }
             match &change.action {
-                Discovery::Fetch
+                Discovery::Acquire { .. }
                     if mode == Mode::Full
                         && !sweeping
                         && entry.is_some_and(|entry| {
-                            !entry.deleted && entry.seen_run.as_deref() == Some(&active.id)
+                            !entry.deleted
+                                && entry.seen_run.as_deref() == Some(&active.id)
+                                && descriptor(entry.metadata.clone()) == supplied
                         }) =>
                 {
                     skipped.insert(key);
                 }
-                Discovery::Fetch | Discovery::ConfirmAbsent => {
+                Discovery::Acquire { .. } | Discovery::ConfirmAbsent => {
                     let reason = match &change.action {
                         Discovery::ConfirmAbsent => "confirm_absence",
                         _ if sweeping => "confirm_absence",
                         _ => change.reason.as_deref().unwrap_or("acquisition"),
                     };
                     reasons.insert(key.clone(), reason);
-                    fetch.push(key.clone());
+                    fetch.push(FetchRequest {
+                        key: key.clone(),
+                        descriptor: supplied.clone(),
+                    });
                 }
                 _ => {}
             }
+            descriptors.insert(key, supplied);
         }
         progress(Phase::Fetching, &report);
         let mut fetched = BTreeMap::new();
         for batch in fetch.chunks(batch_size) {
-            let reason = shared_reason(batch.iter().map(|key| reasons[key]));
+            let reason = shared_reason(batch.iter().map(|request| reasons[&request.key]));
             let records = match provider.fetch(batch) {
                 Ok(records) => records,
                 Err(error) => {
@@ -221,7 +259,12 @@ pub(super) fn sync(
                 "Source returned incomplete batch"
             );
             report.fetched += batch.len() as u64;
-            fetched.extend(batch.iter().zip(records));
+            fetched.extend(
+                batch
+                    .iter()
+                    .zip(records)
+                    .map(|(request, record)| (&request.key, record)),
+            );
         }
         progress(Phase::Preparing, &report);
         let mut batch = Batch::default();
@@ -236,7 +279,7 @@ pub(super) fn sync(
                     report.fetched += 1;
                     (Some(payload), Value::Null)
                 }
-                Discovery::Fetch | Discovery::ConfirmAbsent => {
+                Discovery::Acquire { .. } | Discovery::ConfirmAbsent => {
                     let record = fetched
                         .get(key)
                         .context("Missing acquired record")?
@@ -248,9 +291,7 @@ pub(super) fn sync(
             let entry = entries.get(key);
             let supplied = record
                 .and_then(|payload| provider.record_metadata(key, payload))
-                .unwrap_or_else(|| {
-                    entry.map_or_else(|| json!({}), |entry| descriptor(entry.metadata.clone()))
-                });
+                .unwrap_or_else(|| descriptors[key].clone());
             let content = Content::new(record.unwrap_or(&deletion), record.is_none())?;
             let changed = !entry.is_some_and(|entry| entry.matches(&content));
             let metadata =
@@ -315,7 +356,7 @@ pub(super) fn sync(
     Ok(summary)
 }
 
-fn shared_reason<'a>(mut reasons: impl Iterator<Item = &'a str>) -> &'a str {
+pub(super) fn shared_reason<'a>(mut reasons: impl Iterator<Item = &'a str>) -> &'a str {
     let first = reasons.next().unwrap_or("discovery");
     if reasons.all(|reason| reason == first) {
         first

@@ -1,8 +1,12 @@
+mod task;
+
+pub use task::*;
+
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::inventory::InventoryDiscovery;
+use crate::{Acquisition, inventory::InventoryDiscovery};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Discovered {
@@ -17,7 +21,7 @@ pub struct Discovered {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Discovery {
     Observe { payload: Value },
-    Fetch,
+    Acquire { task: Box<TaskDescriptor> },
     ConfirmAbsent,
     Absent { evidence: Value },
 }
@@ -26,6 +30,7 @@ pub enum Discovery {
 pub struct Page {
     pub changes: Vec<Discovered>,
     pub next: Option<Value>,
+    pub memberships: Vec<Membership>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -41,13 +46,62 @@ pub enum Resume {
     Restart,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Membership {
+    pub parent: String,
+    pub members: std::collections::BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct FetchRequest {
+    pub key: String,
+    pub descriptor: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Snapshot {
+    pub key: String,
+    pub value: Option<Value>,
+    pub descriptor: TaskDescriptor,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct WorkRequest {
+    pub root: String,
+    pub descriptor: TaskDescriptor,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Acquired {
+    pub records: Vec<Snapshot>,
+    pub tasks: Vec<TaskRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_at: Option<i64>,
+}
+
 pub trait Source {
     fn source(&self) -> &str;
 
     fn record_domain<'a>(&self, key: &'a str) -> Option<&'a str>;
 
+    fn is_fatal_error(&self, _error: &anyhow::Error) -> bool {
+        false
+    }
+
     fn request_counter(&self) -> Option<crate::RequestCounter> {
         None
+    }
+
+    fn acquisition(&self) -> Option<Acquisition<'_>> {
+        None
+    }
+
+    fn acquire(&mut self, tasks: &[AcquisitionRequest]) -> Result<Vec<Result<Acquired>>> {
+        if let Some(acquired) = self.acquisition().map(|worker| worker.collect(tasks)) {
+            return acquired;
+        }
+        anyhow::bail!("Source does not implement queued acquisition")
     }
 
     fn resume(&self, mode: Mode) -> Resume {
@@ -93,7 +147,7 @@ pub trait Source {
         None
     }
 
-    fn fetch(&mut self, keys: &[String]) -> Result<Vec<Option<Value>>>;
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>>;
 
     fn fetch_batch_size(&self) -> usize {
         1000
@@ -105,12 +159,18 @@ impl Discovered {
         &self.key
     }
 
-    pub fn fetch(key: String) -> Self {
+    pub fn acquire(key: String, task: TaskDescriptor) -> Self {
         Self {
             key,
-            action: Discovery::Fetch,
+            action: Discovery::Acquire {
+                task: Box::new(task),
+            },
             reason: None,
         }
+    }
+
+    pub fn fetch(key: String) -> Self {
+        Self::acquire(key, TaskDescriptor::default())
     }
 
     pub fn observe(key: String, payload: Value) -> Self {
@@ -134,6 +194,13 @@ impl Discovered {
             key,
             action: Discovery::Absent { evidence },
             reason: None,
+        }
+    }
+
+    pub fn task(&self) -> Option<&TaskDescriptor> {
+        match &self.action {
+            Discovery::Acquire { task } => Some(task),
+            _ => None,
         }
     }
 }

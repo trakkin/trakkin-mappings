@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Discovered, Mode, Page, RequestCounter, Resume, Source,
+    Discovered, FetchRequest, Mode, Page, RequestCounter, Resume, Source,
     http::{FileExport, Http},
     inventory::{
         DurableInventory, InventoryDiscovery, InventoryDiscoveryRequest, InventoryPageRequest,
@@ -103,7 +103,11 @@ impl AniDB {
             change.reason = row.reason;
             changes.push(change);
         }
-        Ok(Page { changes, next })
+        Ok(Page {
+            changes,
+            next,
+            ..Page::default()
+        })
     }
 }
 
@@ -165,7 +169,7 @@ impl Source for AniDB {
         Discovered::absent(key, json!({"reason":"dump_absent"}))
     }
 
-    fn fetch(&mut self, _: &[String]) -> Result<Vec<Option<Value>>> {
+    fn fetch(&mut self, _: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
         bail!("AniDB records are supplied inline by the dump")
     }
 }

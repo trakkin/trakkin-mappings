@@ -1,0 +1,333 @@
+mod completion;
+mod finish;
+mod pipeline;
+
+use std::time::{Duration, Instant};
+
+use self::completion::task_metadata;
+use super::*;
+use crate::{TaskDescriptor, WorkRequest, storage::Task};
+
+struct Execution<'a> {
+    now: i64,
+    requests: RequestUsage,
+    request_reason: &'static str,
+    progress: &'a mut dyn FnMut(Phase, &Report),
+    pending_checked: Option<Instant>,
+    pending_work: u64,
+}
+
+impl Execution<'_> {
+    fn notify(
+        &mut self,
+        storage: &mut PostgresStore,
+        report: &mut Report,
+        phase: Phase,
+    ) -> Result<()> {
+        self.requests.update(report, self.request_reason);
+        if self
+            .pending_checked
+            .is_none_or(|checked| checked.elapsed() >= Duration::from_millis(250))
+            || matches!(phase, Phase::Committed | Phase::Complete)
+        {
+            self.pending_work = storage.pending_work()?;
+            self.pending_checked = Some(Instant::now());
+        }
+        report.pending_work = self.pending_work;
+        (self.progress)(phase, report);
+        Ok(())
+    }
+}
+
+pub(super) fn sync(
+    provider: &mut (impl Source + ?Sized),
+    storage: &mut PostgresStore,
+    options: SyncOptions,
+    now: i64,
+    mut progress: impl FnMut(Phase, &Report),
+) -> Result<RunSummary> {
+    let mut checkpoint = load_checkpoint(storage)?;
+    if options.restart {
+        if checkpoint
+            .run
+            .as_ref()
+            .is_some_and(|run| run.mode == Mode::Incremental)
+        {
+            checkpoint.watermark = checkpoint.last_run.as_ref().map(|run| run.started_at);
+        }
+        checkpoint.run = None;
+    }
+    storage.retry_errors()?;
+    let mode = select_mode(
+        checkpoint.watermark,
+        checkpoint.run.as_ref().map(|run| run.mode),
+        options,
+    )?;
+    let mut active = checkpoint.run.take().unwrap_or_else(|| ActiveRun {
+        id: format!(
+            "{}-{}-{}",
+            provider.source(),
+            mode.name(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap()
+        ),
+        mode,
+        started_at: now,
+        provider: checkpoint.provider.clone(),
+        report: Report::default(),
+        domains: BTreeSet::new(),
+        progress: RunProgress::Discover {
+            cursor: Value::Null,
+        },
+    });
+    ensure!(
+        active.started_at >= 0 && active.started_at <= now,
+        "Invalid active run"
+    );
+    ensure!(
+        checkpoint
+            .watermark
+            .is_none_or(|watermark| watermark >= 0 && watermark <= active.started_at),
+        "Invalid synchronization watermark"
+    );
+    let requests = provider.request_counter();
+    let mut execution = Execution {
+        now,
+        requests: RequestUsage::new(requests, &active.report),
+        request_reason: "acquisition",
+        progress: &mut progress,
+        pending_checked: None,
+        pending_work: 0,
+    };
+    provider.restore(&active.provider)?;
+    if options.restart {
+        storage.reset_pending(&saved(&checkpoint, Some(&active)))?;
+    } else {
+        persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
+    }
+    let result = (|| -> Result<()> {
+        loop {
+            for _ in 0..32 {
+                let RunProgress::Discover { cursor } = &active.progress else {
+                    break;
+                };
+                if storage.pending_work()? >= 10_000 {
+                    break;
+                }
+                execution.notify(storage, &mut active.report, Phase::Discovering)?;
+                let inventory = if mode == Mode::Full {
+                    provider.inventory_discovery()
+                } else {
+                    None
+                };
+                execution.request_reason = if inventory.is_some() {
+                    "inventory"
+                } else {
+                    "change_feed"
+                };
+                let page = if let Some(inventory) = inventory {
+                    inventory.discover_inventory(
+                        InventoryDiscoveryRequest {
+                            mode,
+                            watermark: checkpoint.watermark,
+                            cursor,
+                            until: active.started_at,
+                        },
+                        &mut storage.run_inventory(&active.id)?,
+                    )?
+                } else {
+                    provider.discover(mode, checkpoint.watermark, cursor, active.started_at)?
+                };
+                ensure!(
+                    page.next.as_ref() != Some(cursor),
+                    "Source pagination did not advance"
+                );
+                ensure!(
+                    page.memberships.is_empty(),
+                    "Unexpected batch membership for hierarchical acquisition"
+                );
+                let changes: Vec<_> = page
+                    .changes
+                    .into_iter()
+                    .map(|change| (change.key().to_owned(), change))
+                    .collect::<BTreeMap<_, _>>()
+                    .into_values()
+                    .collect();
+                let mut discovered_domains = active.domains.clone();
+                let mut work = Vec::new();
+                for chunk in changes.chunks(BATCH_SIZE) {
+                    let keys: Vec<_> = chunk.iter().map(|change| change.key().to_owned()).collect();
+                    let mut entries = storage.entries(&keys)?;
+                    for change in chunk {
+                        let key = change.key();
+                        let mut supplied = entries
+                            .remove(key)
+                            .map(|entry| task_metadata(entry.metadata))
+                            .unwrap_or_default();
+                        let fresh = match &change.action {
+                            Discovery::Acquire { task } => task.as_ref().clone(),
+                            Discovery::Absent { evidence } => TaskDescriptor {
+                                deletion: Some(evidence.clone()),
+                                ..TaskDescriptor::default()
+                            },
+                            Discovery::ConfirmAbsent => TaskDescriptor::default(),
+                            Discovery::Observe { .. } => anyhow::bail!(
+                                "Unexpected inline observation for hierarchical acquisition"
+                            ),
+                        };
+                        supplied.apply_observation(&fresh);
+                        discovered_domains.insert(
+                            provider
+                                .record_domain(key)
+                                .context(
+                                    "Source did not identify the domain of an acquisition key",
+                                )?
+                                .into(),
+                        );
+                        work.push(WorkRequest {
+                            root: key.into(),
+                            descriptor: supplied,
+                        });
+                    }
+                }
+                let mut next_active = active.clone();
+                next_active.domains = discovered_domains;
+                let mut next_checkpoint = checkpoint.clone();
+                next_active.report.discovered += work.len() as u64;
+                next_active.provider = provider.checkpoint();
+                next_active.progress = match page.next {
+                    Some(cursor) => RunProgress::Discover { cursor },
+                    None => {
+                        if mode == Mode::Incremental {
+                            next_checkpoint.watermark = Some(next_active.started_at);
+                        }
+                        RunProgress::Acquire
+                    }
+                };
+                execution.notify(storage, &mut next_active.report, Phase::Preparing)?;
+                let state = saved(&next_checkpoint, Some(&next_active));
+                storage.capture(&state, &next_active.id, &work)?;
+                active = next_active;
+                checkpoint = next_checkpoint;
+                execution.pending_checked = None;
+            }
+            drain(
+                provider,
+                storage,
+                &checkpoint,
+                &mut active,
+                None,
+                &mut execution,
+            )?;
+            if !matches!(active.progress, RunProgress::Discover { .. }) {
+                break;
+            }
+        }
+        if mode == Mode::Full {
+            ensure!(
+                !active.domains.is_empty(),
+                "Refusing to reconcile an empty catalogue"
+            );
+            for domain in provider.required_catalogue_domains() {
+                ensure!(
+                    active.domains.contains(domain),
+                    "Refusing to reconcile an empty {domain} catalogue"
+                );
+            }
+            if matches!(active.progress, RunProgress::Acquire) {
+                active.progress = RunProgress::Absence {
+                    after: String::new(),
+                };
+            }
+            while let RunProgress::Absence { after } = &active.progress {
+                let keys = storage.unseen(&active.id, after)?;
+                if keys.is_empty() {
+                    break;
+                }
+                let mut work = Vec::new();
+                for key in &keys {
+                    let mut supplied = storage
+                        .get(key)?
+                        .map(|record| task_metadata(record.metadata))
+                        .unwrap_or_default();
+                    if let Discovery::Absent { evidence } = provider.absence(key.clone()).action {
+                        supplied.deletion = Some(evidence);
+                    }
+                    work.push(WorkRequest {
+                        root: key.clone(),
+                        descriptor: supplied,
+                    });
+                }
+                let mut next_active = active.clone();
+                next_active.progress = RunProgress::Absence {
+                    after: keys.last().unwrap().clone(),
+                };
+                storage.capture(&saved(&checkpoint, Some(&next_active)), &active.id, &work)?;
+                active = next_active;
+                execution.pending_checked = None;
+                drain(
+                    provider,
+                    storage,
+                    &checkpoint,
+                    &mut active,
+                    None,
+                    &mut execution,
+                )?;
+            }
+        }
+        ensure!(
+            storage.pending_work()? == 0,
+            "Acquisition work remains unfinished"
+        );
+        Ok(())
+    })();
+    execution.notify(storage, &mut active.report, Phase::Committed)?;
+    active.report.complete = result.is_ok();
+    let summary = RunSummary {
+        id: active.id.clone(),
+        mode,
+        started_at: active.started_at,
+        completed_at: chrono::Utc::now().timestamp(),
+        report: active.report.clone(),
+    };
+    if active.report.complete {
+        checkpoint.watermark = Some(active.started_at);
+        checkpoint.last_run = Some(summary.clone());
+        checkpoint.provider = active.provider.clone();
+    }
+    persist(
+        storage,
+        &checkpoint,
+        (!active.report.complete).then_some(&active),
+        &Batch::default(),
+        &[],
+    )?;
+    result?;
+    (execution.progress)(Phase::Complete, &summary.report);
+    Ok(summary)
+}
+
+fn drain(
+    provider: &mut (impl Source + ?Sized),
+    storage: &mut PostgresStore,
+    checkpoint: &Checkpoint,
+    active: &mut ActiveRun,
+    root: Option<&str>,
+    execution: &mut Execution<'_>,
+) -> Result<()> {
+    execution
+        .requests
+        .update(&mut active.report, execution.request_reason);
+    execution.request_reason = if matches!(active.progress, RunProgress::Absence { .. }) {
+        "confirm_absence"
+    } else {
+        "acquisition"
+    };
+    provider
+        .acquisition()
+        .context("Queued source must supply an acquisition worker")?
+        .run(|queue| {
+            pipeline::drain(
+                provider, storage, checkpoint, active, root, execution, queue,
+            )
+        })
+}

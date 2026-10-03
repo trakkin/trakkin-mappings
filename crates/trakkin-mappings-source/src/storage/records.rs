@@ -165,7 +165,7 @@ mod tests {
         publish(&mut store, &[("entry:000", payload, json!({}))]);
         store
             .client
-            .query(
+            .execute(
                 "INSERT INTO ingestion.records (source, key, revision, hash, payload, deleted, metadata)
              SELECT source, 'entry:' || lpad(i::text, 3, '0'), revision, hash, payload, deleted, metadata
              FROM ingestion.records CROSS JOIN generate_series(1, 511) i WHERE source=$1",

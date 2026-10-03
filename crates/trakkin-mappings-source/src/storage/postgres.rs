@@ -11,7 +11,8 @@ use super::{
 };
 use crate::Content;
 
-const SAVE_STATE: &str = "INSERT INTO ingestion.sync_state(source,scope,value) VALUES($1,$2,$3)
+pub(super) const SAVE_STATE: &str =
+    "INSERT INTO ingestion.sync_state(source,scope,value) VALUES($1,$2,$3)
      ON CONFLICT(source,scope) DO UPDATE SET value=EXCLUDED.value";
 
 pub struct PostgresStore {
@@ -131,6 +132,8 @@ impl PostgresStore {
             self.client
                 .query_opt(
                     "SELECT 1 FROM ingestion.sync_state WHERE source=$1 AND scope<>$2
+                AND string_to_array(scope, ',') && $3::text[]
+             UNION ALL SELECT 1 FROM ingestion.acquisitions WHERE source=$1 AND scope<>$2
                 AND string_to_array(scope, ',') && $3::text[] LIMIT 1",
                     &[&self.source, &self.scope, &self.domains],
                 )
@@ -455,6 +458,82 @@ mod tests {
 
     use super::*;
     use crate::{storage::Update, testing::Database};
+
+    #[test]
+    fn acquired_results_preserve_native_payloads_when_resuming_work() {
+        let database = Database::start();
+        let source = "test.saved_results";
+        let mut storage =
+            PostgresStore::connect(database.url.as_str(), source, &["media"]).unwrap();
+        storage.begin().unwrap();
+        let checkpoint = json!({"version":1,"watermark":172800});
+        let snapshot = |value| crate::Snapshot {
+            key: "media:1".into(),
+            value: Some(value),
+            descriptor: crate::TaskDescriptor::default(),
+        };
+        let acquired = crate::Acquired {
+            records: vec![snapshot(
+                json!({"id":u64::MAX,"name":"Already acquired 日本語 \u{1f3ac}","literal":"\\u0000"}),
+            )],
+            tasks: vec![crate::TaskRequest {
+                key: "@page:2".into(),
+                descriptor: crate::TaskDescriptor {
+                    stage: Some(json!({"page":2,"scope":"fixture"})),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        storage
+            .capture(
+                &checkpoint,
+                "saved",
+                &[crate::WorkRequest {
+                    root: "media:1".into(),
+                    descriptor: crate::TaskDescriptor::default(),
+                }],
+            )
+            .unwrap();
+        let task = storage.tasks(10).unwrap().remove(0);
+        let generation = task.generation;
+        storage.finish_task(&task, acquired.clone()).unwrap();
+        drop(storage);
+
+        let mut storage =
+            PostgresStore::connect(database.url.as_str(), source, &["media"]).unwrap();
+        storage.begin().unwrap();
+        assert_eq!(storage.state().unwrap(), checkpoint);
+        let tasks = storage.tasks(10).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].key, "@page:2");
+        assert_eq!(tasks[0].descriptor, acquired.tasks[0].descriptor);
+        assert_eq!(tasks[0].generation, generation);
+        let next = crate::Acquired {
+            records: vec![snapshot(json!({"id":2,"name":"Before\u{0000}After"}))],
+            ..Default::default()
+        };
+        storage.finish_task(&tasks[0], next.clone()).unwrap();
+        drop(storage);
+
+        let mut storage =
+            PostgresStore::connect(database.url.as_str(), source, &["media"]).unwrap();
+        storage.begin().unwrap();
+        let pieces = storage.pieces("media:1", generation).unwrap();
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().any(|piece| piece.records == acquired.records));
+        assert!(pieces.iter().any(|piece| piece.records == next.records));
+        assert_eq!(
+            storage.ready_roots().unwrap(),
+            vec![super::super::work::ReadyRoot {
+                key: "media:1".into(),
+                generation
+            }]
+        );
+        assert!(storage.complete_root("media:1", generation).unwrap());
+        assert_eq!(storage.pending_work().unwrap(), 0);
+        assert_eq!(storage.state().unwrap(), checkpoint);
+    }
 
     #[test]
     fn checkpoint_timeout_identifies_operation_and_rolls_back_batch() {

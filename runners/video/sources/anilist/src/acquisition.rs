@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use trakkin_mappings_source::{Discovered, Mode, Page};
+use trakkin_mappings_source::{Discovered, FetchRequest, Mode, Page};
 
 use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, media_id};
 
@@ -36,6 +36,7 @@ impl AniList {
         Ok(Page {
             changes,
             next: next.map(serde_json::to_value).transpose()?,
+            ..Page::default()
         })
     }
 
@@ -56,10 +57,10 @@ impl AniList {
         self.catalogue(&cursor)
     }
 
-    pub(super) fn fetch_media(&mut self, keys: &[String]) -> Result<Vec<Option<Value>>> {
-        let ids = keys
+    pub(super) fn fetch_media(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+        let ids = requests
             .iter()
-            .map(|key| media_id(key))
+            .map(|request| media_id(&request.key))
             .collect::<Result<Vec<_>>>()?;
         ensure!(
             ids.iter().copied().collect::<BTreeSet<_>>().len() == ids.len(),

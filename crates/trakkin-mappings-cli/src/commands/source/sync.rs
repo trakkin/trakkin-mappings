@@ -160,8 +160,8 @@ impl SyncProgress {
 
     fn update(&self, phase: Phase, report: &Report) {
         self.bar.set_message(format!(
-            "{phase} | discovered {} | acquired {} | changed {} | requests {}",
-            report.discovered, report.fetched, report.changed, report.requests
+            "{phase} | discovered {} | acquired {} | changed {} | pending {} | requests {}",
+            report.discovered, report.fetched, report.changed, report.pending_work, report.requests
         ));
     }
 }

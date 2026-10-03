@@ -57,5 +57,6 @@ pub(super) fn discover_incremental(
     Ok(Page {
         changes,
         next: None,
+        ..Page::default()
     })
 }

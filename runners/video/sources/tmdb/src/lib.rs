@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tempfile::NamedTempFile;
 use trakkin_mappings_source::{
-    Discovered, Mode, Page, RequestCounter, Resume, Source,
-    http::{Http, array, id},
+    Acquired, Acquisition, AcquisitionRequest, Discovered, FetchRequest, Mode, Page,
+    RequestCounter, Resume, Snapshot, Source, TaskDescriptor,
+    http::{self, Http, array, id},
     inventory::InventoryDiscovery,
     parallel_map,
     registry::{Attribution, SourceDefinition, numeric_key, required_env},
@@ -126,6 +127,18 @@ impl Tmdb {
         Ok(record)
     }
 
+    fn acquire_task(&self, request: &AcquisitionRequest) -> Result<Acquired> {
+        let key = &request.task.key;
+        Ok(Acquired {
+            records: vec![Snapshot {
+                key: key.clone(),
+                value: self.fetch_record(key)?,
+                descriptor: TaskDescriptor::default(),
+            }],
+            ..Acquired::default()
+        })
+    }
+
     fn changes(&self, watermark: i64, cursor: &Value, until: i64) -> Result<Page> {
         let ChangesCursor {
             mut page,
@@ -194,6 +207,7 @@ impl Tmdb {
         Ok(Page {
             changes,
             next: next.map(serde_json::to_value).transpose()?,
+            ..Page::default()
         })
     }
 }
@@ -205,6 +219,18 @@ impl Source for Tmdb {
 
     fn request_counter(&self) -> Option<RequestCounter> {
         Some(self.http.requests.clone())
+    }
+
+    fn is_fatal_error(&self, error: &anyhow::Error) -> bool {
+        http::is_fatal(error)
+    }
+
+    fn acquisition(&self) -> Option<Acquisition<'_>> {
+        Some(Acquisition::new(
+            16,
+            |task| self.acquire_task(task),
+            http::is_fatal,
+        ))
     }
 
     fn source(&self) -> &'static str {
@@ -237,8 +263,8 @@ impl Source for Tmdb {
         Some(self)
     }
 
-    fn fetch(&mut self, keys: &[String]) -> Result<Vec<Option<Value>>> {
-        parallel_map(keys, 16, |key| self.fetch_record(key))
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+        parallel_map(requests, 16, |request| self.fetch_record(&request.key))
     }
 }
 

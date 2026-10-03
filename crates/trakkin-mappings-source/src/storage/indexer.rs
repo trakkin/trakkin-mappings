@@ -265,7 +265,7 @@ mod tests {
         let mut projection = crate::testing::fixture::source(source);
         projection.projection_revision += 1;
         client
-            .query(
+            .execute(
                 "UPDATE ingestion.projection_cursor SET fingerprint=$2 WHERE source=$1",
                 &[&source, &projection.fingerprint()],
             )
@@ -508,7 +508,7 @@ mod tests {
         let mut client = ingestion_client(url).unwrap();
         let missing = json!({"reference":"example.left://item/1","revision":1,"state":"present"});
         client
-            .query(
+            .execute(
                 "UPDATE ingestion.projections SET document=$2 WHERE source=$1",
                 &[&source, &missing],
             )

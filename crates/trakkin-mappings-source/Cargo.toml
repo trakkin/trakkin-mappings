@@ -11,6 +11,11 @@ publish.workspace = true
 autotests = false
 
 [[test]]
+name = "acquisition"
+path = "tests/acquisition.rs"
+required-features = ["testing"]
+
+[[test]]
 name = "inventory"
 path = "tests/inventory.rs"
 required-features = ["testing"]

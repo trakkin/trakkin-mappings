@@ -6,7 +6,7 @@ use std::{io::Write, net::TcpListener, thread};
 
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Mode, Source,
+    AcquisitionRequest, Mode, Source, TaskDescriptor, TaskRequest,
     storage::PostgresStore,
     testing::{self, Database, Reply, reply, server},
 };
@@ -145,6 +145,41 @@ fn catalogue_includes_both_exports_without_acquiring_records() {
         }
     }
     assert_eq!(keys, ["movie:1", "movie:3"]);
+    handle.join().unwrap();
+}
+
+#[test]
+fn task_batches_overlap_and_keep_successful_siblings_when_one_fails() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let handle = thread::spawn(move || {
+        let (mut first, _) = listener.accept().unwrap();
+        let first_request = testing::read_request(&mut first);
+        let (mut second, _) = listener.accept().unwrap();
+        let second_request = testing::read_request(&mut second);
+        for (stream, request) in [(&mut first, first_request), (&mut second, second_request)] {
+            let id = if request.contains("/movie/1?") {
+                1
+            } else {
+                999
+            };
+            testing::write_reply(stream, reply("", json!({"id":id})), "0");
+        }
+    });
+    let mut provider = Tmdb::with_endpoints("fixture".into(), &endpoint, &endpoint).unwrap();
+    let results = provider
+        .acquire(&["movie:1", "movie:2"].map(|key| {
+            AcquisitionRequest::new(
+                key,
+                TaskRequest {
+                    key: key.into(),
+                    descriptor: TaskDescriptor::default(),
+                },
+            )
+        }))
+        .unwrap();
+    assert!(results[0].is_ok());
+    assert!(results[1].is_err());
     handle.join().unwrap();
 }
 

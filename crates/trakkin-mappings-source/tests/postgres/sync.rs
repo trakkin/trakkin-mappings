@@ -32,7 +32,7 @@ fn interrupted_initial_sync_replays_without_refetching_records_committed_by_that
     let mut store = reopen(&database, &source, &["media", "episode"]);
     fixture.fail_page = Some(0);
     fixture.fail_key = None;
-    fixture.fetched.clear();
+    fixture.fetched.get_mut().unwrap().clear();
     let report = fixture
         .sync(&mut store, SyncOptions::default(), 200)
         .unwrap();
@@ -40,7 +40,7 @@ fn interrupted_initial_sync_replays_without_refetching_records_committed_by_that
     assert_eq!(report.discovered, 4);
     assert_eq!(report.fetched, 4);
     assert_eq!(report.changed, 4);
-    assert_eq!(fixture.fetched, ["media:3", "media:4"]);
+    assert_eq!(*fixture.fetched.get_mut().unwrap(), ["media:3", "media:4"]);
     assert_eq!(store.revision().unwrap(), 2);
     assert_eq!(store.state().unwrap()["watermark"], 100);
 }
@@ -250,9 +250,12 @@ fn restart_before_initialization_keeps_records_but_starts_a_new_full_scan() {
     assert_eq!(store.inspect("", 10, false).unwrap().len(), 2);
     fixture.fail_page = None;
     fixture.fail_key = None;
-    fixture.fetched.clear();
+    fixture.fetched.get_mut().unwrap().clear();
     fixture.sync(&mut store, options, 300).unwrap();
-    assert_eq!(fixture.fetched, ["media:1", "media:2", "media:3"]);
+    assert_eq!(
+        *fixture.fetched.get_mut().unwrap(),
+        ["media:1", "media:2", "media:3"]
+    );
     assert_eq!(store.state().unwrap()["watermark"], 200);
 }
 

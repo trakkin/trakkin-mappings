@@ -79,6 +79,51 @@ CREATE TABLE ingestion.discovery_inventory (
 CREATE INDEX discovery_inventory_work
 ON ingestion.discovery_inventory (source, scope, run, domain, key) WHERE dirty;
 
+CREATE SEQUENCE ingestion.acquisition_generation;
+
+CREATE TABLE ingestion.acquisitions (
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    scope text NOT NULL,
+    root text NOT NULL,
+    generation bigint NOT NULL DEFAULT nextval(
+        'ingestion.acquisition_generation'
+    ),
+    token text NOT NULL,
+    descriptor json NOT NULL,
+    next_requirement json,
+    pending boolean NOT NULL DEFAULT TRUE,
+    unfinished integer NOT NULL DEFAULT 1 CHECK (unfinished >= 0),
+    scheduled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (source, scope, root)
+);
+
+CREATE INDEX acquisitions_pending
+ON ingestion.acquisitions (
+    source, scope, scheduled_at, root
+) WHERE pending;
+
+CREATE INDEX acquisitions_ready
+ON ingestion.acquisitions (source, scope, scheduled_at, root)
+WHERE pending AND unfinished = 0;
+
+CREATE TABLE ingestion.acquisition_tasks (
+    source text NOT NULL,
+    scope text NOT NULL,
+    root text NOT NULL,
+    key text NOT NULL,
+    generation bigint NOT NULL,
+    descriptor jsonb NOT NULL,
+    result text,
+    error text,
+    PRIMARY KEY (source, scope, root, key),
+    FOREIGN KEY (source, scope, root)
+    REFERENCES ingestion.acquisitions (source, scope, root) ON DELETE CASCADE
+);
+
+CREATE INDEX acquisition_tasks_available
+ON ingestion.acquisition_tasks (source, scope, root, generation, key)
+WHERE result IS NULL AND error IS NULL;
+
 CREATE TABLE ingestion.projection_cursor (
     source text PRIMARY KEY REFERENCES ingestion.sources (source),
     fingerprint text NOT NULL,

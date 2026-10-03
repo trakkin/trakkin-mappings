@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use trakkin_mappings_source::{
-    Discovered, Mode, Page, Source,
+    Discovered, Page,
     inventory::{
         DurableInventory, InventoryDiscovery, InventoryDiscoveryRequest, InventoryEntry,
         InventoryPageRequest, InventoryStage, MissingRecords,
@@ -33,14 +33,6 @@ impl InventoryDiscovery for Tmdb {
         request: InventoryDiscoveryRequest<'_>,
         inventory: &mut dyn DurableInventory,
     ) -> Result<Page> {
-        if request.mode == Mode::Incremental {
-            return self.discover(
-                request.mode,
-                request.watermark,
-                request.cursor,
-                request.until,
-            );
-        }
         let InventoryCursor { after } = if request.cursor.is_null() {
             InventoryCursor {
                 after: String::new(),
@@ -81,6 +73,7 @@ impl InventoryDiscovery for Tmdb {
                 .map(|row| Discovered::fetch(row.key))
                 .collect(),
             next: next.map(serde_json::to_value).transpose()?,
+            ..Page::default()
         })
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use trakkin_mappings_source::{
@@ -133,6 +133,42 @@ fn current_parents_follow_committed_records() {
 }
 
 #[test]
+fn parent_memberships_are_reconciled_with_bounded_database_reads() {
+    let (_database, source, mut store) = database("parent");
+    store.begin().unwrap();
+    for keys in (0..1205).collect::<Vec<_>>().chunks(1000) {
+        commit(
+            &mut store,
+            keys.iter()
+                .map(|number| {
+                    (
+                        format!("episode:{number:04}"),
+                        Update::record(&json!({"id":number}), json!({"parent":"media:1"})).unwrap(),
+                    )
+                })
+                .collect(),
+        )
+        .unwrap();
+    }
+    let mut fixture = Fixture::new(&source, &["media:1"]);
+    fixture.membership = Some(("media:1".into(), BTreeSet::new()));
+    fixture
+        .sync(
+            &mut store,
+            SyncOptions {
+                full: false,
+
+                ..SyncOptions::default()
+            },
+            200,
+        )
+        .unwrap();
+    assert!(store.children("media:1", "").unwrap().is_empty());
+    assert_eq!(store.inspect("", 1000, false).unwrap().len(), 1);
+    assert_eq!(store.validate().unwrap(), 1206);
+}
+
+#[test]
 fn a_nonempty_domain_cannot_hide_an_empty_required_catalogue() {
     let (_database, source, mut store) = database("empty_domain");
     Fixture::new(&source, &["media:1", "episode:1"])
@@ -165,9 +201,74 @@ fn a_nonempty_domain_cannot_hide_an_empty_required_catalogue() {
 }
 
 #[test]
+fn child_moves_survive_parent_updates_in_either_page_order() {
+    for old_first in [true, false] {
+        let (_database, source, mut store) = database("move");
+        store.begin().unwrap();
+        commit(
+            &mut store,
+            BTreeMap::from([
+                (
+                    "episode:100".into(),
+                    Update::record(&json!({"id":100}), json!({"parent":"media:old"})).unwrap(),
+                ),
+                (
+                    "episode:200".into(),
+                    Update::record(&json!({"id":200}), json!({"parent":"media:unrelated"}))
+                        .unwrap(),
+                ),
+            ]),
+        )
+        .unwrap();
+        let mut fixture = Fixture::new(&source, &["media:old", "media:new", "episode:100"]);
+        fixture.pages = vec![
+            vec!["media:old".into()],
+            vec!["media:new".into(), "episode:100".into()],
+        ];
+        fixture.membership_pages = vec![
+            Some(("media:old".into(), BTreeSet::new())),
+            Some(("media:new".into(), BTreeSet::from(["episode:100".into()]))),
+        ];
+        fixture
+            .metadata
+            .insert("episode:100".into(), json!({"parent":"media:new"}));
+        if !old_first {
+            fixture.pages.reverse();
+            fixture.membership_pages.reverse();
+        }
+        fixture
+            .sync(
+                &mut store,
+                SyncOptions {
+                    full: false,
+
+                    ..SyncOptions::default()
+                },
+                200,
+            )
+            .unwrap();
+        let records = store.inspect("", 10, true).unwrap();
+        let moved = records
+            .iter()
+            .find(|record| record.key == "episode:100")
+            .unwrap();
+        assert!(!moved.deleted);
+        assert_eq!(moved.metadata["parent"], "media:new");
+        assert!(
+            !records
+                .iter()
+                .find(|record| record.key == "episode:200")
+                .unwrap()
+                .deleted
+        );
+    }
+}
+
+#[test]
 fn deleted_roots_resume_normal_updates_when_they_reappear() {
     let (_database, source, mut store) = database("lifecycle");
     let mut fixture = Fixture::new(&source, &["media:1"]);
+    fixture.queued = true;
     fixture
         .sync(&mut store, SyncOptions::default(), 100)
         .unwrap();
@@ -177,12 +278,12 @@ fn deleted_roots_resume_normal_updates_when_they_reappear() {
         .unwrap();
     assert!(store.get("media:1").unwrap().unwrap().deleted);
     fixture.pages = vec![vec![]];
-    fixture.fetched.clear();
+    fixture.fetched.get_mut().unwrap().clear();
     let monthly = fixture
         .sync(&mut store, SyncOptions::default(), 31 * 86400)
         .unwrap();
     assert!(monthly.complete);
-    assert!(fixture.fetched.is_empty());
+    assert!(fixture.fetched.get_mut().unwrap().is_empty());
     fixture
         .records
         .insert("media:1".into(), json!({"id":"media:1","returned":true}));

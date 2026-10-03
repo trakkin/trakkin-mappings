@@ -1,15 +1,18 @@
-mod run;
+mod flat;
+mod work;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use self::flat::sync_flat;
 use crate::{
-    Mode, RequestCounter, Source,
+    Content, Discovery, Mode, RequestCounter, Source,
+    inventory::InventoryDiscoveryRequest,
     requests::RequestCounts,
-    storage::{Batch, Commit, Entry, PostgresStore},
+    storage::{Batch, Commit, Entry, PostgresStore, Update},
 };
 
 const BATCH_SIZE: usize = 1000;
@@ -33,6 +36,7 @@ pub struct Report {
     pub fetched: u64,
     pub changed: u64,
     pub complete: bool,
+    pub pending_work: u64,
     pub requests: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub request_endpoints: BTreeMap<String, u64>,
@@ -63,6 +67,8 @@ pub struct ScopeStatus {
     pub watermark: Option<i64>,
     pub active: Option<RunStatus>,
     pub last_run: Option<RunSummary>,
+    pub pending_work: u64,
+    pub errors: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -133,6 +139,7 @@ struct ActiveRun {
 pub enum RunProgress {
     Discover { cursor: Value },
     Batch { next: Option<Value> },
+    Acquire,
     Absence { after: String },
 }
 
@@ -156,20 +163,25 @@ pub fn status(storage: &mut PostgresStore) -> Result<Status> {
     let scopes = storage
         .read_states::<Checkpoint>()?
         .into_iter()
-        .map(|(scope, checkpoint)| ScopeStatus {
-            domains: scope.split(',').map(str::to_owned).collect(),
-            initialized: checkpoint.watermark.is_some(),
-            watermark: checkpoint.watermark,
-            active: checkpoint.run.map(|run| RunStatus {
-                id: run.id,
-                mode: run.mode,
-                started_at: run.started_at,
-                progress: run.progress,
-                report: run.report,
-            }),
-            last_run: checkpoint.last_run,
+        .map(|(scope, checkpoint)| {
+            let (pending_work, errors) = storage.scope_progress(&scope)?;
+            Ok(ScopeStatus {
+                domains: scope.split(',').map(str::to_owned).collect(),
+                initialized: checkpoint.watermark.is_some(),
+                watermark: checkpoint.watermark,
+                active: checkpoint.run.map(|run| RunStatus {
+                    id: run.id,
+                    mode: run.mode,
+                    started_at: run.started_at,
+                    progress: run.progress,
+                    report: run.report,
+                }),
+                last_run: checkpoint.last_run,
+                pending_work,
+                errors,
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     Ok(Status {
         source: storage.source().to_owned(),
         revision: storage.revision()?,
@@ -204,7 +216,13 @@ pub fn sync(
         provider.source() == storage.source(),
         "Source and storage source do not match"
     );
-    storage.with_writer(|storage| run::sync(provider, storage, options, now, progress))
+    storage.with_writer(|storage| {
+        if provider.acquisition().is_some() {
+            work::sync(provider, storage, options, now, progress)
+        } else {
+            sync_flat(provider, storage, options, now, progress)
+        }
+    })
 }
 
 impl RequestUsage {
