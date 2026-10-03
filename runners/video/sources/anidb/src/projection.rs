@@ -113,6 +113,25 @@ impl Projection for NativeProjection {
         Ok((self.complete(obs, target.as_str()), units))
     }
 
+    fn structural_routes(&self, kind: &str, record: &Record) -> Value {
+        let payload = &record.payload;
+        if kind == "episode" {
+            return json!([payload["epno"], payload["type"]]);
+        }
+        let episodes: Vec<_> = episode::regular(payload)
+            .map(|(number, episode)| {
+                json!([
+                    number,
+                    episode["id"],
+                    episode["titles"],
+                    episode["airdate"],
+                    episode["length"]
+                ])
+            })
+            .collect();
+        json!([payload["episodecount"], payload["enddate"], episodes])
+    }
+
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         let document =
             anime::document(include_str!("../tests/fixtures/anime.xml")).expect("AniDB XML");
@@ -156,7 +175,15 @@ fn poster_url(name: &str) -> Option<String> {
 
 fn add_relations<'a>(obs: &mut Observation<'a>, relations: &'a Value) {
     for related in relations.as_array().into_iter().flatten() {
-        obs.add_relation(&related["type"], "anime", &related["id"]);
+        let kind = match related["type"].as_str() {
+            Some("Sequel") => RelationKind::Sequel,
+            Some("Prequel") => RelationKind::Prequel,
+            Some("Parent Story") => RelationKind::Parent,
+            Some("Side Story") => RelationKind::SideStory,
+            Some("Alternative Setting") => RelationKind::Alternative,
+            _ => RelationKind::Other,
+        };
+        obs.add_relation(&related["type"], kind, "anime", &related["id"]);
     }
 }
 
@@ -192,6 +219,20 @@ fn verified_episode_count(payload: &Value) -> Option<u64> {
 fn episode_unit(target: &Identifier, number: u64, episode: &Value) -> Result<Unit> {
     let id = episode["id"].as_u64().context("Missing episode ID")?;
     let mut unit = Unit::new(coords(&[(target.as_str(), number.to_string())]));
+    unit.native_id = Some(id.to_string());
     unit.reference = Some(crate::DEFINITION.reference("episode", &id.to_string())?);
+    unit.details = episode_details(episode);
     Ok(unit)
+}
+
+fn episode_details(episode: &Value) -> UnitDetails {
+    let duration = episode["length"]
+        .as_u64()
+        .and_then(|minutes| minutes.checked_mul(60));
+    UnitDetails::from_fields(
+        &episode["titles"],
+        EPISODE_LANGUAGES,
+        episode["airdate"].as_str(),
+        duration,
+    )
 }

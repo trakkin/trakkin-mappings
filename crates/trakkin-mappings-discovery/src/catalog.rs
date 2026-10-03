@@ -1,6 +1,10 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
 
 use anyhow::{Context, Result, ensure};
+use chrono::NaiveDate;
 use futures_util::TryStreamExt;
 use serde::de::{DeserializeOwned, IntoDeserializer, value::Error as ValueError};
 use sqlx::{PgConnection, Row};
@@ -14,9 +18,13 @@ use crate::{Progress, Stage};
 
 pub(crate) struct Item {
     pub reference: NativeRef,
+    pub kind: Arc<str>,
     pub media_class: MediaClass,
     pub shape: Shape,
+    pub first_date: Option<NaiveDate>,
     pub targets: Vec<(Identifier, ItemTarget)>,
+    pub names: Vec<Box<str>>,
+    pub sequence: Vec<NativeRef>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -196,12 +204,15 @@ async fn load_source(
     deferred: &mut Vec<NativeRef>,
 ) -> Result<()> {
     let mut index = HashMap::new();
+    let mut kinds = HashSet::<Arc<str>>::new();
     let mut items = sqlx::query(
         "SELECT
              key,
              reference,
+             kind,
              media_class,
              shape,
+             first_date::text AS first_date,
              revision <= $2 AS pinned
          FROM ingestion.item
          WHERE
@@ -223,9 +234,16 @@ async fn load_source(
         index.insert(row.try_get::<String, _>("key")?, rows.len());
         rows.push(Item {
             reference,
+            kind: intern(&mut kinds, row.try_get("kind")?),
             media_class: variant(row.try_get("media_class")?)?,
             shape: variant(row.try_get("shape")?)?,
+            first_date: row
+                .try_get::<Option<&str>, _>("first_date")?
+                .map(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d"))
+                .transpose()?,
             targets: Vec::new(),
+            names: Vec::new(),
+            sequence: Vec::new(),
         });
     }
     drop(items);
@@ -267,7 +285,66 @@ async fn load_source(
             },
         ));
     }
+    drop(targets);
+    let mut relations = sqlx::query(
+        "SELECT relation.key, relation.reference
+         FROM ingestion.item_relation AS relation
+         INNER JOIN ingestion.item AS item
+             ON relation.source = item.source AND relation.key = item.key
+         WHERE
+             relation.source = $1
+             AND item.revision <= $2
+             AND relation.kind IN ('sequel', 'prequel')
+             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
+         ORDER BY relation.key, relation.position",
+    )
+    .bind(source)
+    .bind(through)
+    .bind(classes)
+    .persistent(false)
+    .fetch(&mut *conn);
+    while let Some(row) = relations.try_next().await? {
+        let position = item(row.try_get("key")?)?;
+        rows[position]
+            .sequence
+            .push(row.try_get::<&str, _>("reference")?.parse()?);
+    }
+    drop(relations);
+    let mut titles = sqlx::query(
+        "SELECT title.key, title.normalized
+         FROM ingestion.item_title AS title
+         INNER JOIN ingestion.item AS item
+             ON title.source = item.source AND title.key = item.key
+         WHERE
+             title.source = $1
+             AND item.revision <= $2
+             AND item.shape = 'run'
+             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
+         ORDER BY title.key, title.position",
+    )
+    .bind(source)
+    .bind(through)
+    .bind(classes)
+    .persistent(false)
+    .fetch(&mut *conn);
+    while let Some(row) = titles.try_next().await? {
+        let position = item(row.try_get("key")?)?;
+        if rows[position].whole() {
+            rows[position]
+                .names
+                .push(row.try_get::<&str, _>("normalized")?.into());
+        }
+    }
     Ok(())
+}
+
+fn intern(set: &mut HashSet<Arc<str>>, text: &str) -> Arc<str> {
+    if let Some(interned) = set.get(text) {
+        return interned.clone();
+    }
+    let interned = Arc::<str>::from(text);
+    set.insert(interned.clone());
+    interned
 }
 
 fn variant<T: DeserializeOwned>(text: &str) -> Result<T> {

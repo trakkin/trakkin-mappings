@@ -6,7 +6,7 @@ use serde::de::{DeserializeOwned, IntoDeserializer, value::Error as ValueError};
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, Row, postgres::PgRow, types::Json};
 
-use crate::projection::{Item, ItemTarget, ItemTitle, Link};
+use crate::projection::{Item, ItemRelation, ItemTarget, ItemTitle, Link};
 
 pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<Vec<Item>> {
     let mut items = Vec::new();
@@ -21,6 +21,7 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
              parent,
              first_date::text AS first_date,
              last_date::text AS last_date,
+             structure_hash,
              facts
          FROM ingestion.item
          WHERE source = $1",
@@ -91,6 +92,24 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
         },
     )
     .await?;
+    attach(
+        conn,
+        "SELECT key, kind, label, reference FROM ingestion.item_relation
+         WHERE source = $1
+         ORDER BY key, position",
+        source,
+        &index,
+        &mut items,
+        |item, row| {
+            item.relations.push(ItemRelation {
+                kind: variant(row.try_get("kind")?)?,
+                label: row.try_get("label")?,
+                reference: row.try_get::<String, _>("reference")?.parse()?,
+            });
+            Ok(())
+        },
+    )
+    .await?;
     Ok(items)
 }
 
@@ -106,10 +125,12 @@ fn item(row: &PgRow) -> Result<Item> {
             .transpose()?,
         first_date: row.try_get("first_date")?,
         last_date: row.try_get("last_date")?,
+        structure_hash: row.try_get("structure_hash")?,
         facts: row.try_get::<Json<Map<String, Value>>, _>("facts")?.0,
         titles: Vec::new(),
         targets: BTreeMap::new(),
         links: Vec::new(),
+        relations: Vec::new(),
     })
 }
 

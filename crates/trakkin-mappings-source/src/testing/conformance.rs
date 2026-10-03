@@ -31,10 +31,12 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
                 let record = reader.get(source.namespace, key)?.expect("saved fixture");
                 let observation = Observation::project(&reference, &record)?;
                 let kind = observation.kind.expect("fixture kind");
+                let descriptor = kind_descriptor(&reference, kind).expect("kind descriptor");
+                assert_eq!(descriptor.targets, observation.targets);
                 if let Some(item) = observation.item(&record)? {
                     expected.insert(reference.clone(), item);
                 }
-                for &target in observation.targets {
+                for &target in descriptor.targets {
                     let description =
                         target_descriptor(&reference, kind, target).expect("target descriptor");
                     let positions = description

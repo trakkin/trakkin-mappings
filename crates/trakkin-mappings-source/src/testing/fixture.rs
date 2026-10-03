@@ -5,8 +5,8 @@ use trakkin_mappings_language::Identifier;
 use crate::{
     Source,
     projection::{
-        DimensionRole, MediaClass, Observation, Projection, TargetDescriptor, TitleKind, Unit,
-        coords, sequence,
+        DateMeaning, DimensionRole, MediaClass, Observation, Projection, TargetDescriptor,
+        TitleKind, Unit, UnitDetails, coords, sequence, text_fields,
     },
     registry::{Catalogue, SourceDefinition, numeric_key},
     storage::{ObservationReader, Record},
@@ -85,6 +85,14 @@ impl Projection for Fixture {
         }
     }
 
+    fn date_meaning(&self, kind: &str) -> DateMeaning {
+        if kind == "film" {
+            DateMeaning::Release
+        } else {
+            DateMeaning::FirstRelease
+        }
+    }
+
     fn targets(&self, kind: &str) -> &'static [&'static str] {
         match kind {
             "show" | "series" => &["episode"],
@@ -106,6 +114,7 @@ impl Projection for Fixture {
         Some(TargetDescriptor {
             dimensions,
             comparable: true,
+            extras: &[("season", "0")],
         })
     }
 
@@ -149,6 +158,13 @@ impl Projection for Fixture {
                     ),
                 ];
                 let mut unit = Unit::new(coords(&at));
+                unit.details = UnitDetails {
+                    titles: text_fields(episode, &["title"])
+                        .map(str::to_owned)
+                        .collect(),
+                    date: episode["date"].as_str().map(str::to_owned),
+                    duration_seconds: None,
+                };
                 if let Some(id) = episode["id"].as_u64() {
                     unit.reference = Some(format!("{namespace}://episode/{id}").parse()?);
                 }
@@ -179,8 +195,8 @@ impl Projection for Fixture {
             (
                 "part:4",
                 json!({"id":4,"kind":"part","number":1,"episodes":[
-                    {"id":5,"number":1},
-                    {"id":6,"number":2}]}),
+                    {"id":5,"number":1,"date":"2025-01-01"},
+                    {"id":6,"number":2,"date":"2025-01-08"}]}),
                 json!({"parent":"item:3"}),
             ),
             (

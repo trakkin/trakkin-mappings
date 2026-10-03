@@ -104,7 +104,7 @@ classes = ["game"]
     let snapshot = corpus.refresh()?;
     fs::write(
         software.path().join("rules.toml"),
-        "engine=1\n[[rules]]\nname='games'\npriority=1\nquery='game.sql'\n",
+        "engine=1\n[[rules]]\nname='games'\nstrategy='pairs'\npriority=1\nquery='game.sql'\n",
     )?;
     fs::write(
         software.path().join("game.sql"),

@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use trakkin_mappings_language::NativeRef;
 
-use super::{Link, MediaClass, native_parts, public_https_url, related_reference, release_date};
+use super::{
+    Link, MediaClass, RelationKind, native_parts, public_https_url, related_reference, release_date,
+};
 use crate::storage::Record;
 
 #[derive(Debug, Serialize)]
@@ -60,6 +62,7 @@ pub struct Title<'a> {
 #[derive(Debug, Serialize)]
 pub struct Relation<'a> {
     pub kind: &'a str,
+    pub normalized: RelationKind,
     pub reference: NativeRef,
 }
 
@@ -212,12 +215,19 @@ impl<'a> Observation<'a> {
         self.titles.iter().map(|title| title.text).collect()
     }
 
-    pub fn add_relation(&mut self, label: &'a Value, kind: &str, id: &Value) {
+    pub fn add_relation(
+        &mut self,
+        label: &'a Value,
+        normalized: RelationKind,
+        kind: &str,
+        id: &Value,
+    ) {
         if let (Some(kind_label), Some(id)) = (label.as_str(), id.as_u64())
             && let Some(reference) = related_reference(self.reference, kind, id)
         {
             self.relations.push(Relation {
                 kind: kind_label,
+                normalized,
                 reference,
             });
         }

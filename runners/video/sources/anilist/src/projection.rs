@@ -64,7 +64,21 @@ impl Projection for NativeProjection {
             .into_iter()
             .flatten()
         {
-            obs.add_relation(&edge["relationType"], "media", &edge["node"]["id"]);
+            let relation = match edge["relationType"].as_str() {
+                Some("SEQUEL") => RelationKind::Sequel,
+                Some("PREQUEL") => RelationKind::Prequel,
+                Some("PARENT") => RelationKind::Parent,
+                Some("SIDE_STORY") => RelationKind::SideStory,
+                Some("ADAPTATION" | "SOURCE") => RelationKind::Adaptation,
+                Some("ALTERNATIVE") => RelationKind::Alternative,
+                _ => RelationKind::Other,
+            };
+            obs.add_relation(
+                &edge["relationType"],
+                relation,
+                "media",
+                &edge["node"]["id"],
+            );
         }
         Ok(())
     }
@@ -84,6 +98,7 @@ impl Projection for NativeProjection {
         matches!((kind, target), ("ANIME" | "media", "episode")).then_some(TargetDescriptor {
             dimensions: &[("episode", DimensionRole::Ordinal)],
             comparable: true,
+            extras: &[],
         })
     }
 
@@ -115,10 +130,16 @@ impl Projection for NativeProjection {
         target: &Identifier,
     ) -> Result<(bool, Vec<Unit>)> {
         let complete = self.complete(obs, target.as_str());
+        let payload = &record.payload;
         let count = self
             .observed_count(obs, record, target.as_str())
             .unwrap_or_default();
-        Ok((complete, sequence(target, count)?))
+        let mut units = sequence(target, count)?;
+        let duration = payload["duration"].as_u64().and_then(|n| n.checked_mul(60));
+        for unit in &mut units {
+            unit.details.duration_seconds = duration;
+        }
+        Ok((complete, units))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {

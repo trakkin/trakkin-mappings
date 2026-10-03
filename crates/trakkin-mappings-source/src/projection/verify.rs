@@ -93,21 +93,38 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
     }
 
     fn selection_inputs(&self, selection: &Selection) -> Option<Vec<Input>> {
-        let root = &selection.root;
+        let target = selection.selector.as_ref().map(|selector| &selector.target);
+        self.structure_inputs(&selection.root, target)
+    }
+
+    pub fn structure_inputs(
+        &self,
+        root: &NativeRef,
+        target: Option<&Identifier>,
+    ) -> Option<Vec<Input>> {
         let present = self.observations.get(root)?.as_ref().ok()?.as_ref();
         let mut inputs = vec![Input {
             source: root.namespace().into(),
             key: observation_key(root).ok()?,
             revision: present.map(|record| record.revision),
         }];
-        if let Some(selector) = &selection.selector {
-            let (structure, read) = self
-                .structures
-                .get(&(root.clone(), selector.target.clone()))?;
+        if let Some(target) = target {
+            let (structure, read) = self.structures.get(&(root.clone(), target.clone()))?;
             structure.as_ref().ok()?;
             inputs.extend(read.iter().cloned());
         }
         Some(inputs)
+    }
+
+    pub fn structure(
+        &mut self,
+        root: &NativeRef,
+        target: &Identifier,
+    ) -> Result<Structure, String> {
+        let key = observation_key(root).map_err(|error| error.to_string())?;
+        self.built(root, &key, target)
+            .cloned()
+            .map_err(|finding| finding.message)
     }
 
     fn built(

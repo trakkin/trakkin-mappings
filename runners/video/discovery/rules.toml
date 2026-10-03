@@ -3,11 +3,13 @@ date_match_tags = ["animation"]
 
 [[rules]]
 name = "identifier"
+strategy = "pairs"
 query = "generic/identifier.sql"
 priority = 100
 
 [[rules]]
 name = "match"
+strategy = "pairs"
 query = "generic/match.sql"
 priority = 60
 
@@ -19,3 +21,8 @@ bias = -10.322
 weights = { equal = 2.516, native = 3.126, near = 3.32, prefix = 7.545, tags = 1.276, title = 3.305, unique = 4.055, within = 1.539 }
 commit = 0.85
 propose = 0.6
+
+[[rules]]
+name = "structure"
+strategy = "align"
+priority = 40

@@ -39,9 +39,14 @@ pub(crate) async fn run_rules(
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<Vec<RuleRun>> {
     prepare(conn, ruleset, catalog).await?;
-    let total = ruleset.rules.len();
+    let queried = ruleset
+        .rules
+        .iter()
+        .filter(|rule| rule.query().is_some())
+        .collect::<Vec<_>>();
+    let total = queried.len();
     let mut runs = Vec::with_capacity(total);
-    for rule in &ruleset.rules {
+    for rule in queried {
         progress(Progress {
             stage: Stage::Matching,
             rule: Some(rule.name.clone()),
@@ -137,7 +142,7 @@ async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Resul
     } else {
         "DISTINCT ON (a, b)"
     };
-    let sql = &rule.query;
+    let sql = rule.query().expect("only queried rules are fetched");
     let query = format!(
         "WITH {SCOPE}, rule AS ({sql})
          SELECT {distinct} a, b, fields, tier, features

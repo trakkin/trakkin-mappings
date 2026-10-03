@@ -12,11 +12,11 @@ use super::{
     session::{Session, Transaction},
 };
 
-const ITEM_STATEMENTS: [&str; 4] = [
+const ITEM_STATEMENTS: [&str; 5] = [
     "INSERT INTO ingestion.item(source,key,revision,digest,reference,kind,media_class,shape,
-        parent,first_date,last_date,facts)
+        parent,first_date,last_date,structure_hash,facts)
      SELECT $1,input.key,input.revision,input.digest,f->>'reference',f->>'kind',f->>'media_class',f->>'shape',
-        f->>'parent',(f->>'first_date')::date,(f->>'last_date')::date,f->'facts'
+        f->>'parent',(f->>'first_date')::date,(f->>'last_date')::date,f->>'structure_hash',f->'facts'
      FROM jsonb_to_recordset($2) AS input(key text,revision bigint,digest text,item jsonb),
         LATERAL (SELECT input.item AS f) item",
     "INSERT INTO ingestion.item_title(source,key,position,kind,title,normalized,media_class,first_date)
@@ -31,6 +31,10 @@ const ITEM_STATEMENTS: [&str; 4] = [
     "INSERT INTO ingestion.item_link(source,key,reference,field)
      SELECT $1,input.key,l.value->>'reference',l.value->>'field'
      FROM jsonb_to_recordset($2) AS input(key text,item jsonb), jsonb_array_elements(input.item->'links') AS l",
+    "INSERT INTO ingestion.item_relation(source,key,position,kind,label,reference)
+     SELECT $1,input.key,r.position,r.value->>'kind',r.value->>'label',r.value->>'reference'
+     FROM jsonb_to_recordset($2) AS input(key text,item jsonb),
+        jsonb_array_elements(input.item->'relations') WITH ORDINALITY AS r(value,position)",
 ];
 
 pub struct NativeIndexer {

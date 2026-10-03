@@ -1,6 +1,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     num::NonZeroUsize,
+    sync::Arc,
 };
 
 use anyhow::Result;
@@ -15,10 +16,11 @@ use crate::{
     Accepted, Progress, Stage,
     catalog::Catalog,
     claim::{self, Claim},
+    extent::Extent,
     patch::Unavailable,
     rules::Tier,
     statement::owned,
-    verify::{Mapping, Verification},
+    verify::{Excluded, Mapping, Verification},
 };
 
 const BATCH: usize = 64;
@@ -37,6 +39,8 @@ pub(crate) struct Discovered {
     pub left: NativeRef,
     pub right: NativeRef,
     pub tier: Tier,
+    pub group: usize,
+    pub endpoints: Vec<NativeRef>,
 }
 
 #[derive(Default)]
@@ -45,6 +49,7 @@ pub(crate) struct Selection {
     pub accepted: BTreeMap<String, Accepted>,
     pub verified: Verification,
     pub unavailable: Unavailable,
+    evidence: Vec<(usize, Claim)>,
 }
 
 type Rank = (String, Tier, u8, i64);
@@ -62,7 +67,15 @@ pub(crate) struct Occupancy {
 #[derive(Default)]
 struct Admission {
     occupancy: Occupancy,
+    owners: Vec<Vec<usize>>,
     admitted: HashSet<Digest>,
+    bundle: Option<Bundle>,
+}
+
+struct Bundle {
+    key: Arc<str>,
+    members: Vec<Mapping>,
+    vetoed: bool,
 }
 
 impl Context<'_> {
@@ -73,6 +86,18 @@ impl Context<'_> {
             done,
             total,
         });
+    }
+}
+
+impl Selection {
+    pub fn evidence(self) -> Vec<Claim> {
+        self.evidence
+            .into_iter()
+            .map(|(index, mut claim)| {
+                claim.tier = self.mappings[index].tier;
+                claim
+            })
+            .collect()
     }
 }
 
@@ -160,6 +185,12 @@ impl Occupancy {
     }
 }
 
+pub(crate) fn endpoints(mapping: &Discovered) -> impl Iterator<Item = &NativeRef> {
+    [&mapping.left, &mapping.right]
+        .into_iter()
+        .chain(&mapping.endpoints)
+}
+
 pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Selection> {
     let catalog = context.catalog;
     let mut selection = Selection::default();
@@ -187,55 +218,139 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
             let size = batch.len();
             let resolved = batch
                 .into_iter()
-                .filter_map(|claim| Mapping::resolve(catalog, context.snapshot, claim))
+                .map(|claim| {
+                    (
+                        claim.bundle.clone(),
+                        Mapping::resolve(catalog, context.snapshot, claim),
+                    )
+                })
                 .collect::<Vec<_>>();
             let mut checker = Checker::new(reader).pinned(pins);
-            checker.prefetch(resolved.iter().map(|mapping| &mapping.record))?;
+            checker.prefetch(
+                resolved
+                    .iter()
+                    .filter_map(|(_, mapping)| mapping.as_ref().ok())
+                    .map(|mapping| &mapping.record),
+            )?;
             let checked = resolved
                 .into_iter()
-                .map(|mapping| {
-                    let findings = checker.check(&mapping.record);
-                    (mapping, findings)
+                .map(|(bundle, mapping)| {
+                    let checked = mapping.map(|mapping| {
+                        let findings = checker.check(&mapping.record);
+                        (mapping, findings)
+                    });
+                    (bundle, checked)
                 })
                 .collect::<Vec<_>>();
             Ok((size, checked))
         },
         |(size, results)| {
-            for (mapping, findings) in results {
-                if checked.insert(mapping.fingerprint.clone()) {
-                    selection.verified.record(&mapping.id, &findings);
-                    for finding in findings.iter().filter(|finding| finding.unavailable()) {
-                        selection
-                            .unavailable
-                            .structure(finding.reference.clone(), finding.target.clone());
+            for (bundle, result) in results {
+                let member = match result {
+                    Err(excluded) => Err(excluded),
+                    Ok((mapping, findings)) => {
+                        if checked.insert(mapping.fingerprint.clone()) {
+                            selection.verified.record(&mapping.id, &findings);
+                            for finding in findings.iter().filter(|finding| finding.unavailable()) {
+                                selection
+                                    .unavailable
+                                    .structure(finding.reference.clone(), finding.target.clone());
+                            }
+                        }
+                        if findings.iter().all(Finding::informational) {
+                            Ok(mapping)
+                        } else {
+                            Err(Excluded::Conflict)
+                        }
                     }
-                }
-                if findings.iter().all(Finding::informational) {
-                    admission.admit(&mut selection, catalog, mapping);
-                }
+                };
+                admission.offer(&mut selection, catalog, bundle, member);
             }
             verified += size;
             context.report(Stage::Verifying, verified, Some(total));
             Ok(())
         },
     )?;
+    admission.flush(&mut selection, catalog);
     Ok(selection)
 }
 
 impl Admission {
-    fn admit(&mut self, selection: &mut Selection, catalog: &Catalog, mapping: Mapping) {
-        if self.admitted.contains(&mapping.fingerprint) {
+    fn offer(
+        &mut self,
+        selection: &mut Selection,
+        catalog: &Catalog,
+        key: Option<Arc<str>>,
+        member: Result<Mapping, Excluded>,
+    ) {
+        let Some(key) = key else {
+            self.flush(selection, catalog);
+            if let Ok(mapping) = member {
+                self.admit(selection, catalog, vec![mapping]);
+            }
             return;
+        };
+        if self.bundle.as_ref().is_some_and(|bundle| bundle.key != key) {
+            self.flush(selection, catalog);
         }
-        let sides = Occupancy::sides(catalog, &mapping.meaning);
-        let claim = &mapping.claim;
+        let bundle = self.bundle.get_or_insert_with(|| Bundle {
+            key,
+            members: Vec::new(),
+            vetoed: false,
+        });
+        match member {
+            Ok(mapping) => bundle.members.push(mapping),
+            Err(Excluded::Duplicate) => {}
+            Err(Excluded::Conflict) => bundle.vetoed = true,
+        }
+    }
+
+    fn flush(&mut self, selection: &mut Selection, catalog: &Catalog) {
+        if let Some(bundle) = self.bundle.take()
+            && !bundle.vetoed
+            && !bundle.members.is_empty()
+        {
+            self.admit(selection, catalog, bundle.members);
+        }
+    }
+
+    fn admit(&mut self, selection: &mut Selection, catalog: &Catalog, mut members: Vec<Mapping>) {
+        let mut seen = HashSet::new();
+        members.retain(|mapping| {
+            !self.admitted.contains(&mapping.fingerprint)
+                && seen.insert(mapping.fingerprint.clone())
+        });
+        let (follows, mut members): (Vec<_>, Vec<_>) = members
+            .into_iter()
+            .partition(|mapping| mapping.claim.follows);
+        let sides = members
+            .iter()
+            .map(|mapping| Occupancy::sides(catalog, &mapping.meaning))
+            .collect::<Vec<_>>();
+        members.extend(follows.into_iter().filter(|mapping| {
+            self.occupancy
+                .blockers(&Occupancy::sides(catalog, &mapping.meaning))
+                .iter()
+                .all(Option::is_some)
+        }));
+        let fresh = members
+            .iter()
+            .map(|mapping| mapping.fingerprint.clone())
+            .collect::<Vec<_>>();
+        let Some(head) = members.first() else {
+            return;
+        };
+        let claim = &head.claim;
         let rank = (
             claim.rule.name.to_string(),
             claim.published(),
             claim.extent.specificity(),
-            claim.rule.priority,
+            claim.priority,
         );
-        let blockers = self.occupancy.blockers(&sides);
+        let blockers = sides
+            .iter()
+            .flat_map(|sides| self.occupancy.blockers(sides))
+            .collect::<Vec<_>>();
         let mut tier = claim.published();
         if !blockers.is_empty() {
             if !blockers
@@ -246,32 +361,54 @@ impl Admission {
             }
             tier = Tier::Propose;
             for owner in blockers.into_iter().flatten() {
-                selection.mappings[owner].tier = Tier::Propose;
+                for &index in &self.owners[owner] {
+                    selection.mappings[index].tier = Tier::Propose;
+                }
             }
         }
-        self.occupancy.occupy(sides, rank);
-        self.admitted.insert(mapping.fingerprint);
-        let left = catalog.rows[claim.a].reference.clone();
-        let right = catalog.rows[claim.b].reference.clone();
-        let (a, b) = (left.namespace(), right.namespace());
-        selection
-            .accepted
-            .entry(format!(
-                "{} {} \u{2194} {}",
-                claim.rule.name,
-                a.min(b),
-                a.max(b)
-            ))
-            .or_default()
-            .record(&mapping.id, || Ok(mapping.record.authored_statement()))
-            .expect("validated mapping");
-        selection.mappings.push(Discovered {
-            text: mapping.record.format(),
-            tier,
-            id: mapping.id,
-            left,
-            right,
-        });
+        self.occupancy
+            .occupy(sides.into_iter().flatten().collect(), rank);
+        self.admitted.extend(fresh);
+        let first = selection.mappings.len();
+        self.owners.push((first..first + members.len()).collect());
+        for mapping in members {
+            let claim = &mapping.claim;
+            if !matches!(claim.extent, Extent::Statement { .. }) {
+                selection
+                    .evidence
+                    .push((selection.mappings.len(), claim.clone()));
+            }
+            let left = catalog.rows[claim.a].reference.clone();
+            let right = catalog.rows[claim.b].reference.clone();
+            let (a, b) = (left.namespace(), right.namespace());
+            let accepted = selection
+                .accepted
+                .entry(format!(
+                    "{} {} \u{2194} {}",
+                    claim.rule.name,
+                    a.min(b),
+                    a.max(b)
+                ))
+                .or_default();
+            accepted
+                .record(&mapping.id, || Ok(mapping.record.authored_statement()))
+                .expect("validated mapping");
+            selection.mappings.push(Discovered {
+                text: mapping.record.format(),
+                tier,
+                group: first,
+                endpoints: mapping
+                    .record
+                    .statement()
+                    .selections()
+                    .filter(|s| s.root != left && s.root != right)
+                    .map(|s| s.root.clone())
+                    .collect(),
+                id: mapping.id,
+                left,
+                right,
+            });
+        }
     }
 }
 
@@ -338,21 +475,28 @@ mod tests {
     }
 
     #[test]
-    fn equal_rivals_are_proposed_and_weaker_ones_are_left_out() {
+    fn bundled_placements_are_accepted_together() {
         let catalog = Catalog::new(vec![
-            item("a://film/1", Shape::Single, None),
-            item("a://film/2", Shape::Single, None),
-            item("b://film/1", Shape::Single, None),
-            item("b://film/2", Shape::Single, None),
+            item("a://show/1", Shape::Run, Some(2)),
+            item("a://show/2", Shape::Run, Some(2)),
+            item("b://series/1", Shape::Container, Some(8)),
+            item("a://show/3", Shape::Run, Some(2)),
         ]);
-        let mapping = |rule_name: &str, a: usize, b: usize| {
+        let mapping = |rule_name: &str, a: usize, left: &str, right: &str| {
             let claim = Claim {
                 a,
-                b,
+                b: 2,
                 rule: rule(rule_name),
-                fields: std::sync::Arc::from([]),
+                fields: Arc::from([]),
                 tier: Tier::Commit,
-                extent: crate::extent::Extent::Whole,
+                priority: 40,
+                extent: Extent::Statement {
+                    left: left.to_owned(),
+                    relation: trakkin_mappings_language::Relation::Eq,
+                    right: right.to_owned(),
+                },
+                bundle: None,
+                follows: false,
             };
             let record = parse_record(&claim.text(&catalog), Default::default()).unwrap();
             let meaning = evaluate(&record, &mut EvaluationBudget::default()).unwrap();
@@ -364,40 +508,199 @@ mod tests {
                 meaning,
             }
         };
+        let show = |n: usize| format!("\"a://show/{n}\" :: episode(episode=1..2)");
+        let series = |target: &str, season: &str| {
+            format!("\"b://series/1\" :: {target}({target}=1..2, season=\"{season}\")")
+        };
         let mut selection = Selection::default();
         let mut admission = Admission::default();
-        for (rule, a, b) in [
-            ("identifier", 0, 2),
-            ("match", 1, 2),
-            ("match", 1, 3),
-            ("match", 1, 3),
-        ] {
-            admission.admit(&mut selection, &catalog, mapping(rule, a, b));
-        }
-        let tiers = |selection: &Selection| {
+        admission.admit(
+            &mut selection,
+            &catalog,
+            vec![mapping("match", 1, &show(2), &series("special", "1"))],
+        );
+        let key = |key: &str| Some(Arc::<str>::from(key));
+        let mut offer = |key, member| admission.offer(&mut selection, &catalog, key, member);
+        offer(
+            key("blocked"),
+            Ok(mapping("structure", 0, &show(1), &series("episode", "1"))),
+        );
+        offer(
+            key("blocked"),
+            Ok(mapping("structure", 0, &show(1), &series("special", "1"))),
+        );
+        offer(
+            key("vetoed"),
+            Ok(mapping("structure", 0, &show(1), &series("episode", "3"))),
+        );
+        offer(key("vetoed"), Err(Excluded::Conflict));
+        offer(
+            key("revived"),
+            Ok(mapping("structure", 3, &show(3), &series("episode", "3"))),
+        );
+        offer(
+            None,
+            Ok(mapping("structure", 3, &show(3), &series("episode", "3"))),
+        );
+        offer(
+            key("accepted"),
+            Ok(mapping("structure", 0, &show(1), &series("episode", "2"))),
+        );
+        offer(key("accepted"), Err(Excluded::Duplicate));
+        offer(
+            key("accepted"),
+            Ok(mapping("structure", 0, &show(1), &series("special", "2"))),
+        );
+        admission.flush(&mut selection, &catalog);
+        assert_eq!(
             selection
                 .mappings
                 .iter()
-                .map(|mapping| (mapping.left.to_string(), mapping.tier))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            tiers(&selection),
+                .map(|mapping| (mapping.tier, mapping.text.contains("special")))
+                .collect::<Vec<_>>(),
             [
-                ("a://film/1".to_owned(), Tier::Commit),
-                ("a://film/2".to_owned(), Tier::Commit)
+                (Tier::Commit, true),
+                (Tier::Commit, false),
+                (Tier::Commit, false),
+                (Tier::Commit, true),
             ]
         );
+        assert!(
+            selection.mappings[1].text.contains("a://show/3"),
+            "{}",
+            selection.mappings[1].text
+        );
+        for order in [[1, 2], [2, 1]] {
+            let mut admission = Admission::default();
+            let mut tied = Selection::default();
+            for n in order {
+                admission.admit(
+                    &mut tied,
+                    &catalog,
+                    vec![
+                        mapping("structure", n - 1, &show(n), &series("episode", "1")),
+                        mapping("structure", n - 1, &show(n), &series("special", "1")),
+                    ],
+                );
+            }
+            assert_eq!(tied.mappings.len(), 4);
+            assert!(tied.mappings.iter().all(|m| m.tier == Tier::Propose));
+            assert_eq!(tied.mappings[0].group, tied.mappings[1].group);
+            assert_ne!(tied.mappings[0].group, tied.mappings[2].group);
+        }
+        let lead = Claim {
+            extent: Extent::Contained,
+            ..mapping("match", 0, &show(1), &series("episode", "1")).claim
+        };
+        assert_eq!((lead.tier, lead.published()), (Tier::Commit, Tier::Propose));
+    }
+
+    #[test]
+    fn identities_follow_their_placement_and_yield_only_to_people() {
+        let catalog = Catalog::new(vec![
+            item("a://show/1", Shape::Run, Some(2)),
+            item("b://series/1", Shape::Container, Some(8)),
+            item("b://film/1", Shape::Single, None),
+            item("a://show/2", Shape::Run, Some(2)),
+        ]);
+        let mapping = |a: usize, b: usize, left: &str, right: &str, follows: bool| {
+            let claim = Claim {
+                a,
+                b,
+                rule: rule("structure"),
+                fields: Arc::from([]),
+                tier: Tier::Commit,
+                priority: 40,
+                extent: Extent::Statement {
+                    left: left.to_owned(),
+                    relation: trakkin_mappings_language::Relation::Eq,
+                    right: right.to_owned(),
+                },
+                bundle: None,
+                follows,
+            };
+            let record = parse_record(&claim.text(&catalog), Default::default()).unwrap();
+            let meaning = evaluate(&record, &mut EvaluationBudget::default()).unwrap();
+            Mapping {
+                id: record.assertion_id(),
+                fingerprint: meaning.fingerprint(),
+                claim,
+                record,
+                meaning,
+            }
+        };
+        let season = |n: u32| format!("\"b://series/1\" :: season(season={n})");
+        let episodes =
+            |n: u32| format!("\"b://series/1\" :: episode(season=\"{n}\", episode=1..2)");
         let mut selection = Selection::default();
         let mut admission = Admission::default();
-        for a in [0, 1] {
-            admission.admit(&mut selection, &catalog, mapping("match", a, 2));
+        let human = Occupancy::sides(
+            &catalog,
+            &meaning(&format!("\"a://show/2\" <=> {}", season(2))),
+        );
+        for (key, intervals) in human {
+            admission
+                .occupancy
+                .spans
+                .entry(key)
+                .or_default()
+                .extend(intervals.into_iter().map(|interval| (interval, None)));
         }
+        admission.admit(
+            &mut selection,
+            &catalog,
+            vec![mapping(0, 2, "\"a://show/1\"", "\"b://film/1\"", false)],
+        );
+        admission.admit(
+            &mut selection,
+            &catalog,
+            vec![
+                mapping(
+                    0,
+                    1,
+                    "\"a://show/1\" :: episode(episode=1..2)",
+                    &episodes(1),
+                    false,
+                ),
+                mapping(0, 1, "\"a://show/1\"", &season(1), true),
+            ],
+        );
+        admission.admit(
+            &mut selection,
+            &catalog,
+            vec![
+                mapping(
+                    3,
+                    1,
+                    "\"a://show/2\" :: episode(episode=1..2)",
+                    &episodes(3),
+                    false,
+                ),
+                mapping(3, 1, "\"a://show/2\"", &season(2), true),
+            ],
+        );
+        admission.admit(
+            &mut selection,
+            &catalog,
+            vec![mapping(0, 2, "\"a://show/1\"", "\"b://film/1\"", false)],
+        );
         assert_eq!(
-            tiers(&selection),
+            selection
+                .mappings
+                .iter()
+                .map(|mapping| (mapping.text.trim().rsplit('\n').next().unwrap().to_owned(), mapping.tier))
+                .collect::<Vec<_>>(),
             [
-                ("a://film/1".to_owned(), Tier::Propose),
-                ("a://film/2".to_owned(), Tier::Propose)
+                ("a://show/1 <=> b://film/1".to_owned(), Tier::Commit),
+                (
+                    "a://show/1 :: episode(episode=1..2) <=> b://series/1 :: episode(episode=1..2, season=1)".to_owned(),
+                    Tier::Commit
+                ),
+                ("a://show/1 <=> b://series/1 :: season(season=1)".to_owned(), Tier::Commit),
+                (
+                    "a://show/2 :: episode(episode=1..2) <=> b://series/1 :: episode(episode=1..2, season=3)".to_owned(),
+                    Tier::Commit
+                ),
             ]
         );
     }

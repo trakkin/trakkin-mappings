@@ -2,6 +2,7 @@ use trakkin_mappings_corpus::DISCOVERED;
 use trakkin_mappings_language::{
     Annotation, Argument, Identifier, NativeRef, Polarity, Record, Relation,
 };
+use trakkin_mappings_source::projection::Unit;
 
 pub(crate) fn discovered(
     rule: &Identifier,
@@ -26,6 +27,63 @@ pub(crate) fn quote(value: &str) -> String {
 pub(crate) fn axis(root: &NativeRef, target: &Identifier, end: Option<u64>) -> String {
     let end = end.map_or_else(String::new, |end| end.to_string());
     format!("{} :: {target}({target}=1..{end})", quote(root.as_str()))
+}
+
+pub(crate) fn window(
+    root: &NativeRef,
+    target: &Identifier,
+    mut units: &[&Unit],
+    open: bool,
+) -> Option<String> {
+    let root = quote(root.as_str());
+    let mut segments = Vec::new();
+    while let Some((first, tail)) = units.split_first() {
+        let start: i64 = first.at.get(target)?.parse().ok()?;
+        let same_segment = |unit: &Unit| {
+            unit.at.len() == first.at.len()
+                && first
+                    .at
+                    .iter()
+                    .all(|(name, value)| name == target || unit.at.get(name) == Some(value))
+        };
+        let mut last = start;
+        let mut count = 1;
+        for unit in tail.iter().take_while(|unit| same_segment(unit)) {
+            let position = unit.at.get(target)?.parse::<i64>().ok()?;
+            if last.checked_add(1) != Some(position) {
+                break;
+            }
+            last = position;
+            count += 1;
+        }
+        units = &units[count..];
+        let ordinal = if open && units.is_empty() {
+            format!("{start}..")
+        } else if start == last {
+            start.to_string()
+        } else {
+            format!("{start}..{last}")
+        };
+        let fields = first
+            .at
+            .iter()
+            .map(|(name, value)| {
+                let value = if name == target {
+                    ordinal.clone()
+                } else {
+                    quote(value)
+                };
+                format!("{name}={value}")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        segments.push(format!("{root} :: {target}({fields})"));
+    }
+    match segments.as_slice() {
+        [] => None,
+        [_] => segments.pop(),
+        _ => Some(format!("[{}]", segments.join(", "))),
+    }
 }
 
 pub(crate) fn owned(record: &Record) -> bool {

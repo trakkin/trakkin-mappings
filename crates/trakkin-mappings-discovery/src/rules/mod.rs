@@ -30,11 +30,24 @@ pub enum Tier {
 #[derive(Debug)]
 pub struct Rule {
     pub name: Identifier,
-    pub query: String,
+    pub strategy: Strategy,
     pub between: Option<[Namespace; 2]>,
     pub score: Option<Score>,
     pub priority: i64,
     pub timeout: Duration,
+}
+
+#[derive(Debug)]
+pub enum Strategy {
+    Pairs { query: String },
+    Align,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    Pairs,
+    Align,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -75,7 +88,9 @@ struct Registry {
 #[serde(deny_unknown_fields)]
 struct Entry {
     name: Identifier,
-    query: String,
+    strategy: Kind,
+    #[serde(default)]
+    query: Option<String>,
     #[serde(default)]
     between: Option<[Namespace; 2]>,
     #[serde(default)]
@@ -105,6 +120,13 @@ impl FromStr for Tier {
 }
 
 impl Rule {
+    pub fn query(&self) -> Option<&str> {
+        match &self.strategy {
+            Strategy::Pairs { query } => Some(query),
+            Strategy::Align => None,
+        }
+    }
+
     pub fn admits(&self, left: &NativeRef, right: &NativeRef) -> bool {
         self.between.as_ref().is_none_or(|[a, b]| {
             let (l, r) = (left.namespace(), right.namespace());
@@ -172,20 +194,32 @@ impl RuleSet {
             if let Some(score) = &entry.score {
                 score.check(&entry.name)?;
             }
-            let path = &entry.query;
-            if !relative_sql(path) {
-                bail!(
-                    "rule {} must name a .sql file inside the rules directory",
-                    entry.name
-                );
-            }
-            let query =
-                read(path)?.with_context(|| format!("rule {} names missing {path}", entry.name))?;
-            let query = query.trim().trim_end_matches(';').trim_end().to_owned();
-            ensure!(!query.is_empty(), "rule {} has an empty query", entry.name);
+            let strategy = match (entry.strategy, &entry.query) {
+                (Kind::Pairs, Some(path)) => {
+                    if !relative_sql(path) {
+                        bail!(
+                            "rule {} must name a .sql file inside the rules directory",
+                            entry.name
+                        );
+                    }
+                    let query = read(path)?
+                        .with_context(|| format!("rule {} names missing {path}", entry.name))?;
+                    let query = query.trim().trim_end_matches(';').trim_end().to_owned();
+                    ensure!(!query.is_empty(), "rule {} has an empty query", entry.name);
+                    Strategy::Pairs { query }
+                }
+                (Kind::Pairs, None) => bail!("rule {} needs a query", entry.name),
+                (Kind::Align, None) if entry.score.is_none() => Strategy::Align,
+                (Kind::Align, _) => {
+                    bail!(
+                        "rule {} aligns earlier claims and takes no query or score",
+                        entry.name
+                    )
+                }
+            };
             rules.push(Arc::new(Rule {
                 name: entry.name,
-                query,
+                strategy,
                 between: entry.between,
                 score: entry.score,
                 priority: entry.priority,
@@ -236,32 +270,32 @@ mod tests {
         write("a.sql", "SELECT 1;\n");
         for (registry, message) in [
             (
-                "engine = 2\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n",
+                "engine = 2\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\npriority=1\n",
                 "engine",
             ),
             (
-                "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n[rules.score.models.video]\nbias=0\nweights={x=1}\ncommit=0.9\npropose=0.5\n[rules.score.models.print]\nbias=0\nweights={y=1}\ncommit=0.9\npropose=0.5\n",
+                "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\npriority=1\n[rules.score.models.video]\nbias=0\nweights={x=1}\ncommit=0.9\npropose=0.5\n[rules.score.models.print]\nbias=0\nweights={y=1}\ncommit=0.9\npropose=0.5\n",
                 "every model weighs the same features",
             ),
             (
-                "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n[rules.score.models.'invalid class']\nbias=0\nweights={x=1}\ncommit=0.9\npropose=0.5\n",
+                "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\npriority=1\n[rules.score.models.'invalid class']\nbias=0\nweights={x=1}\ncommit=0.9\npropose=0.5\n",
                 "parse rules.toml",
             ),
             ("engine = 1\nrules = []\n", "no rules"),
             (
-                "engine = 1\n[[rules]]\nname='a'\nquery='../a.sql'\npriority=1\n",
+                "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='../a.sql'\npriority=1\n",
                 "inside the rules directory",
             ),
             (
-                "engine = 1\n[[rules]]\nname='a'\nquery='b.sql'\npriority=1\n",
+                "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='b.sql'\npriority=1\n",
                 "missing b.sql",
             ),
             (
-                "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n",
+                "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\npriority=1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\npriority=1\n",
                 "declared twice",
             ),
             (
-                "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\ntier='commit'\npriority=1\n",
+                "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\ntier='commit'\npriority=1\n",
                 "parse rules.toml",
             ),
         ] {
@@ -271,10 +305,10 @@ mod tests {
         }
         write(
             REGISTRY,
-            "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n",
+            "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\npriority=1\n",
         );
         let loaded = RuleSet::load(directory.path()).unwrap();
-        assert_eq!(loaded.rules[0].query, "SELECT 1");
+        assert_eq!(loaded.rules[0].query(), Some("SELECT 1"));
         assert!(loaded.rules[0].timeout.is_zero());
         let digest = loaded.digest();
         write("a.sql", "SELECT 1;\r\n");
@@ -286,7 +320,7 @@ mod tests {
         write("a+b/pair.sql", "SELECT 3");
         write(
             REGISTRY,
-            "engine = 1\n[[rules]]\nname='pair'\nquery='a+b/pair.sql'\nbetween=['b','a']\npriority=1\ntimeout_seconds=45\n",
+            "engine = 1\n[[rules]]\nstrategy='pairs'\nname='pair'\nquery='a+b/pair.sql'\nbetween=['b','a']\npriority=1\ntimeout_seconds=45\n",
         );
         let scoped = RuleSet::load(directory.path()).unwrap();
         let rule = &scoped.rules[0];
@@ -301,13 +335,13 @@ mod tests {
         );
         write(
             REGISTRY,
-            "engine = 1\n[[rules]]\nname='pair'\nquery='a+b/pair.sql'\nbetween=['a','a']\npriority=1\n",
+            "engine = 1\n[[rules]]\nstrategy='pairs'\nname='pair'\nquery='a+b/pair.sql'\nbetween=['a','a']\npriority=1\n",
         );
         let error = format!("{:#}", RuleSet::load(directory.path()).err().unwrap());
         assert!(error.contains("between two namespaces"), "{error}");
         write(
             REGISTRY,
-            "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n",
+            "engine = 1\n[[rules]]\nstrategy='pairs'\nname='a'\nquery='a.sql'\npriority=1\n",
         );
         write(
             EXAMPLES,

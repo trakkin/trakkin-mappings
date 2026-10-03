@@ -1,10 +1,14 @@
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
+use serde_json::Value;
 use trakkin_mappings_language::{Coordinates, Identifier, NativeRef};
 
-use super::{DimensionRole, Observation, State, native_parts, observation_key};
+use super::{DimensionRole, Observation, State, native_parts, observation_key, release_date};
 use crate::storage::{ObservationReader, Record};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -19,6 +23,44 @@ pub struct Structure {
 pub struct Unit {
     pub at: Coordinates,
     pub reference: Option<NativeRef>,
+    pub native_id: Option<String>,
+    #[serde(flatten)]
+    pub details: UnitDetails,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct UnitDetails {
+    pub titles: Vec<String>,
+    pub date: Option<String>,
+    pub duration_seconds: Option<u64>,
+}
+
+impl UnitDetails {
+    pub fn from_fields(
+        value: &Value,
+        title_fields: &[&str],
+        date: Option<&str>,
+        duration_seconds: Option<u64>,
+    ) -> Self {
+        let mut seen = BTreeSet::new();
+        let titles = title_fields
+            .iter()
+            .filter_map(|&key| value[key].as_str())
+            .filter(|title| !title.trim().is_empty())
+            .map(|title| title.chars().take(256).collect::<String>())
+            .filter(|title| seen.insert(title.clone()))
+            .collect();
+        Self {
+            titles,
+            date: date.and_then(release_date).map(str::to_owned),
+            duration_seconds: duration_seconds.filter(|&seconds| seconds > 0),
+        }
+    }
+
+    pub fn known(self) -> Option<Self> {
+        (!self.titles.is_empty() || self.date.is_some() || self.duration_seconds.is_some())
+            .then_some(self)
+    }
 }
 
 impl Unit {
@@ -26,6 +68,8 @@ impl Unit {
         Self {
             at,
             reference: None,
+            native_id: None,
+            details: UnitDetails::default(),
         }
     }
 }

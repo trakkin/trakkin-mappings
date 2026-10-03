@@ -9,7 +9,7 @@ use std::{
 
 use trakkin_mappings_source::{
     Phase, RunSummary, SyncOptions,
-    projection::{Observation, TitleKind, structure},
+    projection::{Observation, RelationKind, TitleKind, structural_fingerprint, structure},
     registry::install,
     storage::{PostgresStore, Record, with_observations},
     sync,
@@ -53,7 +53,7 @@ fn projects_localized_titles_search_fields_and_anime_level_references() {
         obs.poster_url.as_deref(),
         Some("https://cdn.anidb.net/images/main/123.jpg")
     );
-    assert_eq!(obs.relations[0].kind, "Sequel");
+    assert_eq!(obs.relations[0].normalized, RelationKind::Sequel);
     assert_eq!(
         obs.relations[0].reference.to_string(),
         "net.anidb://anime/2"
@@ -96,6 +96,26 @@ fn ambiguous_and_malformed_resources_do_not_become_identifier_matches() {
             .links
             .is_empty()
     );
+}
+
+#[test]
+fn alternate_movie_cuts_and_specials_do_not_invalidate_regular_episode_mappings() {
+    let fingerprint = |regular, alternate, special| {
+        let xml = format!(
+            r#"<anime id="1">
+            <type>Movie</type><episodecount>1</episodecount>
+            <titles><title type="main">Film</title></titles>
+            <episodes>
+              <episode id="{regular}"><epno type="1">1</epno></episode>
+              <episode id="{alternate}"><epno type="1">2</epno></episode>
+              <episode id="{special}"><epno type="2">S1</epno></episode>
+            </episodes>
+        </anime>"#
+        );
+        structural_fingerprint(DEFINITION.namespace, &record(&xml)).unwrap()
+    };
+    assert_eq!(fingerprint(1, 2, 3), fingerprint(1, 4, 5));
+    assert_ne!(fingerprint(1, 2, 3), fingerprint(4, 2, 3));
 }
 
 fn archive(entries: impl IntoIterator<Item = (String, String)>) -> Vec<u8> {
@@ -188,10 +208,14 @@ fn sync_orders_regular_episodes_without_filling_gaps_or_counting_extras() {
         assert_eq!(run.units.len(), 2);
         let unit = &run.units[0];
         assert_eq!(unit.at["episode"], "1");
+        assert_eq!(unit.native_id.as_deref(), Some("11"));
         assert_eq!(
             unit.reference.as_ref().unwrap().as_str(),
             "net.anidb://episode/11"
         );
+        assert_eq!(unit.details.titles, ["Beginning", "始まり"]);
+        assert_eq!(unit.details.duration_seconds, Some(1500));
+        assert_eq!(unit.details.date.as_deref(), Some("2020-01-01"));
         let run = structure(reader, &partial, &target)?;
         assert!(!run.complete);
         assert_eq!(run.units.len(), 2);

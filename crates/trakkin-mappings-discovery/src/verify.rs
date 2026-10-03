@@ -33,6 +33,12 @@ pub(crate) struct Mapping {
     pub fingerprint: Digest,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Excluded {
+    Duplicate,
+    Conflict,
+}
+
 impl Verification {
     pub(crate) fn record(&mut self, id: &Digest, findings: &[Finding]) {
         self.checked += 1;
@@ -85,14 +91,17 @@ pub fn verify(
 }
 
 impl Mapping {
-    pub fn resolve(catalog: &Catalog, snapshot: &Snapshot, claim: Claim) -> Option<Self> {
-        let record = parse_record(&claim.text(catalog), Default::default()).ok()?;
+    pub fn resolve(catalog: &Catalog, snapshot: &Snapshot, claim: Claim) -> Result<Self, Excluded> {
+        let record = parse_record(&claim.text(catalog), Default::default())
+            .map_err(|_| Excluded::Conflict)?;
         let id = record.assertion_id();
         if snapshot.get(&id).is_some_and(|row| !owned(&row.record)) {
-            return None;
+            return Err(Excluded::Duplicate);
         }
-        let meaning = evaluate(&record, &mut EvaluationBudget::default()).ok()?;
-        fits(snapshot, &meaning).then(|| Self {
+        let meaning =
+            evaluate(&record, &mut EvaluationBudget::default()).map_err(|_| Excluded::Conflict)?;
+        check_neighborhood(snapshot, &meaning)?;
+        Ok(Self {
             fingerprint: meaning.fingerprint(),
             claim,
             id,
@@ -102,7 +111,7 @@ impl Mapping {
     }
 }
 
-fn fits(snapshot: &Snapshot, candidate: &Meaning) -> bool {
+fn check_neighborhood(snapshot: &Snapshot, candidate: &Meaning) -> Result<(), Excluded> {
     let mut pending = candidate
         .left
         .iter()
@@ -118,15 +127,14 @@ fn fits(snapshot: &Snapshot, candidate: &Meaning) -> bool {
                 continue;
             }
             let existing = row.evaluated();
-            if existing.operator.polarity == Polarity::Assert
-                && matches!(
-                    compare_meanings(candidate, &existing),
-                    Comparison::DuplicateMeaning
-                        | Comparison::IncompatibleAlignment
-                        | Comparison::OverlappingCoverage
-                )
-            {
-                return false;
+            if existing.operator.polarity == Polarity::Assert {
+                match compare_meanings(candidate, &existing) {
+                    Comparison::DuplicateMeaning => return Err(Excluded::Duplicate),
+                    Comparison::IncompatibleAlignment | Comparison::OverlappingCoverage => {
+                        return Err(Excluded::Conflict);
+                    }
+                    _ => {}
+                }
             }
             pending.extend(
                 row.record
@@ -138,10 +146,13 @@ fn fits(snapshot: &Snapshot, candidate: &Meaning) -> bool {
             claims.insert(id.clone(), (0, existing));
         }
     }
-    if claims.is_empty() {
-        return true;
+    if !claims.is_empty() {
+        let generated = std::iter::once((1, candidate.clone()));
+        let resolved = resolve(claims.into_values().chain(generated), 200_000)
+            .map_err(|_| Excluded::Conflict)?;
+        if resolved.effective.last() != Some(&Some(candidate.clone())) {
+            return Err(Excluded::Conflict);
+        }
     }
-    let generated = std::iter::once((1, candidate.clone()));
-    resolve(claims.into_values().chain(generated), 200_000)
-        .is_ok_and(|resolved| resolved.effective.last() == Some(&Some(candidate.clone())))
+    Ok(())
 }

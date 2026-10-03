@@ -9,7 +9,7 @@ use trakkin_mappings_language::{Digest, Identifier, NativeRef, Selection};
 use crate::{
     catalog::Catalog,
     rules::Tier,
-    select::{Discovered, Occupancy},
+    select::{Discovered, Occupancy, endpoints},
     statement::owned,
 };
 
@@ -63,6 +63,10 @@ impl Unavailable {
 
     pub fn structure(&mut self, root: NativeRef, target: Option<Identifier>) {
         self.0.insert((root, target));
+    }
+
+    pub fn append(&mut self, other: &mut Self) {
+        self.0.append(&mut other.0);
     }
 
     pub fn len(&self) -> usize {
@@ -175,7 +179,7 @@ pub(crate) async fn decisions(
         }
     }
     for mapping in mappings {
-        roots.extend([mapping.left.clone(), mapping.right.clone()]);
+        roots.extend(endpoints(mapping).cloned());
     }
     let evidence = endpoint_evidence(conn, roots, catalog.pins.revisions()).await?;
     let endpoint = |root: &NativeRef| evidence.get(root).copied().unwrap_or(Proof::Missing);
@@ -203,9 +207,9 @@ pub(crate) async fn decisions(
             held = true;
         }
     }
-    let mut proofs = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for mapping in mappings {
-        let mut proof = endpoint(&mapping.left).max(endpoint(&mapping.right));
+        let mut proof = endpoints(mapping).map(endpoint).max().unwrap();
         if held || unavailable.len() > 0 {
             let record =
                 trakkin_mappings_language::parse_record(&mapping.text, Default::default())?;
@@ -218,7 +222,8 @@ pub(crate) async fn decisions(
                 }
             }
         }
-        proofs.insert(&mapping.id, proof);
+        let group = groups.entry(mapping.group).or_insert(Proof::Live);
+        *group = proof.max(*group);
     }
     let mut patch = Patch::default();
     let mut changes = Vec::new();
@@ -231,7 +236,7 @@ pub(crate) async fn decisions(
         let current = snapshot.get(id);
         let candidate = candidates.get(id).copied();
         let proof = match candidate {
-            Some(mapping) => proofs[&mapping.id],
+            Some(mapping) => groups[&mapping.group],
             None => prior_proof(&current.as_ref().expect("prior assertion").record),
         };
         let mut action = decide(

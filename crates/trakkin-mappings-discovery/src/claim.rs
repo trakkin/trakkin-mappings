@@ -1,6 +1,6 @@
 use std::{cmp::Reverse, sync::Arc};
 
-use trakkin_mappings_language::Argument;
+use trakkin_mappings_language::{Argument, Relation};
 
 use crate::{
     catalog::Catalog,
@@ -16,7 +16,10 @@ pub(crate) struct Claim {
     pub rule: Arc<Rule>,
     pub fields: Arc<[Argument]>,
     pub tier: Tier,
+    pub priority: i64,
     pub extent: Extent,
+    pub bundle: Option<Arc<str>>,
+    pub follows: bool,
 }
 
 impl Claim {
@@ -31,6 +34,18 @@ impl Claim {
             Extent::Ordinal { target, end } => {
                 (axis(a, target, *end), "<=>", axis(b, target, *end))
             }
+            Extent::Statement {
+                left,
+                relation,
+                right,
+            } => (
+                left.clone(),
+                match relation {
+                    Relation::Eq => "<=>",
+                    Relation::Implies => "=>",
+                },
+                right.clone(),
+            ),
         };
         statement::discovered(&self.rule.name, &self.fields, &left, operator, &right)
     }
@@ -46,20 +61,71 @@ impl Claim {
         (
             self.published(),
             Reverse(self.extent.specificity()),
-            Reverse(self.rule.priority),
+            Reverse(self.priority),
         )
     }
 }
 
 pub(crate) fn order(claims: &mut [Claim]) {
     claims.sort_unstable_by(|x, y| {
-        (x.rank(), &x.rule.name, x.a, x.b, &x.extent, &x.fields).cmp(&(
-            y.rank(),
-            &y.rule.name,
-            y.a,
-            y.b,
-            &y.extent,
-            &y.fields,
-        ))
+        (
+            x.rank(),
+            &x.rule.name,
+            x.a,
+            x.b,
+            &x.bundle,
+            &x.extent,
+            &x.fields,
+        )
+            .cmp(&(
+                y.rank(),
+                &y.rule.name,
+                y.a,
+                y.b,
+                &y.bundle,
+                &y.extent,
+                &y.fields,
+            ))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use trakkin_mappings_source::projection::Shape;
+
+    use super::*;
+    use crate::testing::{item, rule};
+
+    #[test]
+    fn statements_render_either_relation_with_their_evidence() {
+        let catalog = Catalog::new(vec![
+            item("a://show/1", Shape::Run, Some(2)),
+            item("b://series/1", Shape::Container, Some(4)),
+        ]);
+        let claim = |relation| Claim {
+            a: 0,
+            b: 1,
+            rule: rule("structure"),
+            fields: Arc::from([]),
+            tier: Tier::Commit,
+            priority: 40,
+            extent: Extent::Statement {
+                left: "a://show/1".into(),
+                relation,
+                right: "b://series/1 :: season(season=1)".into(),
+            },
+            bundle: None,
+            follows: false,
+        };
+        assert!(
+            claim(Relation::Implies)
+                .text(&catalog)
+                .ends_with("a://show/1 => b://series/1 :: season(season=1)\n")
+        );
+        assert!(
+            claim(Relation::Eq)
+                .text(&catalog)
+                .ends_with("a://show/1 <=> b://series/1 :: season(season=1)\n")
+        );
+    }
 }

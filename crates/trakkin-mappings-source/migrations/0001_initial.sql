@@ -179,6 +179,7 @@ CREATE TABLE ingestion.item (
     first_date date,
     last_date date,
     digest text NOT NULL,
+    structure_hash text NOT NULL,
     facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object'),
     PRIMARY KEY (source, key),
     FOREIGN KEY (source, key)
@@ -240,6 +241,17 @@ CREATE TABLE ingestion.item_link (
 
 CREATE INDEX item_link_reference ON ingestion.item_link (reference);
 
+CREATE TABLE ingestion.item_relation (
+    source text NOT NULL,
+    key text NOT NULL,
+    position integer NOT NULL,
+    kind text NOT NULL,
+    label text NOT NULL,
+    reference text NOT NULL,
+    PRIMARY KEY (source, key, position),
+    FOREIGN KEY (source, key)
+    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+);
 CREATE VIEW ingestion.current_native AS
 SELECT projection.*
 FROM ingestion.native_projection projection

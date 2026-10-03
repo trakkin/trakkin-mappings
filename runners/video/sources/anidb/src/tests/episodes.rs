@@ -111,10 +111,7 @@ fn newer_placement_moves_the_same_eid_and_keeps_evidence_and_numbering() {
         assert_eq!(specials.units.len(), 1);
         assert_eq!(specials.units[0].at["special"], "4");
         let regular = structure(reader, &replacement, &"episode".parse()?)?;
-        assert_eq!(
-            regular.units[0].reference.as_ref().unwrap().as_str(),
-            "net.anidb://episode/23694"
-        );
+        assert_eq!(regular.units[0].native_id.as_deref(), Some("23694"));
         Ok(())
     })
     .unwrap();

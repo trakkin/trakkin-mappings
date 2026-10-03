@@ -2990,6 +2990,7 @@ dependencies = [
  "tokio",
  "trakkin-mappings-cli",
  "trakkin-mappings-corpus",
+ "trakkin-mappings-discovery",
  "trakkin-mappings-source",
 ]
 

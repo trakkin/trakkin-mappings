@@ -5,6 +5,7 @@ use trakkin_mappings_corpus::{Edit, Patch, Snapshot};
 use trakkin_mappings_language::{Digest, domain_digest};
 
 use crate::{
+    align::Alignment,
     catalog::Catalog,
     pairs::RuleStats,
     patch::{Action, Change},
@@ -42,12 +43,14 @@ pub struct Report {
     pub verified: Verification,
     pub accepted: BTreeMap<String, Accepted>,
     pub rules: BTreeMap<String, RuleStats>,
+    pub alignment: BTreeMap<String, Alignment>,
     pub pins: BTreeMap<String, i64>,
 }
 
 pub(crate) struct Outcome<'a> {
     pub engine: Engine,
     pub rules: BTreeMap<String, RuleStats>,
+    pub alignment: BTreeMap<String, Alignment>,
     pub selection: &'a Selection,
     pub patch: &'a Patch,
 }
@@ -87,6 +90,7 @@ impl Report {
         let Outcome {
             engine,
             rules,
+            alignment,
             selection,
             patch,
         } = outcome;
@@ -119,6 +123,7 @@ impl Report {
             verified: selection.verified.clone(),
             accepted: selection.accepted.clone(),
             rules,
+            alignment,
             pins: catalog.pins.revisions().clone(),
         }
     }

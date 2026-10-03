@@ -74,6 +74,14 @@ impl Projection for NativeProjection {
         matches!(kind, "tv" | "movie").then(|| "video".parse().unwrap())
     }
 
+    fn date_meaning(&self, kind: &str) -> DateMeaning {
+        if kind == "movie" {
+            DateMeaning::Release
+        } else {
+            DateMeaning::FirstRelease
+        }
+    }
+
     fn targets(&self, kind: &str) -> &'static [&'static str] {
         match kind {
             "tv" => &["season", "episode"],
@@ -94,6 +102,7 @@ impl Projection for NativeProjection {
         Some(TargetDescriptor {
             dimensions,
             comparable: target == "episode",
+            extras: &[("season", "0")],
         })
     }
 
@@ -108,8 +117,9 @@ impl Projection for NativeProjection {
         let source = obs.reference.namespace();
         let mut units = Vec::new();
         let mut complete = true;
-        let mut add = |kind: &str, id: String, at| -> Result<()> {
+        let mut add = |kind: &str, id: String, at, entry| -> Result<()> {
             let mut unit = Unit::new(at);
+            unit.details = member_details(entry);
             unit.reference = Some(format!("{source}://{kind}/{id}").parse()?);
             units.push(unit);
             Ok(())
@@ -125,6 +135,7 @@ impl Projection for NativeProjection {
                             "season",
                             id.to_string(),
                             coords(&[("season", number.to_string())]),
+                            row,
                         )?;
                     } else {
                         complete = false;
@@ -196,6 +207,7 @@ impl Projection for NativeProjection {
                                     ("season", number.to_string()),
                                     ("episode", episode.to_string()),
                                 ]),
+                                row,
                             )?;
                         } else {
                             complete = false;
@@ -206,6 +218,45 @@ impl Projection for NativeProjection {
             _ => bail!("unsupported target {target}"),
         }
         Ok((complete, units))
+    }
+
+    fn structural_routes(&self, kind: &str, record: &Record) -> Value {
+        let payload = &record.payload;
+        match kind {
+            "tv" => {
+                let mut routes: Vec<_> = entries(&payload["seasons"])
+                    .map(|season| {
+                        serde_json::json!([
+                            season["id"],
+                            season["season_number"],
+                            season["episode_count"]
+                        ])
+                    })
+                    .collect();
+                routes.sort_unstable_by_key(Value::to_string);
+                Value::Array(routes)
+            }
+            "season" => serde_json::json!([
+                payload["season_number"],
+                entries(&payload["episodes"])
+                    .map(|row| serde_json::json!([
+                        row["id"],
+                        row["season_number"],
+                        row["episode_number"],
+                        row["air_date"],
+                        row["runtime"]
+                    ]))
+                    .collect::<Vec<_>>(),
+                payload["episode_listing_disagreements"]
+            ]),
+            "episode" => serde_json::json!([
+                payload["show_id"],
+                record.metadata["season_id"],
+                payload["season_number"],
+                payload["episode_number"]
+            ]),
+            _ => Value::Null,
+        }
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
@@ -276,4 +327,15 @@ fn poster_url(path: &str) -> Option<String> {
         return None;
     }
     public_https_url(&format!("https://image.tmdb.org/t/p/w500/{file}"))
+}
+
+fn member_details(payload: &Value) -> UnitDetails {
+    UnitDetails::from_fields(
+        payload,
+        &["name"],
+        payload["air_date"].as_str(),
+        payload["runtime"]
+            .as_u64()
+            .and_then(|minutes| minutes.checked_mul(60)),
+    )
 }

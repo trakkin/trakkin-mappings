@@ -25,6 +25,7 @@ tempfile.workspace = true
 tokio.workspace = true
 trakkin-mappings-cli = { workspace = true, features = ["testing"] }
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
+trakkin-mappings-discovery.workspace = true
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
 
 [workspace]
@@ -61,6 +62,7 @@ tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["io-util", "macros", "rt-multi-thread", "time"] }
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
 trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
+trakkin-mappings-discovery = { path = "../../crates/trakkin-mappings-discovery" }
 trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 

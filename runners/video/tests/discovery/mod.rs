@@ -1,4 +1,5 @@
 mod collection;
+mod publication;
 mod server;
 
 use std::path::Path;

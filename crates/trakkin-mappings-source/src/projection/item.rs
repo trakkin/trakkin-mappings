@@ -6,7 +6,9 @@ use serde_json::{Map, Value};
 use trakkin_mappings_language::{Identifier, NativeRef};
 use unicode_normalization::UnicodeNormalization;
 
-use super::{DimensionRole, MediaClass, Observation, TitleKind, native_parts};
+use super::{
+    DimensionRole, MediaClass, Observation, RelationKind, TitleKind, native_parts, structure_hash,
+};
 use crate::storage::Record;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -47,10 +49,19 @@ pub struct Item {
     pub parent: Option<NativeRef>,
     pub first_date: Option<String>,
     pub last_date: Option<String>,
+    pub structure_hash: String,
     pub facts: Map<String, Value>,
     pub titles: Vec<ItemTitle>,
     pub targets: BTreeMap<Identifier, ItemTarget>,
     pub links: Vec<Link>,
+    pub relations: Vec<ItemRelation>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct ItemRelation {
+    pub kind: RelationKind,
+    pub label: String,
+    pub reference: NativeRef,
 }
 
 impl Observation<'_> {
@@ -95,6 +106,7 @@ impl Observation<'_> {
             parent: self.parent.clone(),
             first_date: self.first_date.clone(),
             last_date: self.last_date.clone(),
+            structure_hash: structure_hash(projection, self, record)?,
             facts: self.facts.clone(),
             titles: self
                 .titles
@@ -110,6 +122,15 @@ impl Observation<'_> {
                 .collect(),
             targets,
             links: self.links.clone(),
+            relations: self
+                .relations
+                .iter()
+                .map(|r| ItemRelation {
+                    kind: r.normalized,
+                    label: r.kind.into(),
+                    reference: r.reference.clone(),
+                })
+                .collect(),
         }))
     }
 }

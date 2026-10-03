@@ -1,4 +1,4 @@
-use trakkin_mappings_language::Identifier;
+use trakkin_mappings_language::{Identifier, Relation};
 use trakkin_mappings_source::projection::{ItemTarget, Shape};
 
 use crate::catalog::Item;
@@ -11,6 +11,11 @@ pub(crate) enum Extent {
         target: Identifier,
         end: Option<u64>,
     },
+    Statement {
+        left: String,
+        relation: Relation,
+        right: String,
+    },
 }
 
 impl Extent {
@@ -19,6 +24,7 @@ impl Extent {
             Self::Contained => 0,
             Self::Whole => 1,
             Self::Ordinal { .. } => 2,
+            Self::Statement { .. } => 3,
         }
     }
 }
@@ -60,6 +66,13 @@ fn final_count(target: &ItemTarget) -> Option<u64> {
         .then_some(target.count)
         .flatten()
         .filter(|&count| count > 0)
+}
+
+pub(crate) fn admits(target: &ItemTarget, end: Option<u64>) -> bool {
+    match end {
+        Some(end) => target.count == Some(end),
+        None => final_count(target).is_none(),
+    }
 }
 
 pub(crate) fn span(left: &ItemTarget, right: &ItemTarget) -> Option<Option<u64>> {

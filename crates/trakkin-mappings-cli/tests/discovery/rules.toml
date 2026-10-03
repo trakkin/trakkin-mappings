@@ -1,6 +1,6 @@
 engine = 1
 
 [[rules]]
-name = "identifier"
-query = "generic/identifier.sql"
-priority = 100
+name = "structure"
+strategy = "align"
+priority = 40

@@ -34,6 +34,10 @@ pub trait Projection: Sync {
         None
     }
 
+    fn date_meaning(&self, _kind: &str) -> DateMeaning {
+        DateMeaning::FirstRelease
+    }
+
     fn targets(&self, kind: &str) -> &'static [&'static str];
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor>;
@@ -59,6 +63,10 @@ pub trait Projection: Sync {
         target: &Identifier,
     ) -> Result<(bool, Vec<Unit>)>;
 
+    fn structural_routes(&self, _kind: &str, _record: &Record) -> Value {
+        Value::Null
+    }
+
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)>;
 }
 
@@ -76,6 +84,26 @@ fn native_parts(reference: &NativeRef) -> Result<(&'static SourceDefinition, &st
 pub fn observation_key(reference: &NativeRef) -> Result<String> {
     let (source, kind, id) = native_parts(reference)?;
     source.key(kind, id)
+}
+
+pub fn structural_fingerprint(source: &str, record: &Record) -> Result<String> {
+    let source = definition(source).context("unmirrored namespace")?;
+    let (kind, id) = source.key_parts(&record.key)?;
+    let reference = source.reference(kind, id)?;
+    let observation = Observation::project(&reference, record)?;
+    structure_hash(source.projection, &observation, record)
+}
+
+fn structure_hash(
+    projection: &dyn Projection,
+    observation: &Observation<'_>,
+    record: &Record,
+) -> Result<String> {
+    crate::content_hash(&serde_json::json!({
+        "state": observation.state, "parent": observation.parent,
+        "routes": projection.structural_routes(observation.kind.unwrap_or_default(), record),
+        "counts": observation.counts, "status": observation.status,
+    }))
 }
 
 fn related_reference(

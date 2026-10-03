@@ -43,7 +43,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         applied["commit"],
         git(directory, &["rev-parse", "HEAD"]).trim()
     );
-    assert_eq!(applied["add"], 4);
+    assert_eq!(applied["add"], 6);
     assert!(git(directory, &["status", "--porcelain"]).is_empty());
     let trailers = git(directory, &["log", "-1", "--format=%(trailers:only)"]);
     for (key, field) in [("Engine", "engine"), ("Rules", "ruleset")] {

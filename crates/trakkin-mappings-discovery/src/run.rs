@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc};
+use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc, time::Instant};
 
 use anyhow::{Result, ensure};
 use sqlx::{Connection, PgConnection, PgPool};
@@ -6,13 +6,15 @@ use trakkin_mappings_corpus::{Corpus, PatchLimits, Snapshot};
 use trakkin_mappings_language::Identifier;
 
 use crate::{
+    align::{self, Alignment},
     catalog::Catalog,
+    extent::Extent,
     pairs,
     pairs::RuleStats,
-    patch,
+    patch::{self, Unavailable},
     report::{Outcome, Report, RuleCheck},
     rules::{
-        RuleSet,
+        RuleSet, Strategy,
         engine::{self, RuleRun},
         examples,
     },
@@ -35,6 +37,7 @@ pub struct Options {
 pub enum Stage {
     Loading,
     Matching,
+    Aligning,
     Verifying,
     Staging,
     Publishing,
@@ -48,7 +51,11 @@ pub struct Progress {
     pub total: Option<usize>,
 }
 
-type Discovery = (Selection, BTreeMap<String, RuleStats>);
+type Discovery = (
+    Selection,
+    BTreeMap<String, RuleStats>,
+    BTreeMap<String, Alignment>,
+);
 
 impl Progress {
     fn stage(stage: Stage) -> Self {
@@ -88,6 +95,7 @@ impl fmt::Display for Stage {
         formatter.write_str(match self {
             Self::Loading => "Loading source records",
             Self::Matching => "Matching records",
+            Self::Aligning => "Aligning structures",
             Self::Verifying => "Verifying mappings",
             Self::Staging => "Preparing changes",
             Self::Publishing => "Publishing Git candidate",
@@ -110,6 +118,7 @@ pub async fn run(
     let (catalog, runs) = find(&mut conn, &snapshot, &options.rules, &*progress).await?;
     let engine = Engine::for_pins(&catalog.pins);
     let url = url.to_owned();
+    let rules = options.rules.clone();
     let connections = options.connections;
     let notify = progress.clone();
     let (catalog, snapshot, discovered) = trakkin_mappings_source::registry::blocking(move || {
@@ -120,11 +129,11 @@ pub async fn run(
             snapshot: &snapshot,
             progress: &*progress,
         };
-        let discovered = discover(&context, runs)?;
+        let discovered = discover(&context, &rules, runs)?;
         Ok::<_, anyhow::Error>((catalog, snapshot, discovered))
     })
     .await??;
-    let (selection, rules) = discovered;
+    let (selection, rules, alignment) = discovered;
     notify(Progress::stage(Stage::Staging));
     let mut tx = conn.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -148,6 +157,7 @@ pub async fn run(
     let outcome = Outcome {
         engine,
         rules,
+        alignment,
         selection: &selection,
         patch: &patch,
     };
@@ -161,15 +171,46 @@ pub async fn run(
     Ok(report)
 }
 
-fn discover(context: &Context, runs: Vec<RuleRun>) -> Result<Discovery> {
+fn discover(context: &Context, ruleset: &RuleSet, runs: Vec<RuleRun>) -> Result<Discovery> {
+    let mut runs = runs.into_iter();
     let mut claims = Vec::new();
     let mut stats = BTreeMap::new();
-    for run in runs {
-        let (found, rule_stats) = pairs::claims(context.catalog, &run);
-        claims.extend(found);
-        stats.insert(run.rule.name.to_string(), rule_stats);
+    let mut alignment = BTreeMap::new();
+    let mut unavailable = Unavailable::default();
+    for rule in &ruleset.rules {
+        match rule.strategy {
+            Strategy::Pairs { .. } => {
+                let run = runs.next().expect("every pairs rule was queried");
+                let (found, rule_stats) = pairs::claims(context.catalog, &run);
+                claims.extend(found);
+                stats.insert(rule.name.to_string(), rule_stats);
+            }
+            Strategy::Align => {
+                let started = Instant::now();
+                let settled = claims
+                    .iter()
+                    .filter(|claim| claim.extent != Extent::Contained)
+                    .cloned()
+                    .collect();
+                let evidence = select::select(context, settled)?.evidence();
+                let before = claims.len();
+                let mut refined = align::refine(context, rule, evidence, &mut claims)?;
+                unavailable.append(&mut refined.unavailable);
+                alignment.insert(rule.name.to_string(), refined.alignment);
+                stats.insert(
+                    rule.name.to_string(),
+                    RuleStats {
+                        claims: claims.len().saturating_sub(before),
+                        seconds: started.elapsed().as_secs_f64(),
+                        ..RuleStats::default()
+                    },
+                );
+            }
+        }
     }
-    Ok((select::select(context, claims)?, stats))
+    let mut selection = select::select(context, claims)?;
+    selection.unavailable.append(&mut unavailable);
+    Ok((selection, stats, alignment))
 }
 
 pub async fn check_rules(

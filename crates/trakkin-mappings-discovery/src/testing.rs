@@ -6,7 +6,7 @@ use trakkin_mappings_source::projection::{ItemTarget, Shape};
 use crate::{
     catalog::Item,
     rules::{
-        Rule, Tier,
+        Rule, Strategy, Tier,
         engine::{Pair, RuleRun},
     },
 };
@@ -19,8 +19,10 @@ pub(crate) fn item(root: &str, shape: Shape, episodes: Option<u64>) -> Item {
     };
     Item {
         reference: root.parse().unwrap(),
+        kind: "work".into(),
         media_class: "video".parse().unwrap(),
         shape,
+        first_date: "2025-01-01".parse().ok(),
         targets: episodes
             .map(|count| {
                 (
@@ -35,6 +37,8 @@ pub(crate) fn item(root: &str, shape: Shape, episodes: Option<u64>) -> Item {
             })
             .into_iter()
             .collect(),
+        names: vec![],
+        sequence: vec![],
     }
 }
 
@@ -48,7 +52,9 @@ pub(crate) fn ongoing(root: &str, episodes: Option<u64>) -> Item {
 pub(crate) fn rule(name: &str) -> Arc<Rule> {
     Arc::new(Rule {
         name: name.parse().unwrap(),
-        query: String::new(),
+        strategy: Strategy::Pairs {
+            query: String::new(),
+        },
         between: None,
         score: None,
         priority: 50,

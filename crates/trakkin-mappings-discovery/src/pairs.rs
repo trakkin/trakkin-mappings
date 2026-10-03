@@ -37,7 +37,10 @@ pub(crate) fn claim(catalog: &Catalog, run: &RuleRun, pair: &Pair) -> Outcome {
         rule: run.rule.clone(),
         fields: pair.fields.clone(),
         tier: pair.tier,
+        priority: run.rule.priority,
         extent,
+        bundle: None,
+        follows: false,
     };
     let (low, high) = (a.min(b), a.max(b));
     let extents = extent::between(&catalog.rows[low], &catalog.rows[high]);
