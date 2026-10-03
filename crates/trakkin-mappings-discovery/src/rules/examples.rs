@@ -98,6 +98,8 @@ mod tests {
             reason: None,
         };
         let ruleset = RuleSet {
+            as_of: chrono::NaiveDate::default(),
+            date_match_tags: Vec::new(),
             rules: runs.iter().map(|run| run.rule.clone()).collect(),
             examples: vec![
                 example(["b://show/1", "a://show/1"], Expectation::Match),

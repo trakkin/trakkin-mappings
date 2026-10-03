@@ -71,7 +71,7 @@ fn all_six_types_are_addressable_but_only_regular_episodes_drive_matching() {
     let reference = DEFINITION.reference_for_key(&raw.key).unwrap();
     let obs = Observation::project(&reference, &raw).unwrap();
     assert!(obs.item(&raw).unwrap().is_none());
-    assert_eq!(obs.titles, ["Beginning", "始まり"]);
+    assert_eq!(obs.title_texts(), ["Beginning", "始まり"]);
     assert_eq!(obs.first_date.as_deref(), Some("2020-01-01"));
     let fields = &obs.fields;
     assert_eq!(fields["update"], "2024-05-10");

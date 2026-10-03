@@ -32,7 +32,8 @@ pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<Projec
         .filter(|observation| observation.state == State::Present);
     let titles = present
         .into_iter()
-        .flat_map(|obs| obs.titles.iter().copied())
+        .flat_map(|obs| &obs.titles)
+        .map(|title| title.text)
         .filter(|text| text.len() <= 1024 && !text.contains('\0'))
         .collect::<Vec<_>>();
     let search_text = titles.join(" ");
@@ -109,20 +110,28 @@ mod tests {
     fn projected_fields_and_matching_inputs_are_independent() {
         crate::testing::fixture::install();
         let source = definition("example.left").unwrap();
-        let project = |title| {
+        let project = |title, tags| {
             let record = crate::testing::record(
                 "item:1",
-                json!({"id":1,"kind":"show","title":title,"format":"TV","episodes":12}),
+                json!({"id":1,"kind":"show","title":title,"format":"TV","tags":tags,"episodes":12}),
             );
             let row = materialize(source.namespace, &record).unwrap();
             (Value::Object(row.fields), row.item.unwrap())
         };
-        let (fields, item) = project("Spider-Man");
-        let (_, renamed) = project("Spider Man");
+        let (fields, mut item) = project("Spider-Man", json!(["live"]));
+        let (retagged, mut updated) = project("Spider-Man", json!(["animation"]));
+        let (_, mut renamed) = project("Spider Man", json!(["live"]));
         assert_eq!(
             fields,
             json!({"title":"Spider-Man","format":"TV","episode_count":12})
         );
+        assert_eq!(retagged, fields);
+        assert_eq!(item.facts["tags"], json!(["live"]));
+        assert_eq!(updated.facts["tags"], json!(["animation"]));
+        item.facts.clear();
+        updated.facts.clear();
+        renamed.facts.clear();
+        assert_eq!(item, updated);
         assert_ne!(item, renamed);
     }
 }

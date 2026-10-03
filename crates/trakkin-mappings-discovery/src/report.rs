@@ -28,6 +28,7 @@ pub struct Report {
     pub engine: Digest,
     pub projections: BTreeMap<String, String>,
     pub changes: Vec<Change>,
+    pub as_of: String,
     pub deferred: usize,
     pub ruleset: Digest,
     pub base: String,
@@ -98,6 +99,7 @@ impl Report {
             .collect::<Vec<_>>();
         published.sort_unstable();
         Self {
+            as_of: ruleset.as_of.to_string(),
             engine: engine.fingerprint,
             projections: engine.projections,
             changes: Vec::new(),

@@ -41,15 +41,24 @@ impl Projection for NativeProjection {
             obs.number("episode_duration_minutes", &payload["duration"]);
             obs.source_url = Some(format!("https://anilist.co/anime/{id}"));
             obs.add_count("episode", payload["episodes"].as_u64());
+            obs.fact("tags", vec!["animation"]);
             if let Some(id) = payload["idMal"].as_u64().filter(|&id| id > 0) {
                 obs.add_link(&format!("net.myanimelist://anime/{id}"), "idMal");
             }
         }
         let title = &payload["title"];
-        obs.title("title_romaji", title["romaji"].as_str());
-        obs.title("title_english", title["english"].as_str());
-        obs.title("title_native", title["native"].as_str());
-        obs.add_titles(aliases(payload, &["synonyms"]));
+        obs.title(
+            "title_romaji",
+            TitleKind::Romanized,
+            title["romaji"].as_str(),
+        );
+        obs.title(
+            "title_english",
+            TitleKind::English,
+            title["english"].as_str(),
+        );
+        obs.title("title_native", TitleKind::Native, title["native"].as_str());
+        obs.add_titles(TitleKind::Alias, aliases(payload, &["synonyms"]));
         for edge in payload["relations"]["edges"]
             .as_array()
             .into_iter()

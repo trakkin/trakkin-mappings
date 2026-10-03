@@ -14,13 +14,13 @@ use super::{
 
 const ITEM_STATEMENTS: [&str; 4] = [
     "INSERT INTO ingestion.item(source,key,revision,digest,reference,kind,media_class,shape,
-        parent,first_date)
+        parent,first_date,last_date,facts)
      SELECT $1,input.key,input.revision,input.digest,f->>'reference',f->>'kind',f->>'media_class',f->>'shape',
-        f->>'parent',(f->>'first_date')::date
+        f->>'parent',(f->>'first_date')::date,(f->>'last_date')::date,f->'facts'
      FROM jsonb_to_recordset($2) AS input(key text,revision bigint,digest text,item jsonb),
         LATERAL (SELECT input.item AS f) item",
-    "INSERT INTO ingestion.item_title(source,key,position,title,normalized,media_class,first_date)
-     SELECT $1,input.key,t.position,t.value->>'text',t.value->>'normalized',
+    "INSERT INTO ingestion.item_title(source,key,position,kind,title,normalized,media_class,first_date)
+     SELECT $1,input.key,t.position,t.value->>'kind',t.value->>'text',t.value->>'normalized',
         input.item->>'media_class',(input.item->>'first_date')::date
      FROM jsonb_to_recordset($2) AS input(key text,item jsonb),
         jsonb_array_elements(input.item->'titles') WITH ORDINALITY AS t(value,position)",
@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn indexer_rewrites_items_only_when_they_change() {
+    fn indexer_rewrites_items_only_when_their_facts_change() {
         crate::testing::fixture::install();
         let database = Database::start();
         let url = database.url.as_str();

@@ -9,7 +9,7 @@ use std::{
 
 use trakkin_mappings_source::{
     Phase, RunSummary, SyncOptions,
-    projection::{Observation, structure},
+    projection::{Observation, TitleKind, structure},
     registry::install,
     storage::{PostgresStore, Record, with_observations},
     sync,
@@ -44,9 +44,10 @@ fn projects_localized_titles_search_fields_and_anime_level_references() {
     let reference = DEFINITION.reference_for_key(&record.key).unwrap();
     let obs = Observation::project(&reference, &record).unwrap();
     assert_eq!(
-        obs.titles,
+        obs.title_texts(),
         ["Hoshi & Tsuki", "Stars and Moon", "星と月", "Alias"]
     );
+    assert_eq!(obs.titles[0].kind, TitleKind::Romanized);
     assert_eq!(obs.source_url.as_deref(), Some("https://anidb.net/anime/1"));
     assert_eq!(
         obs.poster_url.as_deref(),

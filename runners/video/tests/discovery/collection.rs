@@ -174,18 +174,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     fs::create_dir(strict.path().join("discovery")).unwrap();
     fs::write(
         strict.path().join("discovery/rules.toml"),
-        config.replace("generic/match.sql", "titles.sql"),
-    )
-    .unwrap();
-    fs::write(
-        strict.path().join("discovery/titles.sql"),
-        "SELECT a.reference AS left_ref, b.reference AS right_ref,
-             ARRAY['title'] AS fields, 'propose' AS tier
-         FROM scoped_title AS l
-         INNER JOIN scoped_title AS r USING (normalized)
-         INNER JOIN scoped_item AS a ON (l.source, l.key) = (a.source, a.key)
-         INNER JOIN scoped_item AS b ON (r.source, r.key) = (b.source, b.key)
-         WHERE l.source < r.source",
+        config.replace("commit = 0.85", "commit = 1.0"),
     )
     .unwrap();
     let strict_commit = || {

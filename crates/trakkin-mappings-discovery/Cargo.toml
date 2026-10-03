@@ -11,10 +11,11 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { workspace = true, features = ["macros", "runtime-tokio"] }
+sqlx = { workspace = true, features = ["json", "macros", "runtime-tokio"] }
 tokio.workspace = true
 toml.workspace = true
 trakkin-mappings-corpus.workspace = true

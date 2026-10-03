@@ -177,7 +177,9 @@ CREATE TABLE ingestion.item (
     shape text NOT NULL,
     parent text,
     first_date date,
+    last_date date,
     digest text NOT NULL,
+    facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object'),
     PRIMARY KEY (source, key),
     FOREIGN KEY (source, key)
     REFERENCES ingestion.projections (source, key) ON DELETE CASCADE
@@ -191,6 +193,7 @@ CREATE TABLE ingestion.item_title (
     source text NOT NULL,
     key text NOT NULL,
     position integer NOT NULL,
+    kind text NOT NULL,
     title text NOT NULL,
     normalized text COLLATE "C" NOT NULL,
     media_class text NOT NULL,
@@ -207,6 +210,10 @@ CREATE INDEX item_title_normalized ON ingestion.item_title (
 CREATE INDEX item_title_source ON ingestion.item_title (
     source, media_class, normalized
 ) INCLUDE (key);
+
+CREATE INDEX item_title_native ON ingestion.item_title (
+    normalized, media_class, first_date
+) INCLUDE (source, key) WHERE kind = 'native';
 
 CREATE TABLE ingestion.item_target (
     source text NOT NULL,

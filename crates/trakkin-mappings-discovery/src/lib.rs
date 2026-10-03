@@ -17,7 +17,7 @@ pub use pairs::RuleStats;
 pub use patch::{Action, Change, Proof};
 pub use report::{Accepted, Report, RuleCheck};
 pub use rules::{
-    ENGINE, Example, Expectation, Rule, RuleSet, Tier,
+    ENGINE, Example, Expectation, Model, Rule, RuleSet, Score, Tier,
     examples::{ExampleOutcome, Observed},
 };
 pub use run::{Options, Progress, Stage, check_rules, run};

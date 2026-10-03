@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use trakkin_mappings_language::{Identifier, NativeRef};
 use unicode_normalization::UnicodeNormalization;
 
-use super::{DimensionRole, MediaClass, Observation, native_parts};
+use super::{DimensionRole, MediaClass, Observation, TitleKind, native_parts};
 use crate::storage::Record;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -26,6 +27,7 @@ pub struct ItemTarget {
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct ItemTitle {
+    pub kind: TitleKind,
     pub text: String,
     pub normalized: String,
 }
@@ -44,6 +46,8 @@ pub struct Item {
     pub shape: Shape,
     pub parent: Option<NativeRef>,
     pub first_date: Option<String>,
+    pub last_date: Option<String>,
+    pub facts: Map<String, Value>,
     pub titles: Vec<ItemTitle>,
     pub targets: BTreeMap<Identifier, ItemTarget>,
     pub links: Vec<Link>,
@@ -90,14 +94,17 @@ impl Observation<'_> {
             shape,
             parent: self.parent.clone(),
             first_date: self.first_date.clone(),
+            last_date: self.last_date.clone(),
+            facts: self.facts.clone(),
             titles: self
                 .titles
                 .iter()
-                .filter(|title| title.len() <= 256 && !title.contains('\0'))
+                .filter(|title| title.text.len() <= 256 && !title.text.contains('\0'))
                 .take(32)
                 .map(|title| ItemTitle {
-                    text: (*title).to_owned(),
-                    normalized: matching_title(title),
+                    kind: title.kind,
+                    text: title.text.to_owned(),
+                    normalized: matching_title(title.text),
                 })
                 .filter(|title| !title.normalized.is_empty())
                 .collect(),

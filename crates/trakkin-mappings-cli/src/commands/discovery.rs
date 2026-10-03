@@ -38,6 +38,12 @@ pub struct Command {
         help = "Directory containing rules.toml and the SQL queries it runs. Only use rules you trust"
     )]
     rules: Option<PathBuf>,
+    #[arg(
+        long,
+        global = true,
+        help = "Evaluation date (YYYY-MM-DD); defaults to today's UTC date"
+    )]
+    as_of: Option<chrono::NaiveDate>,
     #[command(subcommand)]
     action: Action,
 }
@@ -67,7 +73,11 @@ impl Command {
             let path = self.rules.as_deref().context(
                 "Select trusted discovery software using --rules or TRAKKIN_MAPPINGS_RULES",
             )?;
-            Ok(Arc::new(RuleSet::load(path)?))
+            let mut set = RuleSet::load(path)?;
+            if let Some(date) = self.as_of {
+                set.as_of = date;
+            }
+            Ok(Arc::new(set))
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

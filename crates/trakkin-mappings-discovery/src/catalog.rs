@@ -19,6 +19,13 @@ pub(crate) struct Item {
     pub targets: Vec<(Identifier, ItemTarget)>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(crate) struct Side<'a> {
+    pub item: &'a str,
+    pub namespace: &'a str,
+    pub container: bool,
+}
+
 pub(crate) struct Catalog {
     pub rows: Vec<Item>,
     order: Vec<u32>,
@@ -87,6 +94,28 @@ impl Catalog {
             deferred: Vec::new(),
             classes: Vec::new(),
         }
+    }
+
+    pub fn shape(&self, reference: &NativeRef) -> Option<Shape> {
+        self.get(reference).map(|index| self.rows[index].shape)
+    }
+
+    pub fn media_class(&self, left: &NativeRef, right: &NativeRef) -> Option<MediaClass> {
+        let class = |reference| {
+            self.get(reference)
+                .map(|index| self.rows[index].media_class.clone())
+        };
+        class(left).filter(|own| class(right).as_ref() == Some(own))
+    }
+
+    pub fn side<'a>(&self, own: &'a NativeRef, other: &'a NativeRef) -> Option<Side<'a>> {
+        let (mine, theirs) = (self.shape(own), self.shape(other));
+        let receives = mine == Some(Shape::Container) && theirs == Some(Shape::Run);
+        (!receives).then(|| Side {
+            item: own.as_str(),
+            namespace: other.namespace(),
+            container: theirs == Some(Shape::Container),
+        })
     }
 
     pub fn get(&self, key: &NativeRef) -> Option<usize> {

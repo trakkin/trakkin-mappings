@@ -47,13 +47,26 @@ impl Projection for NativeProjection {
         obs.add_count("season", payload["number_of_seasons"].as_u64());
         obs.title(
             "name",
+            TitleKind::English,
             text_fields(payload, &["name", "title"]).find(|s| !s.trim().is_empty()),
         );
-        obs.add_titles(text_fields(payload, &["title"]));
-        obs.title("original_title", payload["original_title"].as_str());
-        obs.title("original_name", payload["original_name"].as_str());
+        obs.add_titles(TitleKind::English, text_fields(payload, &["title"]));
+        obs.title(
+            "original_title",
+            TitleKind::Native,
+            payload["original_title"].as_str(),
+        );
+        obs.title(
+            "original_name",
+            TitleKind::Native,
+            payload["original_name"].as_str(),
+        );
         obs.text("original_language", payload["original_language"].as_str());
         obs.number("runtime_minutes", &payload["runtime"]);
+        if let Some(genres) = payload["genres"].as_array() {
+            let animated = genres.iter().any(|genre| genre["id"] == 16);
+            obs.fact("tags", if animated { vec!["animation"] } else { vec![] });
+        }
         Ok(())
     }
 

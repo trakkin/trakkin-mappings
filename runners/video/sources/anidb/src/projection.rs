@@ -41,9 +41,14 @@ impl Projection for NativeProjection {
             let titles = &payload["titles"];
             obs.text("title_english", titles["en"].as_str());
             obs.text("title_native", text_fields(titles, NATIVE_LANGUAGES).next());
-            obs.add_titles(text_fields(titles, &["en"]));
-            obs.add_titles(text_fields(titles, NATIVE_LANGUAGES));
+            obs.add_titles(TitleKind::English, text_fields(titles, &["en"]));
+            obs.add_titles(TitleKind::Native, text_fields(titles, NATIVE_LANGUAGES));
             obs.add_titles(
+                TitleKind::Romanized,
+                text_fields(titles, &["x-jat", "x-zht", "x-kot"]),
+            );
+            obs.add_titles(
+                TitleKind::Alias,
                 titles
                     .as_object()
                     .into_iter()
@@ -52,6 +57,7 @@ impl Projection for NativeProjection {
             );
             return Ok(());
         }
+        obs.fact("tags", vec!["animation"]);
         obs.year = year(&payload["startdate"]);
         obs.first_date = payload["startdate"].as_str().map(str::to_owned);
         obs.last_date = payload["enddate"].as_str().map(str::to_owned);
@@ -121,10 +127,23 @@ impl Projection for NativeProjection {
 }
 
 fn add_titles<'a>(obs: &mut Observation<'a>, payload: &'a Value) {
-    obs.title("title", payload["title"].as_str());
-    obs.title("title_english", payload["title_english"].as_str());
-    obs.title("title_native", payload["title_native"].as_str());
-    obs.add_titles(aliases(payload, &["aliases"]));
+    let main = match payload["title_language"].as_str() {
+        Some("en") => TitleKind::English,
+        Some(lang) if lang.starts_with("x-") => TitleKind::Romanized,
+        _ => TitleKind::Native,
+    };
+    obs.title("title", main, payload["title"].as_str());
+    obs.title(
+        "title_english",
+        TitleKind::English,
+        payload["title_english"].as_str(),
+    );
+    obs.title(
+        "title_native",
+        TitleKind::Native,
+        payload["title_native"].as_str(),
+    );
+    obs.add_titles(TitleKind::Alias, aliases(payload, &["aliases"]));
 }
 
 fn poster_url(name: &str) -> Option<String> {

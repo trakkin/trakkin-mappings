@@ -2869,6 +2869,7 @@ name = "trakkin-mappings-discovery"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "futures-util",
  "serde",
  "serde_json",

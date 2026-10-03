@@ -5,8 +5,8 @@ use trakkin_mappings_language::Identifier;
 use crate::{
     Source,
     projection::{
-        DimensionRole, MediaClass, Observation, Projection, TargetDescriptor, Unit, coords,
-        sequence,
+        DimensionRole, MediaClass, Observation, Projection, TargetDescriptor, TitleKind, Unit,
+        coords, sequence,
     },
     registry::{Catalogue, SourceDefinition, numeric_key},
     storage::{ObservationReader, Record},
@@ -57,8 +57,12 @@ impl Projection for Fixture {
         observation.first_date = payload["first_date"].as_str().map(str::to_owned);
         observation.source_url = payload["source_url"].as_str().map(str::to_owned);
         observation.poster_url = payload["poster"].as_str().map(str::to_owned);
-        observation.title("title", payload["title"].as_str());
-        observation.title("native_title", payload["native_title"].as_str());
+        observation.title("title", TitleKind::English, payload["title"].as_str());
+        observation.title(
+            "native_title",
+            TitleKind::Native,
+            payload["native_title"].as_str(),
+        );
         observation.text("format", payload["format"].as_str());
         observation.add_count("episode", payload["episodes"].as_u64());
         observation.add_count("chapter", payload["chapters"].as_u64());
@@ -66,6 +70,9 @@ impl Projection for Fixture {
             if let Some(reference) = link.as_str() {
                 observation.add_link(reference, "links");
             }
+        }
+        if let Some(tags) = payload.get("tags") {
+            observation.fact("tags", tags.clone());
         }
         Ok(())
     }
@@ -156,7 +163,7 @@ impl Projection for Fixture {
             (
                 "item:1",
                 json!({"id":1,"kind":"film","title":"Film","first_date":"2025-01-01",
-                    "links":["example.registry://title/1"]}),
+                    "tags":["live"],"links":["example.registry://title/1"]}),
                 Value::Null,
             ),
             (

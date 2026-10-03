@@ -1,5 +1,8 @@
 pub(crate) mod engine;
 pub(crate) mod examples;
+pub(crate) mod score;
+
+pub use score::{Model, Score};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -29,6 +32,7 @@ pub struct Rule {
     pub name: Identifier,
     pub query: String,
     pub between: Option<[Namespace; 2]>,
+    pub score: Option<Score>,
     pub priority: i64,
     pub timeout: Duration,
 }
@@ -51,6 +55,8 @@ pub struct Example {
 }
 
 pub struct RuleSet {
+    pub as_of: chrono::NaiveDate,
+    pub date_match_tags: Vec<Identifier>,
     pub rules: Vec<Arc<Rule>>,
     pub examples: Vec<Example>,
     pub files: BTreeMap<String, String>,
@@ -60,6 +66,8 @@ pub struct RuleSet {
 #[serde(deny_unknown_fields)]
 struct Registry {
     engine: u32,
+    #[serde(default)]
+    date_match_tags: Vec<Identifier>,
     rules: Vec<Entry>,
 }
 
@@ -70,6 +78,8 @@ struct Entry {
     query: String,
     #[serde(default)]
     between: Option<[Namespace; 2]>,
+    #[serde(default)]
+    score: Option<Score>,
     priority: i64,
     #[serde(default)]
     timeout_seconds: u64,
@@ -159,6 +169,9 @@ impl RuleSet {
             if let Some([a, b]) = &entry.between {
                 ensure!(a != b, "rule {} must be between two namespaces", entry.name);
             }
+            if let Some(score) = &entry.score {
+                score.check(&entry.name)?;
+            }
             let path = &entry.query;
             if !relative_sql(path) {
                 bail!(
@@ -174,6 +187,7 @@ impl RuleSet {
                 name: entry.name,
                 query,
                 between: entry.between,
+                score: entry.score,
                 priority: entry.priority,
                 timeout: Duration::from_secs(entry.timeout_seconds),
             }));
@@ -193,6 +207,8 @@ impl RuleSet {
             bail!("an example names unknown rule {}", example.rule);
         }
         Ok(Self {
+            as_of: chrono::Utc::now().date_naive(),
+            date_match_tags: registry.date_match_tags,
             rules,
             examples,
             files,
@@ -222,6 +238,14 @@ mod tests {
             (
                 "engine = 2\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n",
                 "engine",
+            ),
+            (
+                "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n[rules.score.models.video]\nbias=0\nweights={x=1}\ncommit=0.9\npropose=0.5\n[rules.score.models.print]\nbias=0\nweights={y=1}\ncommit=0.9\npropose=0.5\n",
+                "every model weighs the same features",
+            ),
+            (
+                "engine = 1\n[[rules]]\nname='a'\nquery='a.sql'\npriority=1\n[rules.score.models.'invalid class']\nbias=0\nweights={x=1}\ncommit=0.9\npropose=0.5\n",
+                "parse rules.toml",
             ),
             ("engine = 1\nrules = []\n", "no rules"),
             (

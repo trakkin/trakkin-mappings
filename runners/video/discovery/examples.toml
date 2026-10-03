@@ -2,3 +2,15 @@
 rule = "match"
 expect = "match"
 pair = ["co.anilist://media/16498", "org.themoviedb://tv/1429"]
+
+[[examples]]
+rule = "match"
+expect = "match"
+pair = ["co.anilist://media/21519", "org.themoviedb://movie/372058"]
+reason = "TMDB dates Your Name by its festival premiere, weeks before its Japanese release"
+
+[[examples]]
+rule = "match"
+expect = "match"
+pair = ["co.anilist://media/127400", "org.themoviedb://tv/61628"]
+reason = "World Trigger's third season begins with the series' title and premiered as its season 3"

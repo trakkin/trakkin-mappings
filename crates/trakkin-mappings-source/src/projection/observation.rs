@@ -21,7 +21,8 @@ pub struct Observation<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub media_class: Option<MediaClass>,
     pub targets: &'static [&'static str],
-    pub titles: Vec<&'a str>,
+    #[serde(serialize_with = "title_texts")]
+    pub titles: Vec<Title<'a>>,
     pub first_date: Option<String>,
     pub last_date: Option<String>,
     pub year: Option<u64>,
@@ -36,7 +37,24 @@ pub struct Observation<'a> {
     pub source_url: Option<String>,
     pub poster_url: Option<String>,
     #[serde(skip)]
+    pub facts: Map<String, Value>,
+    #[serde(skip)]
     pub fields: Map<String, Value>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleKind {
+    Native,
+    Romanized,
+    English,
+    Alias,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Title<'a> {
+    pub kind: TitleKind,
+    pub text: &'a str,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,6 +99,7 @@ impl<'a> Observation<'a> {
             links: Vec::new(),
             source_url: None,
             poster_url: None,
+            facts: Map::new(),
             fields: Map::new(),
         };
         if record.deleted {
@@ -166,9 +185,13 @@ impl<'a> Observation<'a> {
         }
     }
 
-    pub fn title(&mut self, name: &str, value: Option<&'a str>) {
+    pub fn title(&mut self, name: &str, kind: TitleKind, value: Option<&'a str>) {
         self.text(name, value);
-        self.add_titles(value);
+        self.add_titles(kind, value);
+    }
+
+    pub fn fact(&mut self, name: &str, value: impl Into<Value>) {
+        self.facts.insert(name.into(), value.into());
     }
 
     pub fn add_count(&mut self, unit: &'static str, count: Option<u64>) {
@@ -177,12 +200,16 @@ impl<'a> Observation<'a> {
         }
     }
 
-    pub fn add_titles(&mut self, titles: impl IntoIterator<Item = &'a str>) {
-        for title in titles {
-            if !title.trim().is_empty() && !self.titles.contains(&title) {
-                self.titles.push(title);
+    pub fn add_titles(&mut self, kind: TitleKind, titles: impl IntoIterator<Item = &'a str>) {
+        for text in titles {
+            if !text.trim().is_empty() && !self.titles.iter().any(|title| title.text == text) {
+                self.titles.push(Title { kind, text });
             }
         }
+    }
+
+    pub fn title_texts(&self) -> Vec<&'a str> {
+        self.titles.iter().map(|title| title.text).collect()
     }
 
     pub fn add_relation(&mut self, label: &'a Value, kind: &str, id: &Value) {
@@ -195,4 +222,22 @@ impl<'a> Observation<'a> {
             });
         }
     }
+}
+
+impl TitleKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Romanized => "romanized",
+            Self::English => "english",
+            Self::Alias => "alias",
+        }
+    }
+}
+
+fn title_texts<S: serde::Serializer>(
+    titles: &[Title<'_>],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(titles.iter().map(|title| title.text))
 }

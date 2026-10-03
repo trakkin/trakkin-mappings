@@ -91,3 +91,26 @@ fn poster_paths_cannot_override_the_cdn_or_size() {
         );
     }
 }
+
+#[test]
+fn known_genres_state_whether_a_work_is_animated() {
+    install(&[source_tmdb::DEFINITION]);
+    let native = "org.themoviedb://movie/4".parse().unwrap();
+    let tags = |payload| {
+        let raw = record("movie:4", payload);
+        Observation::project(&native, &raw)
+            .unwrap()
+            .facts
+            .get("tags")
+            .cloned()
+    };
+    assert_eq!(
+        tags(json!({"id":4,"genres":[{"id":16,"name":"Animation"}]})),
+        Some(json!(["animation"]))
+    );
+    assert_eq!(
+        tags(json!({"id":4,"genres":[{"id":18,"name":"Drama"}]})),
+        Some(json!([]))
+    );
+    assert_eq!(tags(json!({"id":4})), None);
+}

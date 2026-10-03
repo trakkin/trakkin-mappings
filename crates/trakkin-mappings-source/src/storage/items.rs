@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::{Context, Result};
 use futures_util::TryStreamExt;
 use serde::de::{DeserializeOwned, IntoDeserializer, value::Error as ValueError};
-use sqlx::{PgConnection, Row, postgres::PgRow};
+use serde_json::{Map, Value};
+use sqlx::{PgConnection, Row, postgres::PgRow, types::Json};
 
 use crate::projection::{Item, ItemTarget, ItemTitle, Link};
 
@@ -18,7 +19,9 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
              media_class,
              shape,
              parent,
-             first_date::text AS first_date
+             first_date::text AS first_date,
+             last_date::text AS last_date,
+             facts
          FROM ingestion.item
          WHERE source = $1",
     )
@@ -31,7 +34,7 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
     drop(rows);
     attach(
         conn,
-        "SELECT key, title, normalized FROM ingestion.item_title
+        "SELECT key, kind, title, normalized FROM ingestion.item_title
          WHERE source = $1
          ORDER BY key, position",
         source,
@@ -39,6 +42,7 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
         &mut items,
         |item, row| {
             item.titles.push(ItemTitle {
+                kind: variant(row.try_get("kind")?)?,
                 text: row.try_get("title")?,
                 normalized: row.try_get("normalized")?,
             });
@@ -101,6 +105,8 @@ fn item(row: &PgRow) -> Result<Item> {
             .map(|parent| parent.parse())
             .transpose()?,
         first_date: row.try_get("first_date")?,
+        last_date: row.try_get("last_date")?,
+        facts: row.try_get::<Json<Map<String, Value>>, _>("facts")?.0,
         titles: Vec::new(),
         targets: BTreeMap::new(),
         links: Vec::new(),

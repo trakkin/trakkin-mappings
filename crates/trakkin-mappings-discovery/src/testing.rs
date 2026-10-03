@@ -50,6 +50,7 @@ pub(crate) fn rule(name: &str) -> Arc<Rule> {
         name: name.parse().unwrap(),
         query: String::new(),
         between: None,
+        score: None,
         priority: 50,
         timeout: Duration::from_secs(1),
     })

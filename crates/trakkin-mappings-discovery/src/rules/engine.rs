@@ -1,15 +1,15 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::TryStreamExt;
-use sqlx::{PgConnection, Row};
+use sqlx::{PgConnection, Row, types::Json};
 use trakkin_mappings_language::{Argument, Identifier, NativeRef};
 
-use super::{Rule, RuleSet, Tier};
+use super::{Rule, RuleSet, Score, Tier, score};
 use crate::{Progress, Stage, catalog::Catalog};
 
 const MAX_ROWS: usize = 5_000_000;
@@ -30,13 +30,15 @@ pub(crate) struct RuleRun {
     pub elapsed: Duration,
 }
 
+type Fetched = (Pair, Option<Vec<f64>>);
+
 pub(crate) async fn run_rules(
     conn: &mut PgConnection,
     ruleset: &RuleSet,
     catalog: &Catalog,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<Vec<RuleRun>> {
-    set_scope(conn, &catalog.pins, &catalog.classes).await?;
+    prepare(conn, ruleset, catalog).await?;
     let total = ruleset.rules.len();
     let mut runs = Vec::with_capacity(total);
     for rule in &ruleset.rules {
@@ -50,6 +52,17 @@ pub(crate) async fn run_rules(
     }
     set_local(conn, "statement_timeout", "0").await?;
     Ok(runs)
+}
+
+async fn prepare(conn: &mut PgConnection, ruleset: &RuleSet, catalog: &Catalog) -> Result<()> {
+    set_local(conn, "trakkin.as_of", &ruleset.as_of.to_string()).await?;
+    set_local(
+        conn,
+        "trakkin.date_match_tags",
+        &serde_json::to_string(&ruleset.date_match_tags)?,
+    )
+    .await?;
+    set_scope(conn, &catalog.pins, &catalog.classes).await
 }
 
 async fn set_scope(
@@ -94,7 +107,17 @@ async fn set_local(conn: &mut PgConnection, name: &str, value: &str) -> Result<(
 
 async fn run_rule(conn: &mut PgConnection, rule: Arc<Rule>, catalog: &Catalog) -> Result<RuleRun> {
     let started = Instant::now();
-    let pairs = fetch(conn, &rule, catalog).await?;
+    let rows = fetch(conn, &rule, catalog).await?;
+    let pairs = match &rule.score {
+        Some(score) => {
+            let rows = rows
+                .into_iter()
+                .map(|(pair, features)| (pair, features.unwrap_or_default()))
+                .collect();
+            score::select(score::featurize(conn, score, rows).await?, score, catalog)
+        }
+        None => rows.into_iter().map(|(pair, _)| pair).collect(),
+    };
     Ok(RuleRun {
         rule,
         pairs,
@@ -102,24 +125,36 @@ async fn run_rule(conn: &mut PgConnection, rule: Arc<Rule>, catalog: &Catalog) -
     })
 }
 
-async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Result<Vec<Pair>> {
+async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Result<Vec<Fetched>> {
     set_timeout(conn, rule).await?;
+    let (tier, features) = if rule.score.is_some() {
+        ("NULL::text", "features::jsonb")
+    } else {
+        ("tier::text", "NULL::jsonb")
+    };
+    let distinct = if rule.score.is_some() {
+        ""
+    } else {
+        "DISTINCT ON (a, b)"
+    };
     let sql = &rule.query;
     let query = format!(
         "WITH {SCOPE}, rule AS ({sql})
-         SELECT DISTINCT ON (a, b) a, b, fields, tier
+         SELECT {distinct} a, b, fields, tier, features
          FROM (
              SELECT
                  least(left_ref, right_ref) AS a,
                  greatest(left_ref, right_ref) AS b,
                  coalesce(fields, '{{}}')::text[] AS fields,
-                 tier::text AS tier
+                 {tier} AS tier,
+                 {features} AS features
              FROM rule
              WHERE left_ref <> right_ref
          ) AS oriented
-         ORDER BY a, b, tier IS DISTINCT FROM 'commit', fields"
+         ORDER BY a, b, tier IS DISTINCT FROM 'commit', fields, features"
     );
     let invalid = || format!("rule {} returned an invalid reference", rule.name);
+    let names = rule.score.as_ref().map(Score::features);
     let mut interned = HashMap::<Vec<String>, Arc<[Argument]>>::new();
     let mut pairs = Vec::new();
     let mut rows = sqlx::query(sqlx::AssertSqlSafe(query))
@@ -145,10 +180,33 @@ async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Resul
             "rule {} returned {left} \u{2194} {right}, outside the namespaces it is declared between",
             rule.name
         );
-        let tier = row
-            .try_get::<&str, _>("tier")?
-            .parse()
-            .with_context(|| format!("rule {} returned an invalid tier", rule.name))?;
+        let tier = if rule.score.is_some() {
+            Tier::Propose
+        } else {
+            row.try_get::<&str, _>("tier")?
+                .parse()
+                .with_context(|| format!("rule {} returned an invalid tier", rule.name))?
+        };
+        let features = match &names {
+            Some(names) => {
+                let found = row
+                    .try_get::<Option<Json<BTreeMap<String, f64>>>, _>("features")
+                    .with_context(|| format!("rule {} returned malformed features", rule.name))?
+                    .map(|features| features.0)
+                    .unwrap_or_default();
+                Some(
+                    names
+                        .iter()
+                        .map(|name| match found.get(*name) {
+                            Some(value) => Ok(*value),
+                            None if score::engine_feature(name) => Ok(0.0),
+                            None => bail!("rule {} returned no feature {name}", rule.name),
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                )
+            }
+            None => None,
+        };
         let fields = row.try_get::<Vec<String>, _>("fields")?;
         let fields = match interned.get(&fields) {
             Some(fields) => fields.clone(),
@@ -161,12 +219,15 @@ async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Resul
                 arguments
             }
         };
-        pairs.push(Pair {
-            left,
-            right,
-            fields,
-            tier,
-        });
+        pairs.push((
+            Pair {
+                left,
+                right,
+                tier,
+                fields,
+            },
+            features,
+        ));
     }
     drop(rows);
     Ok(pairs)
@@ -184,10 +245,72 @@ fn argument(rule: &Rule, field: String) -> Result<Argument> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use sqlx::Connection;
-    use trakkin_mappings_source::testing::Database;
+    use trakkin_mappings_source::{
+        storage::{PostgresStore, index_native},
+        testing::{Database, fixture, publish},
+    };
 
     use super::*;
+
+    #[test]
+    fn title_matching_counts_distinct_items_and_preserves_prefix_evidence() -> Result<()> {
+        fixture::install();
+        let database = Database::start();
+        let url = database.url.as_str();
+        let keys = (1..=17).map(|id| format!("item:{id}")).collect::<Vec<_>>();
+        for (source, films, kind, title) in [
+            ("example.left", 16, "show", "North Star: Part Two"),
+            ("example.right", 17, "series", "North Star"),
+        ] {
+            let mut store = PostgresStore::connect(url, source, &["item"])?;
+            store.begin()?;
+            let mut records = keys[..films]
+                .iter()
+                .zip(1..)
+                .map(|(key, id)| {
+                    let name = if id <= 8 { "At Limit" } else { "Over Limit" };
+                    let film = json!({
+                        "id": id, "kind": "film", "title": name, "native_title": name.to_lowercase()
+                    });
+                    (key.as_str(), film, json!({}))
+                })
+                .collect::<Vec<_>>();
+            let series = json!({"id": 18, "kind": kind, "title": title, "tags": ["animation"]});
+            records.push(("item:18", series, json!({})));
+            publish(&mut store, &records);
+            store.finish()?;
+            index_native(url, source)?;
+        }
+
+        tokio::runtime::Runtime::new()?.block_on(async {
+            let mut conn = PgConnection::connect(url).await?;
+            let mut tx = conn.begin().await?;
+            let pins = crate::catalog::pins(&mut tx, &["example.left", "example.right"]).await?;
+            set_scope(&mut tx, &pins, &["video".into()]).await?;
+            set_local(&mut tx, "trakkin.date_match_tags", "[]").await?;
+            set_local(&mut tx, "trakkin.as_of", "2025-01-01").await?;
+            let sql = format!(
+                "WITH {SCOPE}, matched AS ({})
+                 SELECT fields[1], (features->>'unique')::float8, (features->>'prefix')::int, count(*)
+                 FROM matched GROUP BY 1, 2, 3 ORDER BY 1",
+                include_str!("../../generic/match.sql")
+            );
+            let rows: Vec<(String, f64, i32, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(None::<&[String]>)
+                .fetch_all(&mut *tx)
+                .await?;
+            assert_eq!(
+                rows,
+                [
+                    ("native_title".into(), 1.0 / 8.0, 0, 64),
+                    ("title_prefix".into(), 0.0, 1, 1),
+                ]
+            );
+            Ok(())
+        })
+    }
 
     #[test]
     fn an_unlimited_rule_clears_the_previous_statement_timeout() -> Result<()> {
