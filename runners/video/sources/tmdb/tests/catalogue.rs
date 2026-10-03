@@ -12,14 +12,14 @@ fn television_opens_only_the_complete_hierarchy() {
     install(&[source_tmdb::DEFINITION]);
     let source = definition("org.themoviedb").unwrap();
     assert!(source.catalogue(&["tv"]).is_err());
-    assert!(source.select("season").is_err());
+    assert!(source.select("episode").is_err());
     assert!(
         source
             .select("tv")
             .unwrap()
             .catalogue()
             .domains
-            .contains(&"season")
+            .contains(&"episode")
     );
     assert!(Tmdb::new("fixture".into(), Catalogue::new("tv", &["tv"])).is_err());
 }

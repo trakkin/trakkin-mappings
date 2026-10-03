@@ -91,6 +91,7 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
         .finish_task(
             &task,
             Acquired {
+                part: Some(json!({"saved":true})),
                 tasks: vec![TaskRequest {
                     key: "child".into(),
                     descriptor: TaskDescriptor::default(),
@@ -119,7 +120,7 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
             .pieces(&task.root, task.generation)
             .unwrap()
             .iter()
-            .any(|piece| piece.tasks.len() == 1)
+            .any(|piece| piece.part == Some(json!({"saved":true})))
     );
     assert!(store.complete_root(&task.root, task.generation).unwrap());
     let successor = store.tasks(1).unwrap().remove(0);

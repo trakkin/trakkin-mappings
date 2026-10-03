@@ -55,7 +55,7 @@ fn full_show_acquisition_plans_every_listed_season() {
 }
 
 #[test]
-fn rejects_invalid_durable_stages() {
+fn rejects_invalid_durable_stages_and_parts() {
     let endpoint = "http://127.0.0.1:1";
     let mut provider =
         Tmdb::with_fixture_endpoints("fixture".into(), &["tv"], endpoint, endpoint).unwrap();
@@ -75,5 +75,16 @@ fn rejects_invalid_durable_stages() {
                 .contains("Invalid TMDB task stage")
         );
     }
+    let piece = Acquired {
+        part: Some(json!({"kind":"series","record":{"id":1}})),
+        ..Acquired::default()
+    };
+    assert!(
+        provider
+            .assemble("tv:1", &[piece], &mut Default::default())
+            .unwrap_err()
+            .to_string()
+            .contains("Invalid TMDB acquisition part")
+    );
     assert_eq!(provider.request_counter().unwrap().used(), 0);
 }

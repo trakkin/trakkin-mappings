@@ -11,15 +11,16 @@ pub fn fetch(provider: &mut impl Source, key: &str) -> Result<Option<Value>> {
             key: key.into(),
             descriptor: Default::default(),
         }];
-        let mut records = Vec::new();
+        let mut pieces = Vec::new();
         while let Some(task) = tasks.pop() {
             for acquired in provider.acquire(&[AcquisitionRequest::new(key, task)])? {
                 let acquired = acquired?;
-                tasks.extend(acquired.tasks);
-                records.extend(acquired.records);
+                tasks.extend(acquired.tasks.clone());
+                pieces.push(acquired);
             }
         }
-        return Ok(records
+        return Ok(provider
+            .assemble(key, &pieces, &mut Default::default())?
             .into_iter()
             .find(|record| record.key == key)
             .and_then(|record| record.value));

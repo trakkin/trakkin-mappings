@@ -287,9 +287,63 @@ fn full_sync_records_a_listed_season_tmdb_does_not_serve_as_absent() {
 }
 
 #[test]
+fn child_failure_resumes_without_reacquiring_successful_ancestors() {
+    let database = Database::start();
+    let domains = ["tv", "season", "episode"];
+    let mut store = seed(&database, &domains, BTreeMap::new());
+    let (endpoint, handle) = server(vec![
+        reply(
+            "/tv/changes?page=1",
+            json!({"results":[{"id":1}],"total_pages":1}),
+        ),
+        reply(
+            "/tv/1?",
+            json!({"id":1,"seasons":[{"id":10,"season_number":0}]}),
+        ),
+        reply(
+            "/tv/1/season/0?",
+            json!({"id":10,"season_number":0,"episodes":[{"id":100,"season_number":0,"episode_number":0,"show_id":1}]}),
+        ),
+        reply(
+            "/tv/1/season/0/episode/0?",
+            json!({"id":100,"season_number":8,"episode_number":0}),
+        ),
+    ]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+    assert!(
+        sync(&mut provider, &mut store, options(), 259200, |_, _| {})
+            .unwrap_err()
+            .to_string()
+            .contains("different episode")
+    );
+    handle.join().unwrap();
+    assert!(store.inspect("", 10, false).unwrap().is_empty());
+    assert_eq!(store.state().unwrap()["watermark"], 259200);
+    assert_eq!(status(&mut store).unwrap().scopes[0].pending_work, 1);
+    drop(store);
+    let (endpoint, handle) = server(vec![reply(
+        "/tv/1/season/0/episode/0?",
+        json!({"id":100,"season_number":0,"episode_number":0,"external_ids":{"tvdb_id":12}}),
+    )]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), "org.themoviedb", &domains).unwrap();
+    let result = sync(&mut provider, &mut store, options(), 345600, |_, _| {}).unwrap();
+    handle.join().unwrap();
+    assert!(result.report.complete);
+    assert_eq!(store.inspect("", 10, false).unwrap().len(), 3);
+    assert_eq!(
+        store.get("episode:100").unwrap().unwrap().payload["external_ids"]["tvdb_id"],
+        12
+    );
+}
+
+#[test]
 fn incomplete_hierarchies_do_not_delete_previous_members() {
     let database = Database::start();
-    let domains = ["tv", "season"];
+    let domains = ["tv", "season", "episode"];
     let mut store = seed(
         &database,
         &domains,
@@ -303,8 +357,8 @@ fn incomplete_hierarchies_do_not_delete_previous_members() {
                 .unwrap(),
             ),
             (
-                "season:99".into(),
-                Update::record(&json!({"id":99}), json!({"parent":"tv:1"})).unwrap(),
+                "episode:100".into(),
+                Update::record(&json!({"id":100}), json!({"parent":"tv:1"})).unwrap(),
             ),
         ]),
     );
@@ -324,7 +378,7 @@ fn incomplete_hierarchies_do_not_delete_previous_members() {
     let error = sync(&mut provider, &mut store, options(), 259200, |_, _| {}).unwrap_err();
     handle.join().unwrap();
     assert!(error.to_string().contains("identity changed"));
-    assert!(!store.get("season:99").unwrap().unwrap().deleted);
+    assert!(!store.get("episode:100").unwrap().unwrap().deleted);
     let (endpoint, handle) = server(vec![reply(
         "/tv/1/season/1?",
         json!({"id":10,"season_number":1,"episodes":[]}),
@@ -338,25 +392,124 @@ fn incomplete_hierarchies_do_not_delete_previous_members() {
             .complete
     );
     handle.join().unwrap();
-    assert!(store.get("season:99").unwrap().unwrap().deleted);
+    assert!(store.get("episode:100").unwrap().unwrap().deleted);
     assert_eq!(
-        store.get("season:99").unwrap().unwrap().metadata["parent"],
+        store.get("episode:100").unwrap().unwrap().metadata["parent"],
         "tv:1"
     );
 }
 
 #[test]
+fn stale_duplicate_episode_ids_use_independent_address_tasks() {
+    let database = Database::start();
+    let domains = ["episode"];
+    let mut store = seed(&database, &domains, BTreeMap::new());
+    let (endpoint, handle) = server(vec![
+        reply("/tv/changes", json!({"results":[{"id":1}],"total_pages":1})),
+        reply(
+            "/tv/1?",
+            json!({"id":1,"seasons":[{"id":10,"season_number":1},{"id":20,"season_number":2}]}),
+        ),
+        reply(
+            "/tv/1/season/1?",
+            json!({"id":10,"season_number":1,"episodes":[{"id":100,"episode_number":1,"season_number":1,"show_id":1}]}),
+        ),
+        reply(
+            "/tv/1/season/1/episode/1?",
+            json!({"id":101,"episode_number":1,"season_number":1}),
+        ),
+        reply(
+            "/tv/1/season/2?",
+            json!({"id":20,"season_number":2,"episodes":[{"id":100,"episode_number":1,"season_number":2,"show_id":1}]}),
+        ),
+        reply(
+            "/tv/1/season/2/episode/1?",
+            json!({"id":100,"episode_number":1,"season_number":2}),
+        ),
+    ]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+    assert!(
+        sync(&mut provider, &mut store, options(), 259200, |_, _| {})
+            .unwrap()
+            .report
+            .complete
+    );
+    handle.join().unwrap();
+    assert_eq!(
+        store.get("episode:100").unwrap().unwrap().metadata["address"],
+        "episode:1/2/1"
+    );
+    assert_eq!(
+        store.get("episode:101").unwrap().unwrap().metadata["address"],
+        "episode:1/1/1"
+    );
+}
+
+#[test]
+fn parent_moves_survive_stale_address_absence_in_either_parent_order() {
+    for new in [1, 2] {
+        let old = 3 - new;
+        let database = Database::start();
+        let domains = ["episode"];
+        let mut store = seed(
+            &database,
+            &domains,
+            BTreeMap::from([(
+                "episode:100".into(),
+                Update::record(
+                    &json!({"id":100}),
+                    json!({"parent":format!("tv:{old}"),"address":format!("episode:{old}/1/1")}),
+                )
+                .unwrap(),
+            )]),
+        );
+        let mut replies = vec![reply(
+            "/tv/changes",
+            json!({"results":[{"id":1},{"id":2}],"total_pages":1}),
+        )];
+        for show in [1, 2] {
+            let season = show * 10;
+            replies.extend([
+                reply(if show==1 {"/tv/1?"} else {"/tv/2?"},json!({"id":show,"seasons":[{"id":season,"season_number":1}]})),
+                reply(if show==1 {"/tv/1/season/1?"} else {"/tv/2/season/1?"},json!({"id":season,"season_number":1,"episodes":[{"id":100,"episode_number":1,"season_number":1,"show_id":show}]})),
+                Reply { status:if show==new {200} else {404},..reply(if show==1 {"/tv/1/season/1/episode/1?"} else {"/tv/2/season/1/episode/1?"},json!({"id":100,"episode_number":1,"season_number":1})) },
+            ]);
+        }
+        let (endpoint, handle) = server(replies);
+        let mut provider =
+            Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+        assert!(
+            sync(&mut provider, &mut store, options(), 259200, |_, _| {})
+                .unwrap()
+                .report
+                .complete
+        );
+        handle.join().unwrap();
+        let episode = store.get("episode:100").unwrap().unwrap();
+        assert!(!episode.deleted);
+        assert_eq!(episode.metadata["parent"], format!("tv:{new}"));
+        let keys = ["episode:100".into()];
+        assert_eq!(
+            store.parents(&keys).unwrap()["episode:100"],
+            format!("tv:{new}")
+        );
+        assert_eq!(episode.metadata["address"], format!("episode:{new}/1/1"));
+    }
+}
+
+#[test]
 fn full_absence_reconciliation_tombstones_orphans_without_refetching_stale_addresses() {
     let database = Database::start();
-    let domains = ["tv", "season"];
+    let domains = ["tv", "season", "episode"];
     let mut store = seed(
         &database,
         &domains,
         BTreeMap::from([(
-            "season:100".into(),
+            "episode:100".into(),
             Update::record(
                 &json!({"id":100}),
-                json!({"parent":"tv:99","address":"season:99/1"}),
+                json!({"parent":"tv:99","address":"episode:99/1/1"}),
             )
             .unwrap(),
         )]),
@@ -381,24 +534,101 @@ fn full_absence_reconciliation_tombstones_orphans_without_refetching_stale_addre
     .unwrap();
     handle.join().unwrap();
     assert!(result.report.complete);
-    let record = store.get("season:100").unwrap().unwrap();
+    let record = store.get("episode:100").unwrap().unwrap();
     assert!(record.deleted);
     assert_eq!(record.metadata["parent"], "tv:99");
-    assert!(store.parents(&["season:100".into()]).unwrap().is_empty());
+    assert!(store.parents(&["episode:100".into()]).unwrap().is_empty());
+}
+
+#[test]
+fn episode_detail_identity_wins_over_stale_listings_and_missing_details_tombstone() {
+    for (status, body, expected) in [
+        (
+            200,
+            json!({"id":101,"season_number":1,"episode_number":0}),
+            "episode:101",
+        ),
+        (404, Value::Null, "episode:100"),
+    ] {
+        let (endpoint, handle) = server(vec![Reply {
+            status,
+            expected: "/tv/1/season/1/episode/0?",
+            body: serde_json::to_vec(&body).unwrap(),
+        }]);
+        let mut provider =
+            Tmdb::with_fixture_endpoints("fixture".into(), &["episode"], &endpoint, &endpoint)
+                .unwrap();
+        let piece = provider
+            .acquire(&[AcquisitionRequest::new(
+                "tv:1",
+                TaskRequest {
+                    key: "episode:100".into(),
+                    descriptor: TaskDescriptor {
+                        parent: Some("tv:1".into()),
+                        stage: Some(json!({"stage":"episode","show":1,"season":1,"number":0,
+                            "season_id":10,"id":100,"listed_parent_matches":true})),
+                        ..TaskDescriptor::default()
+                    },
+                },
+            )])
+            .unwrap()
+            .remove(0)
+            .unwrap();
+        assert_eq!(piece.records[0].key, expected);
+        assert_eq!(piece.records[0].value.is_none(), status == 404);
+        assert_eq!(
+            piece.records[0].descriptor.metadata["address"],
+            "episode:1/1/0"
+        );
+        handle.join().unwrap();
+    }
+}
+
+#[test]
+fn mismatched_listing_parentage_must_be_verified_by_native_identity() {
+    for actual in [100, 101] {
+        let (endpoint, handle) = server(vec![reply(
+            "/tv/1/season/1/episode/1?",
+            json!({"id":actual,"season_number":1,"episode_number":1}),
+        )]);
+        let mut provider =
+            Tmdb::with_fixture_endpoints("fixture".into(), &["episode"], &endpoint, &endpoint)
+                .unwrap();
+        let result = provider
+            .acquire(&[AcquisitionRequest::new(
+                "tv:1",
+                TaskRequest {
+                    key: "episode:100".into(),
+                    descriptor: TaskDescriptor {
+                        stage: Some(json!({"stage":"episode","show":1,"season":1,"number":1,
+                            "season_id":10,"id":100,"listed_parent_matches":false})),
+                        ..TaskDescriptor::default()
+                    },
+                },
+            )])
+            .unwrap()
+            .remove(0);
+        if actual == 100 {
+            assert!(result.is_ok());
+        } else {
+            assert!(result.unwrap_err().to_string().contains("episode:1/1/1"));
+        }
+        handle.join().unwrap();
+    }
 }
 
 #[test]
 fn saved_child_addresses_cannot_overwrite_another_native_identity() {
     let (endpoint, handle) = server(vec![reply(
-        "/tv/1/season/1?",
-        json!({"id":101,"season_number":1,"episodes":[]}),
+        "/tv/1/season/1/episode/1?",
+        json!({"id":101,"season_number":1,"episode_number":1}),
     )]);
     let mut provider =
-        Tmdb::with_fixture_endpoints("fixture".into(), &["season"], &endpoint, &endpoint).unwrap();
+        Tmdb::with_fixture_endpoints("fixture".into(), &["episode"], &endpoint, &endpoint).unwrap();
     let error = provider
         .fetch(&[FetchRequest {
-            key: "season:100".into(),
-            descriptor: json!({"address":"season:1/1"}),
+            key: "episode:100".into(),
+            descriptor: json!({"address":"episode:1/1/1"}),
         }])
         .unwrap_err();
     assert!(
@@ -472,7 +702,7 @@ fn interrupted_detail_bodies_are_retried_before_returning_records() {
     let handle = thread::spawn(move || {
         for attempt in 0..2 {
             let (mut stream, _) = listener.accept().unwrap();
-            assert!(testing::read_request(&mut stream).contains("/tv/1/season/0?"));
+            assert!(testing::read_request(&mut stream).contains("/tv/1/season/0/episode/0?"));
             if attempt == 0 {
                 write!(
                     stream,
@@ -482,19 +712,19 @@ fn interrupted_detail_bodies_are_retried_before_returning_records() {
             } else {
                 testing::write_reply(
                     &mut stream,
-                    reply("", json!({"id":100,"season_number":0,"episodes":[]})),
+                    reply("", json!({"id":100,"season_number":0,"episode_number":0})),
                     "0",
                 );
             }
         }
     });
     let mut provider =
-        Tmdb::with_fixture_endpoints("fixture".into(), &["season"], &endpoint, &endpoint).unwrap();
+        Tmdb::with_fixture_endpoints("fixture".into(), &["episode"], &endpoint, &endpoint).unwrap();
     assert_eq!(
         provider
             .fetch(&[FetchRequest {
-                key: "season:100".into(),
-                descriptor: json!({"address":"season:1/0"})
+                key: "episode:100".into(),
+                descriptor: json!({"address":"episode:1/0/0"})
             }])
             .unwrap()[0]
             .as_ref()
@@ -505,24 +735,49 @@ fn interrupted_detail_bodies_are_retried_before_returning_records() {
 }
 
 #[test]
-fn compact_season_details_preserve_native_mapping_fields() {
-    let expected = json!({"id":10,"season_number":1,"external_ids":{"tvdb_id":80},"episodes":[{
-        "id":100,"season_number":1,"episode_number":1,"name":"Pilot","air_date":"2020-01-01"
-    }]});
-    let mut response = expected.clone();
-    response["episodes"][0]["crew"] = json!([{"id":902,"name":"Writer"}]);
-    response["episodes"][0]["guest_stars"] = json!([{"id":903,"name":"Guest"}]);
-    let (endpoint, handle) = server(vec![reply("/tv/1/season/1?", response)]);
-    let mut provider =
-        Tmdb::with_fixture_endpoints("fixture".into(), &["season"], &endpoint, &endpoint).unwrap();
-    let fetched = provider
-        .fetch(&[FetchRequest {
-            key: "season:10".into(),
-            descriptor: json!({"address":"season:1/1"}),
-        }])
+fn compact_season_and_episode_details_preserve_native_mapping_fields() {
+    let episode = json!({
+        "id":100,"season_number":1,"episode_number":1,"name":"Pilot",
+        "air_date":"2020-01-01","external_ids":{"tvdb_id":801,"imdb_id":"tt123"}
+    });
+    for (key, address, path, expected) in [
+        (
+            "episode:100",
+            "episode:1/1/1",
+            "/tv/1/season/1/episode/1?",
+            episode.clone(),
+        ),
+        (
+            "season:10",
+            "season:1/1",
+            "/tv/1/season/1?",
+            json!({"id":10,"season_number":1,"episodes":[episode],"external_ids":{"tvdb_id":80}}),
+        ),
+    ] {
+        let mut response = expected.clone();
+        response["crew"] = json!([{"id":900,"name":"Director"}]);
+        response["guest_stars"] = json!([{"id":901,"name":"Guest"}]);
+        if let Some(episodes) = response.get_mut("episodes").and_then(Value::as_array_mut) {
+            episodes[0]["crew"] = json!([{"id":902,"name":"Writer"}]);
+            episodes[0]["guest_stars"] = json!([{"id":903,"name":"Guest"}]);
+        }
+        let (endpoint, handle) = server(vec![reply(path, response)]);
+        let mut provider = Tmdb::with_fixture_endpoints(
+            "fixture".into(),
+            &[key.split_once(':').unwrap().0],
+            &endpoint,
+            &endpoint,
+        )
         .unwrap();
-    handle.join().unwrap();
-    assert_eq!(fetched, [Some(expected)]);
+        let fetched = provider
+            .fetch(&[FetchRequest {
+                key: key.into(),
+                descriptor: json!({"address":address}),
+            }])
+            .unwrap();
+        handle.join().unwrap();
+        assert_eq!(fetched, [Some(expected)]);
+    }
 }
 
 #[test]

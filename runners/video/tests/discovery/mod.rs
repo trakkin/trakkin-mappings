@@ -30,7 +30,7 @@ b = {}
 'media/[0-9]+' = { episode = ["episode"] }
 
 [namespaces."org.themoviedb".references]
-'movie/[0-9]+' = {}
+'(movie|episode)/[0-9]+' = {}
 'tv/[0-9]+' = { season = ["season"], episode = ["season", "episode"] }
 'season/[0-9]+' = { episode = ["season", "episode"] }
 

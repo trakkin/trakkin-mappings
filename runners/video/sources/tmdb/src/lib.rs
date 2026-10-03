@@ -1,8 +1,12 @@
 mod acquisition;
+mod assembly;
 mod inventory;
 mod projection;
 
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, TimeDelta};
@@ -79,9 +83,9 @@ impl ChangesCursor {
 
 impl Tmdb {
     pub(crate) const NAMESPACE: &str = "org.themoviedb";
-    pub const DOMAINS: &[&str] = &["movie", "tv", "season"];
+    pub const DOMAINS: &[&str] = &["movie", "tv", "season", "episode"];
     pub const MOVIES: Catalogue = Catalogue::new("movie", &["movie"]);
-    pub const TELEVISION: Catalogue = Catalogue::new("tv", &["tv", "season"]);
+    pub const TELEVISION: Catalogue = Catalogue::new("tv", &["tv", "season", "episode"]);
 
     fn crosses_catalogues(&self) -> bool {
         #[cfg(test)]
@@ -92,7 +96,9 @@ impl Tmdb {
     }
 
     fn hierarchy(&self) -> bool {
-        self.domains.contains("season")
+        ["season", "episode"]
+            .iter()
+            .any(|domain| self.domains.contains(domain))
     }
 
     pub fn new(token: String, catalogue: Catalogue) -> Result<Self> {
@@ -292,6 +298,15 @@ impl Source for Tmdb {
         ))
     }
 
+    fn assemble(
+        &self,
+        root: &str,
+        pieces: &[Acquired],
+        retained: &mut BTreeSet<String>,
+    ) -> Result<Vec<Snapshot>> {
+        assembly::assemble(root, pieces, retained)
+    }
+
     fn replication_catalogue(&self) -> Option<Catalogue> {
         self.domains.catalogue()
     }
@@ -354,6 +369,9 @@ fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<
     let path = match (kind, parts.as_slice()) {
         ("movie" | "tv", [record_id]) if *record_id > 0 => format!("{kind}/{record_id}"),
         ("season", [show, season]) if *show > 0 => format!("tv/{show}/season/{season}"),
+        ("episode", [show, season, episode]) if *show > 0 => {
+            format!("tv/{show}/season/{season}/episode/{episode}")
+        }
         _ => anyhow::bail!("Invalid TMDB record key"),
     };
     let append = if matches!(kind, "movie" | "tv") {
@@ -364,7 +382,8 @@ fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<
     let route = match kind {
         "movie" => "GET /movie/{id}",
         "tv" => "GET /tv/{id}",
-        _ => "GET /tv/{id}/season/{number}",
+        "season" => "GET /tv/{id}/season/{number}",
+        _ => "GET /tv/{id}/season/{number}/episode/{number}",
     };
     let Some(mut record) = http.json_optional(
         route,
@@ -380,10 +399,16 @@ fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<
         .with_context(|| format!("Invalid TMDB record ID at {key} (id={})", record["id"]))?;
     match parts.as_slice() {
         [expected] => ensure!(native_id == *expected, "TMDB returned a different record"),
-        [_, season] => ensure!(
-            record["season_number"].as_u64() == Some(*season),
-            "TMDB returned a different season"
-        ),
+        [_, season] if record["season_number"].as_u64() != Some(*season) => {
+            anyhow::bail!("TMDB returned a different season")
+        }
+        [_, season, episode]
+            if record["season_number"].as_u64() != Some(*season)
+                || record["episode_number"].as_u64() != Some(*episode) =>
+        {
+            anyhow::bail!("TMDB returned a different episode")
+        }
+        [_, _] | [_, _, _] => {}
         _ => unreachable!(),
     }
     prune_payload(&mut record);

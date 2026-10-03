@@ -76,6 +76,12 @@ pub struct WorkRequest {
 pub struct Acquired {
     pub records: Vec<Snapshot>,
     pub tasks: Vec<TaskRequest>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "task::present"
+    )]
+    pub part: Option<Value>,
     pub reconcile: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_at: Option<i64>,
@@ -107,6 +113,18 @@ pub trait Source {
             return acquired;
         }
         anyhow::bail!("Source does not implement queued acquisition")
+    }
+
+    fn assemble(
+        &self,
+        _root: &str,
+        pieces: &[Acquired],
+        _retained: &mut std::collections::BTreeSet<String>,
+    ) -> Result<Vec<Snapshot>> {
+        Ok(pieces
+            .iter()
+            .flat_map(|piece| piece.records.clone())
+            .collect())
     }
 
     fn resume(&self, mode: Mode) -> Resume {

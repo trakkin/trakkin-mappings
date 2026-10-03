@@ -13,7 +13,8 @@ fn show_structures_skip_a_listed_season_that_is_stored_as_absent() {
     install(&[source_tmdb::DEFINITION]);
     let database = Database::start();
     let url = database.url.as_str();
-    let mut store = PostgresStore::connect(url, "org.themoviedb", &["tv", "season"]).unwrap();
+    let mut store =
+        PostgresStore::connect(url, "org.themoviedb", &["tv", "season", "episode"]).unwrap();
     store.begin().unwrap();
     publish(
         &mut store,

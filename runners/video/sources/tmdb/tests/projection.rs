@@ -1,5 +1,7 @@
 use serde_json::{Value, json};
-use trakkin_mappings_source::{projection::Observation, registry::install, testing::record};
+use trakkin_mappings_source::{
+    projection::Observation, registry::install, storage::Record, testing::record,
+};
 
 #[test]
 fn source_pages_use_show_coordinates_for_children() {
@@ -13,6 +15,11 @@ fn source_pages_use_show_coordinates_for_children() {
             json!({"id":7,"season_number":0}),
             "tv/4/season/0",
         ),
+        (
+            "episode:10",
+            json!({"id":10,"season_number":2,"episode_number":3}),
+            "tv/4/season/2/episode/3",
+        ),
     ] {
         let native = source.reference_for_key(key).unwrap();
         let mut raw = record(key, payload);
@@ -25,6 +32,33 @@ fn source_pages_use_show_coordinates_for_children() {
             Some(format!("https://www.themoviedb.org/{path}"))
         );
     }
+}
+
+#[test]
+fn episode_links_require_a_consistent_show_and_both_numbers() {
+    install(&[source_tmdb::DEFINITION]);
+    let native = "org.themoviedb://episode/10".parse().unwrap();
+    let mut raw = record(
+        "episode:10",
+        json!({"id":10,"season_number":0,"episode_number":1}),
+    );
+    let link = |record: &Record| Observation::project(&native, record).unwrap().source_url;
+    assert_eq!(link(&raw), None);
+    raw.payload["show_id"] = json!(4);
+    assert_eq!(
+        link(&raw).as_deref(),
+        Some("https://www.themoviedb.org/tv/4/season/0/episode/1")
+    );
+    for parent in ["tv:5", "movie:4", "tv:not-an-id"] {
+        raw.metadata["parent"] = json!(parent);
+        assert_eq!(link(&raw), None);
+    }
+    raw.metadata["parent"] = json!("tv:4");
+    raw.payload["show_id"] = json!(-1);
+    assert_eq!(link(&raw), None);
+    raw.payload["show_id"] = json!(4);
+    raw.payload["episode_number"] = Value::Null;
+    assert_eq!(link(&raw), None);
 }
 
 #[test]

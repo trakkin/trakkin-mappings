@@ -479,15 +479,10 @@ mod tests {
             PostgresStore::connect(database.url.as_str(), source, &["media"]).unwrap();
         storage.begin().unwrap();
         let checkpoint = json!({"version":1,"watermark":172800});
-        let snapshot = |value| crate::Snapshot {
-            key: "media:1".into(),
-            value: Some(value),
-            descriptor: crate::TaskDescriptor::default(),
-        };
         let acquired = crate::Acquired {
-            records: vec![snapshot(
-                json!({"id":u64::MAX,"name":"Already acquired 日本語 \u{1f3ac}","literal":"\\u0000"}),
-            )],
+            part: Some(
+                json!({"record":{"id":u64::MAX,"name":"Already acquired 日本語 \u{1f3ac}","literal":"\\u0000"}}),
+            ),
             tasks: vec![crate::TaskRequest {
                 key: "@page:2".into(),
                 descriptor: crate::TaskDescriptor {
@@ -522,7 +517,7 @@ mod tests {
         assert_eq!(tasks[0].descriptor, acquired.tasks[0].descriptor);
         assert_eq!(tasks[0].generation, generation);
         let next = crate::Acquired {
-            records: vec![snapshot(json!({"id":2,"name":"Before\u{0000}After"}))],
+            part: Some(json!({"page":2,"results":[{"id":2,"name":"Before\u{0000}After"}]})),
             ..Default::default()
         };
         storage.finish_task(&tasks[0], next.clone()).unwrap();
@@ -533,8 +528,8 @@ mod tests {
         storage.begin().unwrap();
         let pieces = storage.pieces("media:1", generation).unwrap();
         assert_eq!(pieces.len(), 2);
-        assert!(pieces.iter().any(|piece| piece.records == acquired.records));
-        assert!(pieces.iter().any(|piece| piece.records == next.records));
+        assert!(pieces.iter().any(|piece| piece.part == acquired.part));
+        assert!(pieces.iter().any(|piece| piece.part == next.part));
         assert_eq!(
             storage.ready_roots().unwrap(),
             vec![super::super::work::ReadyRoot {

@@ -15,6 +15,7 @@ pub(super) fn finalize(
         }
         let mut pending = Vec::new();
         let mut pending_keys = BTreeSet::new();
+        let mut retained_keys = BTreeSet::new();
         let mut completions = Vec::with_capacity(ready.len());
         for completed in &ready {
             let (root, generation) = (&completed.key, completed.generation);
@@ -23,11 +24,28 @@ pub(super) fn finalize(
                 root: root.clone(),
                 generation,
             });
-            let mut snapshots = pieces
-                .iter()
-                .flat_map(|piece| &piece.records)
-                .map(|snapshot| (snapshot.key.clone(), snapshot.clone()))
-                .collect::<BTreeMap<_, _>>();
+            let mut retained = BTreeSet::new();
+            let mut snapshots = BTreeMap::<String, Snapshot>::new();
+            for snapshot in provider.assemble(root, &pieces, &mut retained)? {
+                if let Some(previous) = snapshots.get(&snapshot.key) {
+                    if previous.value.is_some() && snapshot.value.is_none() {
+                        continue;
+                    }
+                    if previous.value.is_none() && snapshot.value.is_some() {
+                        snapshots.insert(snapshot.key.clone(), snapshot);
+                        continue;
+                    }
+                    ensure!(
+                        previous.value == snapshot.value
+                            && previous.descriptor == snapshot.descriptor,
+                        "Conflicting native records during acquisition of {root}"
+                    );
+                }
+                snapshots.insert(snapshot.key.clone(), snapshot);
+            }
+            if active.mode == Mode::Full {
+                retained_keys.extend(retained.iter().filter(|key| storage.selected(key)).cloned());
+            }
             if pieces.iter().any(|piece| piece.reconcile) {
                 let mut after = String::new();
                 loop {
@@ -37,6 +55,9 @@ pub(super) fn finalize(
                     }
                     for key in previous {
                         after = key.clone();
+                        if retained.contains(&key) {
+                            continue;
+                        }
                         snapshots.entry(key.clone()).or_insert_with(|| Snapshot {
                             key,
                             value: None,
@@ -63,6 +84,13 @@ pub(super) fn finalize(
             }
         }
         commit_snapshots(provider, storage, checkpoint, active, execution, &pending)?;
+        for keys in retained_keys
+            .into_iter()
+            .collect::<Vec<_>>()
+            .chunks(BATCH_SIZE)
+        {
+            persist(storage, checkpoint, Some(active), &Batch::default(), keys)?;
+        }
         storage.complete_roots(&completions)?;
         execution.pending_checked = None;
     }
@@ -91,6 +119,14 @@ pub(super) fn commit_snapshots(
         };
         for snapshot in chunk {
             let entry = entries.get(&snapshot.key);
+            if snapshot.value.is_none()
+                && let Some(parent) = snapshot.descriptor.parent.as_deref()
+                && entry
+                    .and_then(|entry| entry.metadata["parent"].as_str())
+                    .is_some_and(|current| current != parent)
+            {
+                continue;
+            }
             let deletion = snapshot
                 .descriptor
                 .deletion

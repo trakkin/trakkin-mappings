@@ -167,9 +167,10 @@ impl Projection for NativeProjection {
                         complete = false;
                         continue;
                     };
-                    complete &= summary["episode_count"]
-                        .as_u64()
-                        .is_none_or(|count| count == episodes.len() as u64);
+                    complete &= detail.get("episode_listing_disagreements").is_none()
+                        && summary["episode_count"]
+                            .as_u64()
+                            .is_none_or(|count| count == episodes.len() as u64);
                     for row in episodes {
                         if let (Some(id), Some(episode)) =
                             (row["id"].as_u64(), row["episode_number"].as_i64())
@@ -226,17 +227,29 @@ fn source_url(kind: &str, obs: &Observation<'_>, payload: &Value) -> Option<Stri
         return Some(format!("{SITE}/{kind}/{id}"));
     }
 
-    let show = obs
-        .parent
-        .as_ref()?
-        .opaque()
-        .strip_prefix("tv/")?
-        .parse::<u64>()
-        .ok()?;
-    Some(format!(
-        "{SITE}/tv/{show}/season/{}",
-        payload["season_number"].as_u64()?
-    ))
+    let show = match &obs.metadata["parent"] {
+        Value::Null => payload["show_id"].as_u64().filter(|&id| id > 0)?,
+        _ => obs
+            .parent
+            .as_ref()?
+            .opaque()
+            .strip_prefix("tv/")?
+            .parse::<u64>()
+            .ok()?,
+    };
+    if !payload["show_id"].is_null() && payload["show_id"].as_u64() != Some(show) {
+        return None;
+    }
+    let season = payload["season_number"].as_u64();
+    match kind {
+        "season" => Some(format!("{SITE}/tv/{show}/season/{}", season?)),
+        "episode" => Some(format!(
+            "{SITE}/tv/{show}/season/{}/episode/{}",
+            season?,
+            payload["episode_number"].as_u64()?
+        )),
+        _ => None,
+    }
 }
 
 fn poster_url(path: &str) -> Option<String> {
