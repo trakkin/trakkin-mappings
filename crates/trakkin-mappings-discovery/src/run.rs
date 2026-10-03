@@ -10,8 +10,12 @@ use crate::{
     pairs,
     pairs::RuleStats,
     patch,
-    report::{Outcome, Report},
-    rules::engine::{self, RuleRun},
+    report::{Outcome, Report, RuleCheck},
+    rules::{
+        RuleSet,
+        engine::{self, RuleRun},
+        examples,
+    },
     select::{self, Context, Selection},
     semantics::Engine,
 };
@@ -20,6 +24,12 @@ const BULK_LIMITS: PatchLimits = PatchLimits {
     edits: 4_000_000,
     bytes: 1024 * 1024 * 1024,
 };
+
+#[derive(Clone)]
+pub struct Options {
+    pub rules: Arc<RuleSet>,
+    pub connections: NonZeroUsize,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Stage {
@@ -90,16 +100,17 @@ pub async fn run(
     url: &str,
     corpus: &Corpus,
     snapshot: Arc<Snapshot>,
-    connections: NonZeroUsize,
+    options: &Options,
     progress: impl Fn(Progress) + Send + Sync + 'static,
 ) -> Result<Report> {
     let progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(progress);
     trakkin_mappings_source::storage::install(pool).await?;
     let mut conn = pool.acquire().await?;
     progress(Progress::stage(Stage::Loading));
-    let (catalog, runs) = find(&mut conn, &snapshot, &*progress).await?;
+    let (catalog, runs) = find(&mut conn, &snapshot, &options.rules, &*progress).await?;
     let engine = Engine::for_pins(&catalog.pins);
     let url = url.to_owned();
+    let connections = options.connections;
     let notify = progress.clone();
     let (catalog, snapshot, discovered) = trakkin_mappings_source::registry::blocking(move || {
         let context = Context {
@@ -140,7 +151,7 @@ pub async fn run(
         selection: &selection,
         patch: &patch,
     };
-    let mut report = Report::new(outcome, &snapshot, &catalog);
+    let mut report = Report::new(outcome, &options.rules, &snapshot, &catalog);
     report.record(decisions.changes);
     let candidate =
         corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
@@ -159,6 +170,24 @@ fn discover(context: &Context, runs: Vec<RuleRun>) -> Result<Discovery> {
         stats.insert(run.rule.name.to_string(), rule_stats);
     }
     Ok((select::select(context, claims)?, stats))
+}
+
+pub async fn check_rules(
+    pool: &PgPool,
+    snapshot: &Snapshot,
+    ruleset: &RuleSet,
+    progress: impl Fn(Progress) + Send + Sync,
+) -> Result<RuleCheck> {
+    let mut conn = pool.acquire().await?;
+    let (catalog, runs) = find(&mut conn, snapshot, ruleset, &progress).await?;
+    Ok(RuleCheck {
+        items: catalog.rows.len(),
+        rules: runs
+            .iter()
+            .map(|run| (run.rule.name.to_string(), pairs::claims(&catalog, run).1))
+            .collect(),
+        examples: examples::check_examples(ruleset, &catalog, &runs),
+    })
 }
 
 fn namespaces(snapshot: &Snapshot) -> Vec<&str> {
@@ -183,6 +212,7 @@ fn classes(snapshot: &Snapshot) -> Vec<String> {
 async fn find(
     conn: &mut PgConnection,
     snapshot: &Snapshot,
+    ruleset: &RuleSet,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<(Catalog, Vec<RuleRun>)> {
     let mut tx = conn
@@ -191,7 +221,7 @@ async fn find(
     let sources = namespaces(snapshot);
     let classes = classes(snapshot);
     let catalog = Catalog::load(&mut tx, &sources, &classes, progress).await?;
-    let runs = engine::run_rules(&mut tx, &catalog, progress).await?;
+    let runs = engine::run_rules(&mut tx, ruleset, &catalog, progress).await?;
     tx.commit().await?;
     Ok((catalog, runs))
 }

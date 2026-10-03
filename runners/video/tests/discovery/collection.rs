@@ -1,16 +1,17 @@
 use std::fs;
 
 use serde_json::json;
+use trakkin_mappings_cli::testing::success;
 use trakkin_mappings_corpus::{
     Corpus, DISCOVERED, Edit, Patch, PatchLimits,
     testing::{Repository, git},
 };
 use trakkin_mappings_source::{
     storage::{Batch, Commit, PostgresStore, Update, index_native, rebuild_native},
-    testing::{Database, publish_source},
+    testing::Database,
 };
 
-use super::{initialize_collection, publish_catalogs, server::Server};
+use super::{initialize_collection, publish_catalogs, rules, server::Server};
 use crate::RUNNER;
 
 #[test]
@@ -45,11 +46,14 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert_eq!(applied["add"], 4);
     assert!(git(directory, &["status", "--porcelain"]).is_empty());
     let trailers = git(directory, &["log", "-1", "--format=%(trailers:only)"]);
-    let engine = applied["engine"].as_str().unwrap();
-    assert_eq!(
-        trailers.trim(),
-        format!("Trakkin-Discovery-Engine: {engine}")
-    );
+    for (key, field) in [("Engine", "engine"), ("Rules", "ruleset")] {
+        let value = applied[field].as_str().unwrap();
+        assert!(
+            trailers
+                .lines()
+                .any(|line| line == format!("Trakkin-Discovery-{key}: {value}"))
+        );
+    }
     let rerun = commit();
     assert_eq!(rerun["add"], 0);
     assert_eq!(rerun["replace"], 0);
@@ -165,18 +169,44 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert_eq!(rerun["add"], 0);
     assert!(rerun["commit"].is_null());
 
-    let movie = json!({
-        "id": 10,
-        "original_title": "遠い海岸の物語",
-        "release_date": "2025-03-20"
-    });
-    publish_source(
-        url,
-        "org.themoviedb",
-        &["movie"],
-        &[("movie:10", movie, json!({}))],
-    );
-    let demoted = commit();
+    let strict = tempfile::tempdir().unwrap();
+    let config = fs::read_to_string(rules().join("discovery/rules.toml")).unwrap();
+    fs::create_dir(strict.path().join("discovery")).unwrap();
+    fs::write(
+        strict.path().join("discovery/rules.toml"),
+        config.replace("generic/match.sql", "titles.sql"),
+    )
+    .unwrap();
+    fs::write(
+        strict.path().join("discovery/titles.sql"),
+        "SELECT a.reference AS left_ref, b.reference AS right_ref,
+             ARRAY['title'] AS fields, 'propose' AS tier
+         FROM scoped_title AS l
+         INNER JOIN scoped_title AS r USING (normalized)
+         INNER JOIN scoped_item AS a ON (l.source, l.key) = (a.source, a.key)
+         INNER JOIN scoped_item AS b ON (r.source, r.key) = (b.source, b.key)
+         WHERE l.source < r.source",
+    )
+    .unwrap();
+    let strict_commit = || {
+        success(
+            RUNNER
+                .command()
+                .current_dir(strict.path())
+                .env("TRAKKIN_MAPPINGS_RULES", "discovery")
+                .args([
+                    "discovery",
+                    "commit",
+                    "--corpus",
+                    directory.to_str().unwrap(),
+                    "--database-url",
+                    url,
+                ])
+                .output()
+                .unwrap(),
+        )
+    };
+    let demoted = strict_commit();
     let demotions = demoted["changes"]
         .as_array()
         .unwrap()
@@ -194,6 +224,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     execute("UPDATE ingestion.projection_cursor SET rebuilding=TRUE");
     let refused = RUNNER
         .command()
+        .env("TRAKKIN_MAPPINGS_RULES", "discovery")
         .args([
             "discovery",
             "commit",
@@ -206,7 +237,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         .unwrap();
     assert!(!refused.status.success());
     execute("UPDATE ingestion.projection_cursor SET rebuilding=FALSE");
-    let repeated = commit();
+    let repeated = strict_commit();
     assert!(repeated["commit"].is_null(), "{repeated}");
     assert_eq!(repeated["withdraw"], 0);
     {
@@ -226,7 +257,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
             })
             .unwrap();
         deletion.finish().unwrap();
-        let newer = commit();
+        let newer = strict_commit();
         assert_eq!(newer["withdraw"], 0, "{newer}");
         assert!(
             newer["changes"]
@@ -237,7 +268,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
             "{newer}"
         );
         index_native(url, "net.anidb").unwrap();
-        let retirement = commit();
+        let retirement = strict_commit();
         assert_eq!(retirement["withdraw"], 1, "{retirement}");
         assert_eq!(
             git(directory, &["rev-parse", "HEAD"]).trim(),
@@ -250,7 +281,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
                 .iter()
                 .any(|c| c["action"] == "retire" && c["proof"] == "deleted")
         );
-        let again = commit();
+        let again = strict_commit();
         assert!(again["commit"].is_null());
     }
     let (adopted, discovered) = applied
@@ -289,10 +320,10 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
             "test(corpus): move reviewer branch",
         ],
     );
-    let after = commit();
+    let after = strict_commit();
     assert_eq!(after["base"], git(directory, &["rev-parse", "HEAD"]).trim());
     assert!(after["commit"].is_null());
-    let again = commit();
+    let again = strict_commit();
     assert_eq!(after["digest"], again["digest"]);
     assert!(
         !after["changes"]
@@ -313,6 +344,6 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     );
     fixture.commit();
     cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
-    let external = commit();
+    let external = strict_commit();
     assert_eq!(external["items"], 0);
 }

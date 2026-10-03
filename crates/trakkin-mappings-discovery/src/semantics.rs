@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use trakkin_mappings_language::{Digest, domain_digest};
 use trakkin_mappings_source::{registry::definition, storage::Pins};
 
-// Bump this when discovery would propose something different from the same records.
+// Bump this when discovery would propose something different from the same rules and records.
 const DISCOVERY_REVISION: i32 = 1;
 
 pub(crate) struct Engine {
@@ -21,7 +21,7 @@ impl Engine {
                 (source.clone(), definition.fingerprint())
             })
             .collect();
-        let inputs = serde_json::to_vec(&(DISCOVERY_REVISION, &projections))
+        let inputs = serde_json::to_vec(&(DISCOVERY_REVISION, crate::rules::ENGINE, &projections))
             .expect("projection fingerprints serialize");
         Self {
             fingerprint: domain_digest("trakkin:discovery-engine:v1", &inputs),

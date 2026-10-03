@@ -3,6 +3,7 @@ mod discovery;
 use trakkin_mappings_cli::testing::Runner;
 
 const RUNNER: Runner = Runner {
+    directory: env!("CARGO_MANIFEST_DIR"),
     binary: env!("CARGO_BIN_EXE_trakkin-mappings-video"),
     sources: &trakkin_mappings_video::SOURCES,
 };

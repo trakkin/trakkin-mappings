@@ -1,0 +1,6 @@
+engine = 1
+
+[[rules]]
+name = "identifier"
+query = "generic/identifier.sql"
+priority = 100

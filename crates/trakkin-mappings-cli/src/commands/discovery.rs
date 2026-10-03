@@ -1,5 +1,6 @@
 use std::{
     num::NonZeroUsize,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -9,7 +10,7 @@ use clap::{Args, Subcommand};
 use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
-use trakkin_mappings_discovery::{Progress, Stage, run, verify};
+use trakkin_mappings_discovery::{Options, Progress, RuleSet, Stage, check_rules, run, verify};
 use trakkin_mappings_index::Index;
 use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
 
@@ -30,6 +31,13 @@ pub struct Command {
         help = "Number of PostgreSQL connections to use when reading source records"
     )]
     connections: NonZeroUsize,
+    #[arg(
+        long,
+        global = true,
+        env = "TRAKKIN_MAPPINGS_RULES",
+        help = "Directory containing rules.toml and the SQL queries it runs. Only use rules you trust"
+    )]
+    rules: Option<PathBuf>,
     #[command(subcommand)]
     action: Action,
 }
@@ -43,6 +51,8 @@ enum Action {
     },
     #[command(about = "Check indexed mappings against the current catalogs without saving changes")]
     Verify,
+    #[command(about = "Time each discovery rule and show a sample of its matches")]
+    Rules,
 }
 
 struct Reporter {
@@ -53,6 +63,12 @@ struct Reporter {
 impl Command {
     pub fn run(self) -> Result<()> {
         let url = database_url(self.database_url)?;
+        let rules = || -> Result<_> {
+            let path = self.rules.as_deref().context(
+                "Select trusted discovery software using --rules or TRAKKIN_MAPPINGS_RULES",
+            )?;
+            Ok(Arc::new(RuleSet::load(path)?))
+        };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -61,20 +77,28 @@ impl Command {
                 let snapshot = runtime.block_on(async { indexed(&connect(&url).await?).await })?;
                 write_json(&verify(&url, &snapshot, self.connections)?)
             }
+            Action::Rules => {
+                let rules = rules()?;
+                let check = runtime.block_on(async {
+                    let pool = connect(&url).await?;
+                    let snapshot = indexed(&pool).await?;
+                    check_rules(&pool, &snapshot, &rules, Reporter::start()).await
+                })?;
+                write_json(&check)?;
+                let failures = check.failures();
+                anyhow::ensure!(failures == 0, "{failures} rule examples failed");
+                Ok(())
+            }
             Action::Commit { corpus } => {
+                let options = Options {
+                    rules: rules()?,
+                    connections: self.connections,
+                };
                 let mut corpus = corpus.checkout()?;
                 let snapshot = corpus.refresh()?;
                 let report = runtime.block_on(async {
                     let pool = connect(&url).await?;
-                    run(
-                        &pool,
-                        &url,
-                        &corpus,
-                        snapshot,
-                        self.connections,
-                        Reporter::start(),
-                    )
-                    .await
+                    run(&pool, &url, &corpus, snapshot, &options, Reporter::start()).await
                 })?;
                 write_json(&report)
             }

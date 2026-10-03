@@ -1,0 +1,4 @@
+[[examples]]
+rule = "match"
+expect = "match"
+pair = ["co.anilist://media/16498", "org.themoviedb://tv/1429"]

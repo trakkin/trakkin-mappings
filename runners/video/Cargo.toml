@@ -21,6 +21,7 @@ trakkin-mappings-source.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["runtime-tokio", "tls-rustls-ring-native-roots"] }
+tempfile.workspace = true
 tokio.workspace = true
 trakkin-mappings-cli = { workspace = true, features = ["testing"] }
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }

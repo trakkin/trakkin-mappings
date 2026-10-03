@@ -8,6 +8,7 @@ use crate::{
     catalog::Catalog,
     pairs::RuleStats,
     patch::{Action, Change},
+    rules::{RuleSet, examples::ExampleOutcome},
     select::Selection,
     semantics::Engine,
     verify::Verification,
@@ -28,6 +29,7 @@ pub struct Report {
     pub projections: BTreeMap<String, String>,
     pub changes: Vec<Change>,
     pub deferred: usize,
+    pub ruleset: Digest,
     pub base: String,
     pub commit: Option<String>,
     pub digest: Digest,
@@ -49,6 +51,13 @@ pub(crate) struct Outcome<'a> {
     pub patch: &'a Patch,
 }
 
+#[derive(Serialize)]
+pub struct RuleCheck {
+    pub items: usize,
+    pub rules: BTreeMap<String, RuleStats>,
+    pub examples: Vec<ExampleOutcome>,
+}
+
 impl Accepted {
     pub(crate) fn record(
         &mut self,
@@ -68,7 +77,12 @@ impl Accepted {
 }
 
 impl Report {
-    pub(crate) fn new(outcome: Outcome<'_>, snapshot: &Snapshot, catalog: &Catalog) -> Self {
+    pub(crate) fn new(
+        outcome: Outcome<'_>,
+        ruleset: &RuleSet,
+        snapshot: &Snapshot,
+        catalog: &Catalog,
+    ) -> Self {
         let Outcome {
             engine,
             rules,
@@ -88,6 +102,7 @@ impl Report {
             projections: engine.projections,
             changes: Vec::new(),
             deferred: 0,
+            ruleset: ruleset.digest(),
             base: snapshot.commit().to_string(),
             commit: None,
             digest: domain_digest(
@@ -108,8 +123,8 @@ impl Report {
 
     pub fn commit_message(&self) -> String {
         format!(
-            "data(discovery): update mappings (+{} ~{} -{})\n\nTrakkin-Discovery-Engine: {}",
-            self.add, self.replace, self.withdraw, self.engine
+            "data(discovery): update mappings (+{} ~{} -{})\n\nTrakkin-Discovery-Engine: {}\nTrakkin-Discovery-Rules: {}",
+            self.add, self.replace, self.withdraw, self.engine, self.ruleset
         )
     }
 
@@ -119,5 +134,14 @@ impl Report {
             .filter(|change| change.action == Action::Defer)
             .count();
         self.changes = changes;
+    }
+}
+
+impl RuleCheck {
+    pub fn failures(&self) -> usize {
+        self.examples
+            .iter()
+            .filter(|example| !example.passed)
+            .count()
     }
 }

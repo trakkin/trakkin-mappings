@@ -1,0 +1,11 @@
+engine = 1
+
+[[rules]]
+name = "identifier"
+query = "generic/identifier.sql"
+priority = 100
+
+[[rules]]
+name = "match"
+query = "generic/match.sql"
+priority = 60

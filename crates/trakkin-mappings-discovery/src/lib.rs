@@ -15,6 +15,10 @@ mod verify;
 
 pub use pairs::RuleStats;
 pub use patch::{Action, Change, Proof};
-pub use report::{Accepted, Report};
-pub use run::{Progress, Stage, run};
+pub use report::{Accepted, Report, RuleCheck};
+pub use rules::{
+    ENGINE, Example, Expectation, Rule, RuleSet, Tier,
+    examples::{ExampleOutcome, Observed},
+};
+pub use run::{Options, Progress, Stage, check_rules, run};
 pub use verify::{Verification, verify};

@@ -11,6 +11,7 @@ use trakkin_mappings_source::{
 };
 
 pub struct Runner {
+    pub directory: &'static str,
     pub binary: &'static str,
     pub sources: &'static [SourceDefinition],
 }
@@ -18,6 +19,7 @@ pub struct Runner {
 impl Runner {
     pub fn command(&self) -> Command {
         let mut command = Command::new(self.binary);
+        command.current_dir(self.directory);
         for (key, _) in std::env::vars_os() {
             if key.as_encoded_bytes().starts_with(b"TRAKKIN_MAPPINGS_") {
                 command.env_remove(key);
@@ -30,6 +32,7 @@ impl Runner {
         move |arguments| {
             success(
                 self.command()
+                    .env("TRAKKIN_MAPPINGS_RULES", "discovery")
                     .args(arguments)
                     .args(["--database-url", url])
                     .output()

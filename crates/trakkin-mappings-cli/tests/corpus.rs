@@ -10,6 +10,7 @@ use trakkin_mappings_source::testing::Database;
 
 const SOURCE: &str = "a://one => b://one\n";
 const SHARD: &str = "mappings/a+b/ab/c.trk";
+const RULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
 
 fn fixture() -> Repository {
     let repo = Repository::init();
@@ -193,8 +194,22 @@ fn corpus_index_only_runs_once() {
 }
 
 #[test]
+fn discovery_does_not_trust_queries_in_the_working_directory() {
+    let output = Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
+        .current_dir(RULES)
+        .env_remove("TRAKKIN_MAPPINGS_RULES")
+        .args(["discovery", "rules", "--database-url", "postgres://invalid"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Select trusted discovery software"));
+}
+
+#[test]
 fn discovery_commits_only_to_a_local_checkout() {
     let output = Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
+        .current_dir(RULES)
+        .env("TRAKKIN_MAPPINGS_RULES", "discovery")
         .args([
             "discovery",
             "commit",

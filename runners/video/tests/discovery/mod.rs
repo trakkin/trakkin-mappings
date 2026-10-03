@@ -1,9 +1,13 @@
 mod collection;
 mod server;
 
+use std::path::Path;
+
 use serde_json::json;
 use trakkin_mappings_corpus::testing::Repository;
 use trakkin_mappings_source::testing::publish_source;
+
+use crate::RUNNER;
 
 const SOURCE: &str = "a://one => b://one\n";
 const SHARD: &str = "mappings/a+b/ab/c.trk";
@@ -13,6 +17,10 @@ fn runtime() -> tokio::runtime::Runtime {
         .enable_all()
         .build()
         .unwrap()
+}
+
+fn rules() -> &'static Path {
+    Path::new(RUNNER.directory)
 }
 
 fn initialize_collection(fixture: &Repository) {

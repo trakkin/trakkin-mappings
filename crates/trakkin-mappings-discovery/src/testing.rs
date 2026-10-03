@@ -48,8 +48,10 @@ pub(crate) fn ongoing(root: &str, episodes: Option<u64>) -> Item {
 pub(crate) fn rule(name: &str) -> Arc<Rule> {
     Arc::new(Rule {
         name: name.parse().unwrap(),
-        query: "",
+        query: String::new(),
+        between: None,
         priority: 50,
+        timeout: Duration::from_secs(1),
     })
 }
 
