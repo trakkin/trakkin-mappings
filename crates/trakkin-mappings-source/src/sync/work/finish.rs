@@ -1,5 +1,5 @@
 use super::Execution;
-use crate::{Snapshot, storage::RootCompletion, sync::*};
+use crate::{Snapshot, TaskDescriptor, storage::RootCompletion, sync::*};
 
 pub(super) fn finalize(
     provider: &(impl Source + ?Sized),
@@ -23,11 +23,32 @@ pub(super) fn finalize(
                 root: root.clone(),
                 generation,
             });
-            let snapshots = pieces
+            let mut snapshots = pieces
                 .iter()
                 .flat_map(|piece| &piece.records)
                 .map(|snapshot| (snapshot.key.clone(), snapshot.clone()))
                 .collect::<BTreeMap<_, _>>();
+            if pieces.iter().any(|piece| piece.reconcile) {
+                let mut after = String::new();
+                loop {
+                    let previous = storage.children(root, &after)?;
+                    if previous.is_empty() {
+                        break;
+                    }
+                    for key in previous {
+                        after = key.clone();
+                        snapshots.entry(key.clone()).or_insert_with(|| Snapshot {
+                            key,
+                            value: None,
+                            descriptor: TaskDescriptor {
+                                parent: Some(root.clone()),
+                                deletion: Some(json!({"reason":"parent_membership_absent"})),
+                                ..TaskDescriptor::default()
+                            },
+                        });
+                    }
+                }
+            }
             for snapshot in snapshots.into_values() {
                 if !storage.selected(&snapshot.key) {
                     continue;

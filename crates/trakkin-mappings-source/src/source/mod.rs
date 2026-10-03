@@ -76,6 +76,7 @@ pub struct WorkRequest {
 pub struct Acquired {
     pub records: Vec<Snapshot>,
     pub tasks: Vec<TaskRequest>,
+    pub reconcile: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_at: Option<i64>,
 }
@@ -84,6 +85,10 @@ pub trait Source {
     fn source(&self) -> &str;
 
     fn record_domain<'a>(&self, key: &'a str) -> Option<&'a str>;
+
+    fn replication_catalogue(&self) -> Option<crate::registry::Catalogue> {
+        None
+    }
 
     fn is_fatal_error(&self, _error: &anyhow::Error) -> bool {
         false

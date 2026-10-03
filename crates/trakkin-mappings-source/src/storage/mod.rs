@@ -30,6 +30,9 @@ use crate::Content;
 
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
+#[derive(Debug)]
+pub struct PendingAcquisition(String);
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Entry {
     pub revision: i64,
@@ -57,6 +60,13 @@ pub struct Commit<'a, State = Value> {
     pub run_id: &'a str,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Input {
+    pub source: String,
+    pub key: String,
+    pub revision: Option<i64>,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Pins(BTreeMap<String, i64>);
 
@@ -69,6 +79,18 @@ pub struct Record {
     pub payload: Value,
     pub metadata: Value,
 }
+
+impl std::fmt::Display for PendingAcquisition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Structural observation is incomplete while acquisition is pending for {}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for PendingAcquisition {}
 
 impl Entry {
     pub fn matches(&self, content: &Content) -> bool {
@@ -142,6 +164,14 @@ impl Pins {
 
     pub fn admits(&self, source: &str, revision: i64) -> bool {
         self.revision(source).is_none_or(|pin| revision <= pin)
+    }
+
+    pub fn admits_all(&self, inputs: &[Input]) -> bool {
+        inputs.iter().all(|input| {
+            input
+                .revision
+                .is_none_or(|revision| self.admits(&input.source, revision))
+        })
     }
 
     pub fn revisions(&self) -> &BTreeMap<String, i64> {

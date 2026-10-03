@@ -216,6 +216,12 @@ pub fn sync(
         provider.source() == storage.source(),
         "Source and storage source do not match"
     );
+    if let Some(catalogue) = provider.replication_catalogue() {
+        ensure!(
+            storage.matches_catalogue(catalogue),
+            "Storage scope must match the source catalogue"
+        );
+    }
     storage.with_writer(|storage| {
         if provider.acquisition().is_some() {
             work::sync(provider, storage, options, now, progress)

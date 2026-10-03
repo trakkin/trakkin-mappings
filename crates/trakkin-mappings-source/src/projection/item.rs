@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{Identifier, NativeRef};
 use unicode_normalization::UnicodeNormalization;
 
-use super::{MediaClass, Observation, native_parts};
+use super::{DimensionRole, MediaClass, Observation, native_parts};
 use crate::storage::Record;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -13,12 +13,14 @@ use crate::storage::Record;
 pub enum Shape {
     Single,
     Run,
+    Container,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct ItemTarget {
     pub count: Option<u64>,
     pub comparable: bool,
+    pub shape: Shape,
     pub complete: bool,
 }
 
@@ -40,6 +42,7 @@ pub struct Item {
     pub kind: String,
     pub media_class: MediaClass,
     pub shape: Shape,
+    pub parent: Option<NativeRef>,
     pub first_date: Option<String>,
     pub titles: Vec<ItemTitle>,
     pub targets: BTreeMap<Identifier, ItemTarget>,
@@ -58,10 +61,22 @@ impl Observation<'_> {
             let Some(descriptor) = projection.target(kind, target) else {
                 continue;
             };
-            shape = Shape::Run;
+            let target_shape = if descriptor
+                .dimensions
+                .iter()
+                .any(|(_, role)| *role == DimensionRole::Segment)
+            {
+                Shape::Container
+            } else {
+                Shape::Run
+            };
+            if shape == Shape::Single || target_shape == Shape::Container {
+                shape = target_shape;
+            }
             targets.insert(
                 target.parse()?,
                 ItemTarget {
+                    shape: target_shape,
                     count: projection.observed_count(self, record, target),
                     comparable: descriptor.comparable,
                     complete: projection.complete(self, target),
@@ -73,6 +88,7 @@ impl Observation<'_> {
             kind: kind.into(),
             media_class,
             shape,
+            parent: self.parent.clone(),
             first_date: self.first_date.clone(),
             titles: self
                 .titles

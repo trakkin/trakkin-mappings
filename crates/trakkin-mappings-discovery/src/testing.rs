@@ -12,6 +12,11 @@ use crate::{
 };
 
 pub(crate) fn item(root: &str, shape: Shape, episodes: Option<u64>) -> Item {
+    let target_shape = if shape == Shape::Container {
+        Shape::Container
+    } else {
+        Shape::Run
+    };
     Item {
         reference: root.parse().unwrap(),
         media_class: "video".parse().unwrap(),
@@ -23,6 +28,7 @@ pub(crate) fn item(root: &str, shape: Shape, episodes: Option<u64>) -> Item {
                     ItemTarget {
                         count: Some(count),
                         comparable: true,
+                        shape: target_shape,
                         complete: true,
                     },
                 )

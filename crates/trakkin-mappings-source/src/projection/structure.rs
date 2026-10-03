@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use trakkin_mappings_language::{Coordinates, Identifier, NativeRef};
 
-use super::{Observation, State, native_parts, observation_key};
+use super::{DimensionRole, Observation, State, native_parts, observation_key};
 use crate::storage::{ObservationReader, Record};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -54,10 +54,11 @@ pub fn structure(
         .get(reference.namespace(), &key)?
         .context("no saved native observation")?;
     let observation = Observation::project(reference, &record)?;
-    build_structure(&observation, &record, target)
+    build_structure(reader, &observation, &record, target)
 }
 
 pub(super) fn build_structure(
+    reader: &mut ObservationReader<'_>,
     observation: &Observation<'_>,
     record: &Record,
     target: &Identifier,
@@ -72,16 +73,14 @@ pub(super) fn build_structure(
         .projection
         .target(observation.kind.unwrap_or(native_kind), target.as_str())
         .context("unknown target")?;
-    let (complete, mut units) = source.projection.structure(observation, record, target)?;
-    let dimensions = descriptor
-        .dimensions
-        .iter()
-        .map(|name| name.parse().expect("native dimension"))
-        .collect::<Vec<Identifier>>();
+    let (complete, mut units) = source
+        .projection
+        .structure(reader, observation, record, target)?;
+    let dimensions = dimensions(descriptor.dimensions);
     units.sort_by(|left, right| {
         dimensions
             .iter()
-            .map(|name| {
+            .map(|(name, _)| {
                 let a = left.at.get(name);
                 let b = right.at.get(name);
                 let number =
@@ -97,4 +96,13 @@ pub(super) fn build_structure(
         complete,
         units,
     })
+}
+
+fn dimensions(fields: &[(&str, DimensionRole)]) -> Vec<(Identifier, DimensionRole)> {
+    let mut dimensions = fields
+        .iter()
+        .map(|(name, role)| (name.parse().expect("native dimension"), *role))
+        .collect::<Vec<_>>();
+    dimensions.sort_by_key(|(_, role)| *role);
+    dimensions
 }

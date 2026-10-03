@@ -31,6 +31,8 @@ b = {}
 
 [namespaces."org.themoviedb".references]
 'movie/[0-9]+' = {}
+'tv/[0-9]+' = { season = ["season"], episode = ["season", "episode"] }
+'season/[0-9]+' = { episode = ["season", "episode"] }
 
 [namespaces."net.anidb".references]
 'anime/[0-9]+' = { episode = ["episode"] }
@@ -118,4 +120,28 @@ fn publish_catalogs(url: &str) {
     ] {
         publish_source(url, source, &[kind], &[(key, payload, json!({}))]);
     }
+    let show = json!({
+        "id": 4,
+        "name": "First Run",
+        "original_name": "ファースト・ラン",
+        "first_air_date": "2025-01-01",
+        "seasons": [{"id": 5, "season_number": 1, "episode_count": 2}]
+    });
+    let season = json!({
+        "id": 5,
+        "season_number": 1,
+        "episodes": [
+            {"id": 6, "season_number": 1, "episode_number": 1, "air_date": "2025-01-01"},
+            {"id": 7, "season_number": 1, "episode_number": 2, "air_date": "2025-01-08"}
+        ]
+    });
+    publish_source(
+        url,
+        "org.themoviedb",
+        &["tv", "season"],
+        &[
+            ("tv:4", show, json!({})),
+            ("season:5", season, json!({"parent": "tv:4"})),
+        ],
+    );
 }

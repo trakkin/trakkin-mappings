@@ -14,8 +14,12 @@ use super::fixtures::{anime_provider, latest_response, media_response};
 fn incremental_sync_resumes_new_id_pages_without_repeating_the_head_lookup() {
     install(&[crate::ANIME]);
     let database = Database::start();
-    let mut store =
-        PostgresStore::connect(database.url.as_str(), "co.anilist", crate::DOMAINS).unwrap();
+    let mut store = PostgresStore::connect(
+        database.url.as_str(),
+        "co.anilist",
+        crate::CATALOGUE.domains,
+    )
+    .unwrap();
     let (endpoint, handle) = server(vec![
         latest_response(2),
         reply(

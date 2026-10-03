@@ -15,6 +15,7 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
     let url = db.url.as_str();
     let mut expected = BTreeMap::new();
     for source in sources {
+        catalogues(source);
         let fixtures = source.projection.fixtures();
         assert!(
             !fixtures.is_empty(),
@@ -36,7 +37,13 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
                 for &target in observation.targets {
                     let description =
                         target_descriptor(&reference, kind, target).expect("target descriptor");
-                    assert_eq!(description.dimensions, [target], "{reference} {target}");
+                    let positions = description
+                        .dimensions
+                        .iter()
+                        .filter(|(_, role)| *role == DimensionRole::Ordinal)
+                        .collect::<Vec<_>>();
+                    assert_eq!(positions.len(), 1, "{reference} {target}");
+                    assert_eq!(positions[0].0, target);
                     let structure = structure(reader, &reference, &target.parse()?)?;
                     assert!(
                         !structure.units.is_empty(),
@@ -45,7 +52,7 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
                     let mut unique = BTreeSet::new();
                     for unit in structure.units {
                         assert_eq!(unit.at.len(), description.dimensions.len());
-                        for name in description.dimensions {
+                        for (name, _) in description.dimensions {
                             let value = &unit.at[&name.parse::<Identifier>()?];
                             assert_eq!(value.parse::<i64>()?.to_string(), *value);
                         }
@@ -86,4 +93,24 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
             .map(|item| (item.reference.clone(), item))
             .collect()
     );
+}
+
+fn catalogues(source: &SourceDefinition) {
+    let mut owned = BTreeSet::new();
+    for catalogue in source.catalogues {
+        assert!(catalogue.domains.contains(&catalogue.root));
+        for domain in catalogue.domains {
+            assert!(
+                owned.insert(*domain),
+                "{}: {domain} has multiple owners",
+                source.namespace
+            );
+        }
+        let reversed: Vec<_> = catalogue.domains.iter().rev().copied().collect();
+        assert_eq!(source.catalogue(&reversed).unwrap().root, catalogue.root);
+    }
+    assert_eq!(owned, source.domains.iter().copied().collect());
+    if source.catalogues.len() > 1 {
+        assert!(source.catalogue(source.domains).is_err());
+    }
 }

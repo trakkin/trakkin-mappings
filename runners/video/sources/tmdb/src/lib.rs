@@ -1,3 +1,4 @@
+mod acquisition;
 mod inventory;
 mod projection;
 
@@ -6,15 +7,15 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, TimeDelta};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use trakkin_mappings_source::{
-    Acquired, Acquisition, AcquisitionRequest, Discovered, FetchRequest, Mode, Page,
-    RequestCounter, Resume, Snapshot, Source, TaskDescriptor,
+    Acquired, Acquisition, Discovered, FetchRequest, Mode, Page, RequestCounter, Resume, Snapshot,
+    Source, TaskDescriptor,
     http::{self, Http, array, id},
     inventory::InventoryDiscovery,
     parallel_map,
-    registry::{Attribution, SourceDefinition, numeric_key, required_env},
+    registry::{Attribution, Catalogue, Scope, SourceDefinition, numeric_key, required_env},
 };
 
 pub const DEFINITION: SourceDefinition = SourceDefinition {
@@ -26,10 +27,12 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
         note: "This product uses the TMDB API but is not endorsed or certified by TMDB.",
     }),
     domains: Tmdb::DOMAINS,
-    open: || {
-        Ok(Box::new(Tmdb::new(required_env(
-            "TRAKKIN_MAPPINGS_SOURCE_TMDB_TOKEN",
-        )?)?))
+    catalogues: &[Tmdb::MOVIES, Tmdb::TELEVISION],
+    open: |catalogue| {
+        Ok(Box::new(Tmdb::new(
+            required_env("TRAKKIN_MAPPINGS_SOURCE_TMDB_TOKEN")?,
+            catalogue,
+        )?))
     },
     record_key: numeric_key,
     projection: &projection::NativeProjection,
@@ -38,18 +41,25 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
 };
 
 const MAX_CHANGE_PAGES: u64 = 500;
-const EXPORTS: [&str; 2] = ["movie_ids", "adult_movie_ids"];
+const EXPORTS: [(&str, &str); 4] = [
+    ("movie", "movie_ids"),
+    ("tv", "tv_series_ids"),
+    ("movie", "adult_movie_ids"),
+    ("tv", "adult_tv_series_ids"),
+];
 
 pub struct Tmdb {
     http: Http,
     token: String,
     endpoint: String,
     exports: String,
+    domains: Scope,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ChangesCursor {
+    kind: usize,
     page: u64,
     start: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -57,8 +67,9 @@ struct ChangesCursor {
 }
 
 impl ChangesCursor {
-    fn first(start: i64) -> Self {
+    fn first(kind: usize, start: i64) -> Self {
         Self {
+            kind,
             page: 1,
             start,
             end: None,
@@ -68,17 +79,61 @@ impl ChangesCursor {
 
 impl Tmdb {
     pub(crate) const NAMESPACE: &str = "org.themoviedb";
-    pub const DOMAINS: &[&str] = &["movie"];
+    pub const DOMAINS: &[&str] = &["movie", "tv", "season"];
+    pub const MOVIES: Catalogue = Catalogue::new("movie", &["movie"]);
+    pub const TELEVISION: Catalogue = Catalogue::new("tv", &["tv", "season"]);
 
-    pub fn new(token: String) -> Result<Self> {
+    fn crosses_catalogues(&self) -> bool {
+        #[cfg(test)]
+        if self.domains.catalogue().is_none() {
+            return self.domains.contains("movie") && self.domains.contains("tv");
+        }
+        false
+    }
+
+    fn hierarchy(&self) -> bool {
+        self.domains.contains("season")
+    }
+
+    pub fn new(token: String, catalogue: Catalogue) -> Result<Self> {
         Self::with_endpoints(
             token,
+            catalogue,
             "https://api.themoviedb.org/3",
             "https://files.tmdb.org/p/exports",
         )
     }
 
-    pub fn with_endpoints(token: String, endpoint: &str, exports: &str) -> Result<Self> {
+    pub fn with_endpoints(
+        token: String,
+        catalogue: Catalogue,
+        endpoint: &str,
+        exports: &str,
+    ) -> Result<Self> {
+        Self::build(
+            token,
+            Scope::owned(&DEFINITION, catalogue)?,
+            endpoint,
+            exports,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_fixture_endpoints(
+        token: String,
+        selected: &[&str],
+        endpoint: &str,
+        exports: &str,
+    ) -> Result<Self> {
+        Self::build(
+            token,
+            Scope::fixture(&DEFINITION, selected)?,
+            endpoint,
+            exports,
+        )
+    }
+
+    fn build(token: String, domains: Scope, endpoint: &str, exports: &str) -> Result<Self> {
         ensure!(
             !token.is_empty(),
             "TRAKKIN_MAPPINGS_SOURCE_TMDB_TOKEN is required"
@@ -88,71 +143,63 @@ impl Tmdb {
             token,
             endpoint: endpoint.into(),
             exports: exports.into(),
+            domains,
         })
     }
 
-    fn download_export(&self, name: &str, started: i64) -> Result<NamedTempFile> {
+    fn download_export(&self, number: usize, started: i64) -> Result<NamedTempFile> {
         let date = DateTime::from_timestamp(started, 0)
             .context("Invalid export timestamp")?
             .date_naive()
             - TimeDelta::days(1);
-        let filename = format!("{name}_{}.json.gz", date.format("%m_%d_%Y"));
+        let filename = format!("{}_{}.json.gz", EXPORTS[number].1, date.format("%m_%d_%Y"));
         self.http
             .gzip_export(
-                &format!("GET /{name}_{{date}}.json.gz"),
+                &format!("GET /{}_{{date}}.json.gz", EXPORTS[number].1),
                 self.http.client.get(format!("{}/{filename}", self.exports)),
             )
             .with_context(|| format!("Read TMDB export {filename}"))
     }
 
-    fn fetch_record(&self, key: &str) -> Result<Option<Value>> {
-        let (_, record_id) = DEFINITION.key_parts(key)?;
-        let record = self.http.json_optional(
-            "GET /movie/{id}",
-            self.http
-                .client
-                .get(format!("{}/movie/{record_id}", self.endpoint))
-                .bearer_auth(&self.token)
-                .query(&[(
-                    "append_to_response",
-                    "external_ids,alternative_titles,translations",
-                )]),
-        )?;
-        if let Some(record) = &record {
+    fn fetch_record(&self, request: &FetchRequest) -> Result<Option<Value>> {
+        let key = request.key.as_str();
+        let address = request.descriptor["address"].as_str().unwrap_or(key);
+        let record = fetch_address(&self.http, &self.token, &self.endpoint, address)?;
+        if address != key
+            && let Some(record) = &record
+        {
+            let expected: u64 = key.split_once(':').context("Invalid TMDB key")?.1.parse()?;
+            let actual = id(record, "id")?;
             ensure!(
-                id(record, "id")?.to_string() == record_id,
-                "TMDB returned a different record"
+                actual == expected,
+                "TMDB address {address} for {key} now belongs to another entity (expected ID {expected}, received ID {actual})"
             );
         }
         Ok(record)
     }
 
-    fn acquire_task(&self, request: &AcquisitionRequest) -> Result<Acquired> {
-        let key = &request.task.key;
-        Ok(Acquired {
-            records: vec![Snapshot {
-                key: key.clone(),
-                value: self.fetch_record(key)?,
-                descriptor: TaskDescriptor::default(),
-            }],
-            ..Acquired::default()
-        })
-    }
-
     fn changes(&self, watermark: i64, cursor: &Value, until: i64) -> Result<Page> {
+        let first = usize::from(!self.domains.contains("movie"));
         let ChangesCursor {
+            kind,
             mut page,
             start,
             end,
         } = if cursor.is_null() {
-            ChangesCursor::first(watermark)
+            ChangesCursor::first(first, watermark)
         } else {
             serde_json::from_value(cursor.clone()).context("Invalid TMDB change cursor")?
         };
+        ensure!(kind < 2, "Invalid TMDB change cursor");
         ensure!(
             (1..=MAX_CHANGE_PAGES).contains(&page),
             "Invalid TMDB change page"
         );
+        ensure!(
+            self.crosses_catalogues() || kind == first,
+            "TMDB change cursor belongs to another domain"
+        );
+        let media_type = if kind == 0 { "movie" } else { "tv" };
         let start_date = DateTime::from_timestamp(start, 0)
             .context("Invalid TMDB start timestamp")?
             .date_naive();
@@ -169,14 +216,16 @@ impl Tmdb {
             let request = self
                 .http
                 .client
-                .get(format!("{}/movie/changes", self.endpoint))
+                .get(format!("{}/{media_type}/changes", self.endpoint))
                 .bearer_auth(&self.token)
                 .query(&[
                     ("page", page.to_string()),
                     ("start_date", start_date.to_string()),
                     ("end_date", end_date.to_string()),
                 ]);
-            let result = self.http.json("GET /movie/changes", request)?;
+            let result = self
+                .http
+                .json(&format!("GET /{media_type}/changes"), request)?;
             let total = result["total_pages"]
                 .as_u64()
                 .context("Missing TMDB total_pages")?;
@@ -193,16 +242,26 @@ impl Tmdb {
         let end = end_date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
         let changes = array(&result, "results")?
             .iter()
-            .map(|record| Ok(Discovered::fetch(format!("movie:{}", id(record, "id")?))))
+            .map(|record| {
+                Ok(Discovered::acquire(
+                    format!("{media_type}:{}", id(record, "id")?),
+                    TaskDescriptor::default(),
+                ))
+            })
             .collect::<Result<_>>()?;
         let next = if page < total {
             Some(ChangesCursor {
+                kind,
                 page: page + 1,
                 start,
                 end: Some(end),
             })
+        } else if end_date < until_date {
+            Some(ChangesCursor::first(kind, end + 86_400))
+        } else if kind == 0 && self.crosses_catalogues() {
+            Some(ChangesCursor::first(1, watermark))
         } else {
-            (end_date < until_date).then(|| ChangesCursor::first(end + 86_400))
+            None
         };
         Ok(Page {
             changes,
@@ -233,6 +292,10 @@ impl Source for Tmdb {
         ))
     }
 
+    fn replication_catalogue(&self) -> Option<Catalogue> {
+        self.domains.catalogue()
+    }
+
     fn source(&self) -> &'static str {
         Self::NAMESPACE
     }
@@ -241,8 +304,22 @@ impl Source for Tmdb {
         Resume::Cursor
     }
 
+    fn absence(&self, key: String) -> Discovered {
+        if matches!(
+            key.split_once(':').map(|(domain, _)| domain),
+            Some("movie" | "tv")
+        ) {
+            Discovered::confirm_absent(key)
+        } else {
+            Discovered::absent(key, json!({"reason":"catalogue_absent"}))
+        }
+    }
+
     fn required_catalogue_domains(&self) -> Vec<&str> {
-        Self::DOMAINS.to_vec()
+        self.domains
+            .iter()
+            .filter(|domain| matches!(*domain, "movie" | "tv"))
+            .collect()
     }
 
     fn discover(
@@ -264,7 +341,70 @@ impl Source for Tmdb {
     }
 
     fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
-        parallel_map(requests, 16, |request| self.fetch_record(&request.key))
+        parallel_map(requests, 16, |request| self.fetch_record(request))
+    }
+}
+
+fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<Option<Value>> {
+    let (kind, record_id) = key.split_once(':').context("Invalid TMDB key")?;
+    let parts = record_id
+        .split('/')
+        .map(str::parse::<u64>)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let path = match (kind, parts.as_slice()) {
+        ("movie" | "tv", [record_id]) if *record_id > 0 => format!("{kind}/{record_id}"),
+        ("season", [show, season]) if *show > 0 => format!("tv/{show}/season/{season}"),
+        _ => anyhow::bail!("Invalid TMDB record key"),
+    };
+    let append = if matches!(kind, "movie" | "tv") {
+        "external_ids,alternative_titles,translations"
+    } else {
+        "external_ids"
+    };
+    let route = match kind {
+        "movie" => "GET /movie/{id}",
+        "tv" => "GET /tv/{id}",
+        _ => "GET /tv/{id}/season/{number}",
+    };
+    let Some(mut record) = http.json_optional(
+        route,
+        http.client
+            .get(format!("{endpoint}/{path}"))
+            .bearer_auth(token)
+            .query(&[("append_to_response", append)]),
+    )?
+    else {
+        return Ok(None);
+    };
+    let native_id = id(&record, "id")
+        .with_context(|| format!("Invalid TMDB record ID at {key} (id={})", record["id"]))?;
+    match parts.as_slice() {
+        [expected] => ensure!(native_id == *expected, "TMDB returned a different record"),
+        [_, season] => ensure!(
+            record["season_number"].as_u64() == Some(*season),
+            "TMDB returned a different season"
+        ),
+        _ => unreachable!(),
+    }
+    prune_payload(&mut record);
+    Ok(Some(record))
+}
+
+fn prune_payload(payload: &mut Value) {
+    match payload {
+        Value::Object(fields) => {
+            fields.remove("crew");
+            fields.remove("guest_stars");
+            for value in fields.values_mut() {
+                prune_payload(value);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                prune_payload(value);
+            }
+        }
+        _ => {}
     }
 }
 

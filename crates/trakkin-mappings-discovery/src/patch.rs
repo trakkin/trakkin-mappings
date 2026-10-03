@@ -37,6 +37,7 @@ pub enum Proof {
     Competing,
     Unavailable,
     Missing,
+    Pending,
     Invalid,
     Newer,
 }
@@ -102,13 +103,19 @@ async fn endpoint_evidence(
     let roots = roots.into_iter().collect::<Vec<_>>();
     for batch in roots.chunks(4096) {
         let refs = batch.iter().map(|root| root.as_str()).collect::<Vec<_>>();
-        let rows: Vec<(String, i64, i64, bool, String)> = sqlx::query_as(
+        let rows: Vec<(String, i64, i64, bool, String, bool)> = sqlx::query_as(
             "SELECT
                  p.reference,
                  p.revision AS projected,
                  r.revision AS observed,
                  r.deleted,
-                 p.state
+                 p.state,
+                 EXISTS(
+                     SELECT 1 FROM ingestion.acquisitions AS work
+                     WHERE
+                         work.source = r.source AND work.pending
+                         AND work.root IN (r.key, r.metadata ->> 'parent')
+                 ) AS pending
              FROM UNNEST($1::text[]) AS requested (root)
              JOIN ingestion.native_projection AS p
                  ON
@@ -119,12 +126,13 @@ async fn endpoint_evidence(
         .bind(refs)
         .fetch_all(&mut *conn)
         .await?;
-        for (reference, projected, observed, deleted, state) in rows {
+        for (reference, projected, observed, deleted, state, pending) in rows {
             let root: NativeRef = reference.parse()?;
             let proof = match pins.get(root.namespace()) {
                 None => Proof::Missing,
                 Some(pin) if observed > *pin || projected > *pin => Proof::Newer,
                 Some(_) if observed != projected => Proof::Unavailable,
+                Some(_) if pending => Proof::Pending,
                 Some(_) if deleted && state == "deleted" => Proof::Deleted,
                 Some(_) if !deleted && state == "present" => Proof::Live,
                 Some(_) => Proof::Invalid,

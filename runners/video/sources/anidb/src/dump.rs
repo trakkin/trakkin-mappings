@@ -14,7 +14,7 @@ use trakkin_mappings_source::{
 use zip::ZipArchive;
 
 use crate::{
-    DEFINITION, DOMAINS, anime,
+    ANIME, DEFINITION, anime,
     placements::{Conflicts, Placements},
 };
 
@@ -75,7 +75,7 @@ impl Snapshot {
                 .strip_suffix(".xml")
                 .context("Expected an AniDB XML file")?;
             DEFINITION
-                .key("anime", id)
+                .key(ANIME.root, id)
                 .with_context(|| format!("Invalid AniDB filename {name}"))?;
             let size = file.size();
             ensure!(
@@ -130,7 +130,7 @@ impl Snapshot {
             })
             .chain(self.conflicts.unresolved().map(Ok));
         inventory.stage(InventoryStage {
-            domains: DOMAINS,
+            domains: ANIME.domains,
             entries: &mut entries,
             should_acquire: &|entry, local| acquisition_reason(mode, entry, local),
             missing: MissingRecords::Reconcile(&|domain, live, missing| {

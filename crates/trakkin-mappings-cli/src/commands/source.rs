@@ -69,6 +69,12 @@ enum Action {
             help = "Discard unfinished work. Keep saved records and the last successful checkpoint"
         )]
         restart: bool,
+        #[arg(
+            long = "catalogue",
+            requires = "source",
+            help = "Sync only the catalog with this root domain. Defaults to all catalogs"
+        )]
+        domain: Option<String>,
     },
     #[command(about = "Show sync status for each saved set of domains")]
     Status {
@@ -144,9 +150,19 @@ impl Command {
                 workers,
                 full,
                 restart,
+                domain,
             } => {
+                if let (Some(source), Some(root)) = (source, &domain) {
+                    source.select(root)?;
+                }
                 let url = database_url(self.database_url)?;
-                sync::run(&url, source, SyncOptions { full, restart }, workers)?
+                sync::run(
+                    &url,
+                    source,
+                    domain.as_deref(),
+                    SyncOptions { full, restart },
+                    workers,
+                )?
             }
             Action::Status { source } => {
                 let url = database_url(self.database_url)?;

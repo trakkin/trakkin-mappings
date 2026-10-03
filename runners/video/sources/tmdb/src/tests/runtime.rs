@@ -136,8 +136,13 @@ fn refreshed_credentials_resume_captured_work_after_early_authentication_stop() 
     let domains = ["movie"];
     let mut store = seed(&database, &domains, BTreeMap::new());
     let server = RuntimeServer::start(128);
-    let mut provider =
-        Tmdb::with_endpoints("expired".into(), &server.endpoint, &server.endpoint).unwrap();
+    let mut provider = Tmdb::with_fixture_endpoints(
+        "expired".into(),
+        &domains,
+        &server.endpoint,
+        &server.endpoint,
+    )
+    .unwrap();
     let error = sync(
         &mut provider,
         &mut store,
@@ -150,8 +155,13 @@ fn refreshed_credentials_resume_captured_work_after_early_authentication_stop() 
     assert!((1..=16).contains(&server.failed_details.load(Ordering::Relaxed)));
     assert_eq!(store.pending_work().unwrap(), 128);
     assert_eq!(server.successful_details.load(Ordering::Relaxed), 0);
-    let mut provider =
-        Tmdb::with_endpoints("fixture".into(), &server.endpoint, &server.endpoint).unwrap();
+    let mut provider = Tmdb::with_fixture_endpoints(
+        "fixture".into(),
+        &domains,
+        &server.endpoint,
+        &server.endpoint,
+    )
+    .unwrap();
     let result = sync(
         &mut provider,
         &mut store,
@@ -183,7 +193,8 @@ fn movie_details_retain_alternative_titles_translations_and_external_ids() {
         "/movie/1?append_to_response=external_ids%2Calternative_titles%2Ctranslations",
         payload.clone(),
     )]);
-    let mut provider = Tmdb::with_endpoints("fixture".into(), &endpoint, &endpoint).unwrap();
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &["movie"], &endpoint, &endpoint).unwrap();
     assert_eq!(
         testing::fetch(&mut provider, "movie:1").unwrap(),
         Some(payload)
@@ -210,7 +221,8 @@ fn sync_preserves_embedded_nulls_in_native_payloads() {
         ),
         reply("/movie/1?", payload.clone()),
     ]);
-    let mut provider = Tmdb::with_endpoints("fixture".into(), &endpoint, &endpoint).unwrap();
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &["movie"], &endpoint, &endpoint).unwrap();
     let result = sync(
         &mut provider,
         &mut store,

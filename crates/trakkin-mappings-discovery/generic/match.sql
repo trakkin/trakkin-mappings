@@ -5,8 +5,12 @@ WITH eligible AS MATERIALIZED (
         item.reference,
         item.media_class,
         item.first_date,
+        item.shape = 'run' AS serial,
         CASE
-            WHEN item.shape = 'single' OR units.single THEN 'whole'
+            WHEN
+                item.shape = 'single'
+                OR (item.shape = 'run' AND units.single)
+                THEN 'whole'
             ELSE item.shape
         END AS form
     FROM scoped_item AS item
@@ -16,9 +20,10 @@ WITH eligible AS MATERIALIZED (
             target.key,
             bool_and(target.count = 1) AS single
         FROM scoped_target AS target
-        WHERE target.comparable
+        WHERE target.shape = 'run' AND target.comparable
         GROUP BY target.source, target.key
     ) AS units ON item.source = units.source AND item.key = units.key
+    WHERE item.parent IS null
 ),
 
 titled AS (
@@ -51,4 +56,8 @@ INNER JOIN eligible AS r
     ON titled.right_source = r.source AND titled.right_key = r.key
 WHERE
     abs(l.first_date - r.first_date) <= 60
-    AND l.form = r.form
+    AND (
+        (l.form = r.form)
+        OR (l.serial AND r.form = 'container')
+        OR (r.serial AND l.form = 'container')
+    )

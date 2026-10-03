@@ -9,7 +9,7 @@ use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
     Phase, Report, SyncOptions, parallel_map,
-    registry::{SourceDefinition, registered},
+    registry::{CatalogueOwner, SourceDefinition, registered},
     storage::NativeIndexer,
 };
 
@@ -22,6 +22,7 @@ struct SyncProgress {
 pub(super) fn run(
     url: &str,
     selected: Option<&SourceDefinition>,
+    domain: Option<&str>,
     options: SyncOptions,
     workers: NonZeroUsize,
 ) -> Result<Value> {
@@ -29,7 +30,7 @@ pub(super) fn run(
     let bars = MultiProgress::new();
     let mut results = parallel_map(sources, workers.get(), |source| {
         let namespace = source.namespace;
-        let result = synchronize(url, source, options, &bars);
+        let result = catalogues(url, source, domain, options, &bars);
         if let Err(error) = &result {
             bars.suspend(|| eprintln!("Synchronizing {namespace} failed: {error:#}"));
         }
@@ -57,22 +58,49 @@ pub(super) fn run(
     Ok(report)
 }
 
-fn synchronize(
+fn catalogues(
     url: &str,
     source: &SourceDefinition,
+    domain: Option<&str>,
     options: SyncOptions,
     bars: &MultiProgress,
 ) -> Result<Value> {
-    let namespace = source.namespace;
-    let domains = source.domains;
-    let mut storage = PostgresStore::connect(url, namespace, domains)?;
+    let owners = match domain {
+        Some(root) => vec![source.select(root)?],
+        None => source
+            .catalogues
+            .iter()
+            .map(|catalogue| source.select(catalogue.root))
+            .collect::<Result<_>>()?,
+    };
+    let mut runs = owners
+        .into_iter()
+        .map(|owner| synchronize(url, owner, options, bars))
+        .collect::<Result<Vec<_>>>()?;
+    if runs.len() == 1 {
+        return Ok(runs.remove(0));
+    }
+    Ok(json!({"source": source.namespace, "catalogues": runs}))
+}
+
+fn synchronize(
+    url: &str,
+    owner: CatalogueOwner<'_>,
+    options: SyncOptions,
+    bars: &MultiProgress,
+) -> Result<Value> {
+    let mut storage = PostgresStore::for_catalogue(url, owner)?;
+    let namespace = owner.namespace();
+    let catalogue = owner.catalogue();
+    let domains = catalogue.domains;
     let progress = SyncProgress::new(namespace, bars);
     let (run, revision, search_current) = std::thread::scope(|scope| -> Result<_> {
         let (finished, finish) = mpsc::channel();
         let indexer = scope.spawn(trakkin_mappings_source::registry::inherit(|| {
             follow_search_index(url, namespace, finish)
         }));
-        let run = (source.open)()
+        let run = owner
+            .open()
             .and_then(|mut upstream| {
                 trakkin_mappings_source::sync(
                     &mut *upstream,
@@ -112,6 +140,7 @@ fn synchronize(
         (elapsed_seconds > 0).then(|| run.report.discovered as f64 / elapsed_seconds as f64);
     Ok(json!({
         "source": namespace,
+        "catalogue": catalogue.root,
         "elapsed_seconds": elapsed_seconds,
         "discovered_per_second": discovered_per_second,
         "domains": domains,

@@ -14,6 +14,8 @@ fn exports() -> Vec<Reply> {
     [
         ("movie_ids_01_02_1970", vec![1, 2]),
         ("adult_movie_ids_01_02_1970", vec![4]),
+        ("tv_series_ids_01_02_1970", vec![3]),
+        ("adult_tv_series_ids_01_02_1970", vec![5]),
     ]
     .into_iter()
     .map(|(expected, ids)| Reply {
@@ -25,7 +27,8 @@ fn exports() -> Vec<Reply> {
 }
 
 fn complete_catalogue(endpoint: &str) {
-    let mut provider = Tmdb::with_endpoints("fixture".into(), endpoint, endpoint).unwrap();
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), Tmdb::DOMAINS, endpoint, endpoint).unwrap();
     let database = Database::start();
     let mut store =
         PostgresStore::connect(database.url.as_str(), "org.themoviedb", Tmdb::DOMAINS).unwrap();
@@ -53,8 +56,8 @@ fn complete_catalogue(endpoint: &str) {
         };
         cursor = next;
     }
-    assert_eq!(keys, ["movie:1", "movie:2", "movie:4"]);
-    assert_eq!(provider.request_counter().unwrap().used(), 3);
+    assert_eq!(keys, ["movie:1", "movie:2", "movie:4", "tv:3", "tv:5"]);
+    assert_eq!(provider.request_counter().unwrap().used(), 5);
 }
 
 #[test]

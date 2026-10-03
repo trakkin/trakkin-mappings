@@ -25,16 +25,26 @@ impl Claim {
             &catalog.rows[self.a].reference,
             &catalog.rows[self.b].reference,
         );
-        let (left, right) = match &self.extent {
-            Extent::Whole => (quote(a.as_str()), quote(b.as_str())),
-            Extent::Ordinal { target, end } => (axis(a, target, *end), axis(b, target, *end)),
+        let (left, operator, right) = match &self.extent {
+            Extent::Contained => (quote(a.as_str()), "=>", quote(b.as_str())),
+            Extent::Whole => (quote(a.as_str()), "<=>", quote(b.as_str())),
+            Extent::Ordinal { target, end } => {
+                (axis(a, target, *end), "<=>", axis(b, target, *end))
+            }
         };
-        statement::discovered(&self.rule.name, &self.fields, &left, &right)
+        statement::discovered(&self.rule.name, &self.fields, &left, operator, &right)
+    }
+
+    pub fn published(&self) -> Tier {
+        match self.extent {
+            Extent::Contained => Tier::Propose,
+            _ => self.tier,
+        }
     }
 
     pub fn rank(&self) -> (Tier, Reverse<u8>, Reverse<i64>) {
         (
-            self.tier,
+            self.published(),
             Reverse(self.extent.specificity()),
             Reverse(self.rule.priority),
         )

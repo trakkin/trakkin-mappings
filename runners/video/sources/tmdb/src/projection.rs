@@ -1,7 +1,14 @@
-use anyhow::{Result, bail};
+use std::collections::BTreeMap;
+
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use trakkin_mappings_language::Identifier;
-use trakkin_mappings_source::{projection::*, storage::Record};
+use trakkin_mappings_source::{
+    projection::*,
+    storage::{ObservationReader, Record},
+};
+
+use crate::Tmdb;
 
 pub(super) struct NativeProjection;
 
@@ -10,50 +17,226 @@ impl Projection for NativeProjection {
         &self,
         obs: &mut Observation<'a>,
         payload: &'a Value,
-        _kind: &'a str,
+        kind: &'a str,
         id: &str,
     ) -> Result<()> {
         obs.validate_id(id, payload["id"].as_u64())?;
-        obs.source_url = Some(format!("https://www.themoviedb.org/movie/{id}"));
+        obs.source_url = source_url(kind, obs, payload);
         obs.status = payload["status"].as_str();
         obs.poster_url = payload["poster_path"].as_str().and_then(poster_url);
-        obs.year = year(&payload["release_date"]);
-        obs.first_date = payload["release_date"].as_str().map(str::to_owned);
-        obs.title("name", payload["title"].as_str());
+        obs.year = year(
+            &payload[if kind == "movie" {
+                "release_date"
+            } else {
+                "first_air_date"
+            }],
+        );
+        let first = if kind == "movie" {
+            "release_date"
+        } else {
+            "first_air_date"
+        };
+        obs.first_date = payload[first].as_str().map(str::to_owned);
+        obs.last_date = payload["last_air_date"].as_str().map(str::to_owned);
+        obs.add_count(
+            "episode",
+            payload["number_of_episodes"]
+                .as_u64()
+                .or_else(|| payload["episode_count"].as_u64()),
+        );
+        obs.add_count("season", payload["number_of_seasons"].as_u64());
+        obs.title(
+            "name",
+            text_fields(payload, &["name", "title"]).find(|s| !s.trim().is_empty()),
+        );
+        obs.add_titles(text_fields(payload, &["title"]));
         obs.title("original_title", payload["original_title"].as_str());
+        obs.title("original_name", payload["original_name"].as_str());
         obs.text("original_language", payload["original_language"].as_str());
         obs.number("runtime_minutes", &payload["runtime"]);
         Ok(())
     }
 
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
-        (kind == "movie").then(|| "video".parse().unwrap())
+        matches!(kind, "tv" | "movie").then(|| "video".parse().unwrap())
     }
 
-    fn targets(&self, _kind: &str) -> &'static [&'static str] {
-        &[]
+    fn targets(&self, kind: &str) -> &'static [&'static str] {
+        match kind {
+            "tv" => &["season", "episode"],
+            "season" => &["episode"],
+            _ => &[],
+        }
     }
 
-    fn target(&self, _kind: &str, _target: &str) -> Option<TargetDescriptor> {
-        None
+    fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
+        let dimensions: &'static [(&str, DimensionRole)] = match (kind, target) {
+            ("tv", "season") => &[("season", DimensionRole::Ordinal)],
+            ("tv" | "season", "episode") => &[
+                ("season", DimensionRole::Segment),
+                ("episode", DimensionRole::Ordinal),
+            ],
+            _ => return None,
+        };
+        Some(TargetDescriptor {
+            dimensions,
+            comparable: target == "episode",
+        })
     }
 
     fn structure(
         &self,
-        _obs: &Observation<'_>,
-        _record: &Record,
+        reader: &mut ObservationReader<'_>,
+        obs: &Observation<'_>,
+        record: &Record,
         target: &Identifier,
     ) -> Result<(bool, Vec<Unit>)> {
-        bail!("unsupported target {target}")
+        let p = &record.payload;
+        let source = obs.reference.namespace();
+        let mut units = Vec::new();
+        let mut complete = true;
+        let mut add = |kind: &str, id: String, at| -> Result<()> {
+            let mut unit = Unit::new(at);
+            unit.reference = Some(format!("{source}://{kind}/{id}").parse()?);
+            units.push(unit);
+            Ok(())
+        };
+        match (obs.kind, target.as_str()) {
+            (Some("tv"), "season") => {
+                complete = p["seasons"].is_array();
+                for row in entries(&p["seasons"]) {
+                    if let (Some(id), Some(number)) =
+                        (row["id"].as_u64(), row["season_number"].as_i64())
+                    {
+                        add(
+                            "season",
+                            id.to_string(),
+                            coords(&[("season", number.to_string())]),
+                        )?;
+                    } else {
+                        complete = false;
+                    }
+                }
+            }
+            (Some("tv" | "season"), "episode") => {
+                let mut hydrated = BTreeMap::new();
+                let summaries: &[Value] = if obs.kind == Some("tv") {
+                    let summaries = p["seasons"].as_array().context("no saved seasons")?;
+                    reader.ensure_structure_ready(Tmdb::NAMESPACE, &record.key, None)?;
+                    let keys = entries(&p["seasons"])
+                        .filter_map(|s| s["id"].as_u64())
+                        .map(|id| format!("season:{id}"))
+                        .collect::<Vec<_>>();
+                    for batch in keys.chunks(128) {
+                        let keys = batch.iter().map(String::as_str).collect::<Vec<_>>();
+                        reader.ensure_roots_ready(Tmdb::NAMESPACE, &keys)?;
+                        for detail in reader.get_many(Tmdb::NAMESPACE, &keys)? {
+                            if !detail.deleted
+                                && detail.metadata["parent"].as_str() == Some(record.key.as_str())
+                            {
+                                hydrated.insert(detail.key, detail.payload);
+                            }
+                        }
+                    }
+                    summaries
+                } else {
+                    std::slice::from_ref(p)
+                };
+                for summary in summaries {
+                    let Some(number) = summary["season_number"].as_i64() else {
+                        complete = false;
+                        continue;
+                    };
+                    let detail = if obs.kind == Some("tv") {
+                        let Some(detail) = summary["id"]
+                            .as_u64()
+                            .and_then(|id| hydrated.get(&format!("season:{id}")))
+                        else {
+                            complete = false;
+                            continue;
+                        };
+                        if detail["season_number"] != summary["season_number"] {
+                            complete = false;
+                            continue;
+                        }
+                        detail
+                    } else {
+                        summary
+                    };
+                    let Some(episodes) = detail["episodes"].as_array() else {
+                        complete = false;
+                        continue;
+                    };
+                    complete &= summary["episode_count"]
+                        .as_u64()
+                        .is_none_or(|count| count == episodes.len() as u64);
+                    for row in episodes {
+                        if let (Some(id), Some(episode)) =
+                            (row["id"].as_u64(), row["episode_number"].as_i64())
+                            && row["season_number"].as_i64() == Some(number)
+                        {
+                            add(
+                                "episode",
+                                id.to_string(),
+                                coords(&[
+                                    ("season", number.to_string()),
+                                    ("episode", episode.to_string()),
+                                ]),
+                            )?;
+                        } else {
+                            complete = false;
+                        }
+                    }
+                }
+            }
+            _ => bail!("unsupported target {target}"),
+        }
+        Ok((complete, units))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
-        vec![(
-            "movie:1",
-            serde_json::json!({"id":1,"title":"Fixture"}),
-            Value::Null,
-        )]
+        vec![
+            (
+                "tv:1",
+                serde_json::json!({"id":1,"seasons":[{"id":1,"season_number":0,"episode_count":1}]}),
+                Value::Null,
+            ),
+            (
+                "season:1",
+                serde_json::json!({"id":1,"season_number":0,"episodes":[{"id":4,"season_number":0,"episode_number":0}]}),
+                serde_json::json!({"parent":"tv:1"}),
+            ),
+            (
+                "movie:1",
+                serde_json::json!({"id":1,"title":"Fixture"}),
+                Value::Null,
+            ),
+        ]
     }
+}
+
+fn entries(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn source_url(kind: &str, obs: &Observation<'_>, payload: &Value) -> Option<String> {
+    const SITE: &str = "https://www.themoviedb.org";
+    let id = obs.native_id;
+    if matches!(kind, "movie" | "tv") {
+        return Some(format!("{SITE}/{kind}/{id}"));
+    }
+
+    let show = obs
+        .parent
+        .as_ref()?
+        .opaque()
+        .strip_prefix("tv/")?
+        .parse::<u64>()
+        .ok()?;
+    Some(format!(
+        "{SITE}/tv/{show}/season/{}",
+        payload["season_number"].as_u64()?
+    ))
 }
 
 fn poster_url(path: &str) -> Option<String> {

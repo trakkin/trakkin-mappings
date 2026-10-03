@@ -1,7 +1,10 @@
 use anyhow::Result;
 use serde_json::Value;
 use trakkin_mappings_language::Identifier;
-use trakkin_mappings_source::{projection::*, storage::Record};
+use trakkin_mappings_source::{
+    projection::*,
+    storage::{ObservationReader, Record},
+};
 
 pub(super) struct NativeProjection;
 
@@ -70,7 +73,7 @@ impl Projection for NativeProjection {
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
         matches!((kind, target), ("ANIME" | "media", "episode")).then_some(TargetDescriptor {
-            dimensions: &["episode"],
+            dimensions: &[("episode", DimensionRole::Ordinal)],
             comparable: true,
         })
     }
@@ -97,6 +100,7 @@ impl Projection for NativeProjection {
 
     fn structure(
         &self,
+        _reader: &mut ObservationReader<'_>,
         obs: &Observation<'_>,
         record: &Record,
         target: &Identifier,

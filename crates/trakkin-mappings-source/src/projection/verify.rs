@@ -9,7 +9,7 @@ use trakkin_mappings_language::{
 use super::{
     Observation, Structure, observation_key, structure::build_structure, target_descriptor,
 };
-use crate::storage::{ObservationReader, Pins, Record as NativeRecord};
+use crate::storage::{Input, ObservationReader, Pins, Record as NativeRecord};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -39,7 +39,7 @@ pub struct Checker<'a, 'snapshot> {
     reader: &'a mut ObservationReader<'snapshot>,
     pins: Option<&'a Pins>,
     observations: BTreeMap<NativeRef, Saved<Option<NativeRecord>>>,
-    structures: BTreeMap<(NativeRef, Identifier), Saved<Structure>>,
+    structures: BTreeMap<(NativeRef, Identifier), (Saved<Structure>, Vec<Input>)>,
 }
 
 enum Extent {
@@ -92,6 +92,24 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
         self
     }
 
+    fn selection_inputs(&self, selection: &Selection) -> Option<Vec<Input>> {
+        let root = &selection.root;
+        let present = self.observations.get(root)?.as_ref().ok()?.as_ref();
+        let mut inputs = vec![Input {
+            source: root.namespace().into(),
+            key: observation_key(root).ok()?,
+            revision: present.map(|record| record.revision),
+        }];
+        if let Some(selector) = &selection.selector {
+            let (structure, read) = self
+                .structures
+                .get(&(root.clone(), selector.target.clone()))?;
+            structure.as_ref().ok()?;
+            inputs.extend(read.iter().cloned());
+        }
+        Some(inputs)
+    }
+
     fn built(
         &mut self,
         root: &NativeRef,
@@ -112,13 +130,20 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
             .as_ref()
             .filter(|record| !record.deleted)
             .ok_or_else(|| Finding::new(root, MissingRecord, "no present native observation"))?;
-        self.structures
+        let (structure, _) = self
+            .structures
             .entry((root.clone(), target.clone()))
             .or_insert_with(|| {
-                Observation::project(root, record)
-                    .and_then(|observation| build_structure(&observation, record, target))
-                    .map_err(|error| error.to_string())
-            })
+                let built = Observation::project(root, record).map(|observation| {
+                    self.reader
+                        .recording(|reader| build_structure(reader, &observation, record, target))
+                });
+                match built {
+                    Ok((built, inputs)) => (built.map_err(|error| error.to_string()), inputs),
+                    Err(error) => (Err(error.to_string()), Vec::new()),
+                }
+            });
+        structure
             .as_ref()
             .map_err(|error| Finding::new(root, UnavailableStructure, error.clone()).within(target))
     }
@@ -207,10 +232,9 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
 
     fn check_selection(&mut self, selection: &Selection) -> Result<Extent, Finding> {
         let measured = self.measure_selection(selection);
-        let observed = self.observations.get(&selection.root);
-        let changed = self.pins.zip(observed).is_some_and(|(pins, record)| {
-            matches!(record, Ok(Some(record))
-                if !pins.admits(selection.root.namespace(), record.revision))
+        let changed = self.pins.is_some_and(|pins| {
+            self.selection_inputs(selection)
+                .is_some_and(|inputs| !pins.admits_all(&inputs))
         });
         if !changed {
             return measured;
@@ -218,7 +242,7 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
         let finding = Finding::new(
             &selection.root,
             FindingKind::UnavailableStructure,
-            "the record changed after the pinned source revision",
+            "a record it reads changed after the pinned source revision",
         );
         Err(match &selection.selector {
             Some(selector) => finding.within(&selector.target),
@@ -265,7 +289,7 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
             !descriptor
                 .dimensions
                 .iter()
-                .any(|dimension| *dimension == name.as_str())
+                .any(|(d, _)| *d == name.as_str())
         }) {
             return Err(Finding::new(
                 root,
@@ -273,10 +297,10 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
                 format!("unknown dimension {name}"),
             ));
         }
-        if let Some(name) = descriptor
+        if let Some((name, _)) = descriptor
             .dimensions
             .iter()
-            .find(|name| !selector.predicates.keys().any(|dim| dim.as_str() == **name))
+            .find(|(name, _)| !selector.predicates.keys().any(|dim| dim.as_str() == *name))
         {
             return Err(Finding::new(
                 root,

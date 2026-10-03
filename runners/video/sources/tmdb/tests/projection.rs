@@ -2,16 +2,29 @@ use serde_json::{Value, json};
 use trakkin_mappings_source::{projection::Observation, registry::install, testing::record};
 
 #[test]
-fn source_pages_link_to_the_movie() {
+fn source_pages_use_show_coordinates_for_children() {
     let source = &source_tmdb::DEFINITION;
     install(&[source_tmdb::DEFINITION]);
-    let native = source.reference_for_key("movie:4").unwrap();
-    let raw = record("movie:4", json!({"id":4}));
-    let obs = Observation::project(&native, &raw).unwrap();
-    assert_eq!(
-        obs.source_url.as_deref(),
-        Some("https://www.themoviedb.org/movie/4")
-    );
+    for (key, payload, path) in [
+        ("movie:4", json!({"id":4}), "movie/4"),
+        ("tv:4", json!({"id":4}), "tv/4"),
+        (
+            "season:7",
+            json!({"id":7,"season_number":0}),
+            "tv/4/season/0",
+        ),
+    ] {
+        let native = source.reference_for_key(key).unwrap();
+        let mut raw = record(key, payload);
+        if !matches!(key, "movie:4" | "tv:4") {
+            raw.metadata["parent"] = json!("tv:4");
+        }
+        let obs = Observation::project(&native, &raw).unwrap();
+        assert_eq!(
+            obs.source_url,
+            Some(format!("https://www.themoviedb.org/{path}"))
+        );
+    }
 }
 
 #[test]

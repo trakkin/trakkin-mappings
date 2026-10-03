@@ -1,9 +1,13 @@
+mod scope;
+
 use std::{collections::BTreeSet, env};
 
 use anyhow::{Context, Result, ensure};
 use trakkin_mappings_language::{EVALUATION_REVISION, NativeRef, domain_digest};
 
 use crate::Source;
+
+pub use scope::Scope;
 
 #[derive(Clone, Copy, Default)]
 pub struct Definitions {
@@ -14,6 +18,12 @@ tokio::task_local! { static RUN: Definitions; }
 
 #[cfg(any(test, feature = "testing"))]
 thread_local! { static FIXTURE: std::cell::Cell<Definitions> = std::cell::Cell::default(); }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Catalogue {
+    pub root: &'static str,
+    pub domains: &'static [&'static str],
+}
 
 #[derive(Clone, Copy, serde::Serialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -28,11 +38,18 @@ pub struct SourceDefinition {
     pub icon_url: Option<&'static str>,
     pub attribution: Option<Attribution>,
     pub domains: &'static [&'static str],
-    pub open: fn() -> Result<Box<dyn Source>>,
+    pub catalogues: &'static [Catalogue],
+    pub open: fn(Catalogue) -> Result<Box<dyn Source>>,
     pub record_key: fn(&str, &str) -> Result<String>,
     pub projection: &'static dyn crate::projection::Projection,
     pub projection_id: &'static str,
     pub projection_revision: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct CatalogueOwner<'a> {
+    source: &'a SourceDefinition,
+    catalogue: Catalogue,
 }
 
 impl Definitions {
@@ -88,6 +105,12 @@ pub fn registered() -> &'static [SourceDefinition] {
     Definitions::current().sources
 }
 
+impl Catalogue {
+    pub const fn new(root: &'static str, domains: &'static [&'static str]) -> Self {
+        Self { root, domains }
+    }
+}
+
 impl SourceDefinition {
     pub fn fingerprint(&self) -> String {
         let domains = self.domains.iter().collect::<BTreeSet<_>>();
@@ -139,6 +162,60 @@ impl SourceDefinition {
     pub fn reference_for_key(&self, key: &str) -> Result<NativeRef> {
         let (kind, id) = self.key_parts(key)?;
         self.reference(kind, id)
+    }
+
+    pub fn catalogue(&self, domains: &[&str]) -> Result<&Catalogue> {
+        self.catalogues
+            .iter()
+            .find(|catalogue| {
+                domains.len() == catalogue.domains.len()
+                    && catalogue
+                        .domains
+                        .iter()
+                        .all(|domain| domains.contains(domain))
+            })
+            .with_context(|| {
+                format!(
+                    "Choose one complete catalogue for {}: {}",
+                    self.namespace,
+                    self.root_domains().collect::<Vec<_>>().join(", ")
+                )
+            })
+    }
+
+    pub fn root_domains(&self) -> impl ExactSizeIterator<Item = &'static str> {
+        self.catalogues.iter().map(|catalogue| catalogue.root)
+    }
+
+    pub fn select(&self, root: &str) -> Result<CatalogueOwner<'_>> {
+        let catalogue = self
+            .catalogues
+            .iter()
+            .find(|catalogue| catalogue.root == root)
+            .with_context(|| {
+                format!(
+                    "Unsupported catalogue {root}; choose a root domain: {}",
+                    self.root_domains().collect::<Vec<_>>().join(", ")
+                )
+            })?;
+        Ok(CatalogueOwner {
+            source: self,
+            catalogue: *catalogue,
+        })
+    }
+}
+
+impl CatalogueOwner<'_> {
+    pub fn namespace(self) -> &'static str {
+        self.source.namespace
+    }
+
+    pub fn catalogue(self) -> Catalogue {
+        self.catalogue
+    }
+
+    pub fn open(self) -> Result<Box<dyn Source>> {
+        (self.source.open)(self.catalogue)
     }
 }
 

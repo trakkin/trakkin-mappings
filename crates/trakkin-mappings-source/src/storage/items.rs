@@ -17,6 +17,7 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
              kind,
              media_class,
              shape,
+             parent,
              first_date::text AS first_date
          FROM ingestion.item
          WHERE source = $1",
@@ -47,7 +48,7 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
     .await?;
     attach(
         conn,
-        "SELECT key, target, count, comparable, complete FROM ingestion.item_target
+        "SELECT key, target, count, comparable, shape, complete FROM ingestion.item_target
          WHERE source = $1",
         source,
         &index,
@@ -61,6 +62,7 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
                         .map(u64::try_from)
                         .transpose()?,
                     comparable: row.try_get("comparable")?,
+                    shape: variant(row.try_get("shape")?)?,
                     complete: row.try_get("complete")?,
                 },
             );
@@ -94,6 +96,10 @@ fn item(row: &PgRow) -> Result<Item> {
         kind: row.try_get("kind")?,
         media_class: variant(row.try_get("media_class")?)?,
         shape: variant(row.try_get("shape")?)?,
+        parent: row
+            .try_get::<Option<String>, _>("parent")?
+            .map(|parent| parent.parse())
+            .transpose()?,
         first_date: row.try_get("first_date")?,
         titles: Vec::new(),
         targets: BTreeMap::new(),

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use serde_json::Value;
-use trakkin_mappings_source::projection::TargetDescriptor;
+use trakkin_mappings_source::projection::{DimensionRole, TargetDescriptor};
 
 #[derive(Serialize)]
 pub(super) struct Kind {
@@ -12,7 +12,7 @@ pub(super) struct Kind {
     #[serde(skip)]
     pub prefix: &'static str,
     #[serde(skip)]
-    dimension: [&'static str; 1],
+    dimension: [(&'static str, DimensionRole); 1],
 }
 
 macro_rules! episode_kinds {
@@ -22,7 +22,7 @@ macro_rules! episode_kinds {
             code: $code,
             prefix: $prefix,
             name: $name,
-            dimension: [$target],
+            dimension: [($target, DimensionRole::Ordinal)],
         }),+];
     };
 }
@@ -54,7 +54,7 @@ impl Kind {
     }
 
     pub fn for_target(target: &str) -> Option<&'static Self> {
-        KINDS.iter().find(|kind| kind.dimension == [target])
+        KINDS.iter().find(|kind| kind.dimension[0].0 == target)
     }
 
     pub fn regular(&self) -> bool {

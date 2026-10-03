@@ -23,6 +23,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     let directory = fixture.root();
     initialize_collection(&fixture);
     publish_catalogs(url);
+    let tmdb = "org.themoviedb";
 
     let runtime = super::runtime();
     let pool = runtime.block_on(sqlx::PgPool::connect(url)).unwrap();
@@ -68,6 +69,32 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     );
     rebuild_native(url, "co.anilist").unwrap();
     assert!(commit()["commit"].is_null());
+    let mut writer = PostgresStore::connect(url, tmdb, &["tv", "season"]).unwrap();
+    writer.begin().unwrap();
+    writer
+        .capture(
+            &json!({}),
+            "pending-fixture",
+            &[trakkin_mappings_source::WorkRequest {
+                root: "tv:4".into(),
+                descriptor: Default::default(),
+            }],
+        )
+        .unwrap();
+    writer.finish().unwrap();
+    let pending = commit();
+    assert_eq!(pending["withdraw"], 0);
+    assert!(pending["commit"].is_null());
+    assert!(
+        pending["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| change["action"] == "defer" && change["proof"] == "pending"),
+        "{pending}"
+    );
+    assert!(pending["deferred"].as_u64().unwrap() > 0);
+    execute("UPDATE ingestion.acquisitions SET pending=false WHERE root='tv:4'");
     let mut corpus = Corpus::local_inferred(fixture.git.clone(), "refs/heads/main").unwrap();
     let applied = corpus.refresh().unwrap();
     let annotations: Vec<_> = applied

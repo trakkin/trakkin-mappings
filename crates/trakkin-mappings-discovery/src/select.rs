@@ -231,12 +231,12 @@ impl Admission {
         let claim = &mapping.claim;
         let rank = (
             claim.rule.name.to_string(),
-            claim.tier,
+            claim.published(),
             claim.extent.specificity(),
             claim.rule.priority,
         );
         let blockers = self.occupancy.blockers(&sides);
-        let mut tier = claim.tier;
+        let mut tier = claim.published();
         if !blockers.is_empty() {
             if !blockers
                 .iter()
@@ -293,7 +293,7 @@ mod tests {
         let catalog = Catalog::new(vec![
             item("a://show/1", Shape::Run, Some(12)),
             item("a://show/2", Shape::Run, Some(12)),
-            item("b://show/1", Shape::Run, Some(24)),
+            item("b://series/1", Shape::Container, Some(24)),
             item("c://film/1", Shape::Single, None),
             item("c://film/2", Shape::Single, None),
             item("d://film/1", Shape::Single, None),
@@ -303,7 +303,7 @@ mod tests {
         let first = Occupancy::sides(
             &catalog,
             &meaning(
-                "a://show/1 :: episode(episode=1..12) <=> b://show/1 :: episode(episode=1..12)",
+                "a://show/1 :: episode(episode=1..12) <=> b://series/1 :: episode(season=\"1\", episode=1..12)",
             ),
         );
         assert!(occupancy.blockers(&first).is_empty());
@@ -311,14 +311,14 @@ mod tests {
         let second = Occupancy::sides(
             &catalog,
             &meaning(
-                "a://show/2 :: episode(episode=1..12) <=> b://show/1 :: episode(episode=13..24)",
+                "a://show/2 :: episode(episode=1..12) <=> b://series/1 :: episode(season=\"2\", episode=1..12)",
             ),
         );
         assert!(occupancy.blockers(&second).is_empty());
         let duplicate = Occupancy::sides(
             &catalog,
             &meaning(
-                "a://show/2 :: episode(episode=1..12) <=> b://show/1 :: episode(episode=1..12)",
+                "a://show/2 :: episode(episode=1..12) <=> b://series/1 :: episode(season=\"1\", episode=1..12)",
             ),
         );
         assert_eq!(occupancy.blockers(&duplicate), [Some(0)]);
@@ -330,10 +330,10 @@ mod tests {
         assert_eq!(occupancy.blockers(&rival), [Some(1)]);
         assert_eq!(occupancy.ranks[1], rank("match"));
         occupancy.occupy(
-            Occupancy::sides(&catalog, &meaning("a://show/1 => b://show/1")),
+            Occupancy::sides(&catalog, &meaning("a://show/1 => b://series/1")),
             rank("match"),
         );
-        let sibling = Occupancy::sides(&catalog, &meaning("a://show/2 => b://show/1"));
+        let sibling = Occupancy::sides(&catalog, &meaning("a://show/2 => b://series/1"));
         assert!(occupancy.blockers(&sibling).is_empty());
     }
 

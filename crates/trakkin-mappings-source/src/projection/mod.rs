@@ -18,7 +18,7 @@ use trakkin_mappings_language::{Identifier, NativeRef};
 
 use crate::{
     registry::{SourceDefinition, definition},
-    storage::Record,
+    storage::{ObservationReader, Record},
 };
 
 pub trait Projection: Sync {
@@ -53,6 +53,7 @@ pub trait Projection: Sync {
 
     fn structure(
         &self,
+        reader: &mut ObservationReader<'_>,
         observation: &Observation<'_>,
         record: &Record,
         target: &Identifier,

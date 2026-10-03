@@ -18,7 +18,20 @@ fn status_and_show_read_live_and_deleted_records_without_credentials() {
 }
 
 #[test]
-fn invalid_keys_fail_before_connecting() {
+fn invalid_domains_and_keys_fail_before_connecting() {
+    for (source, invalid) in [
+        ("net.anidb", "episode"),
+        ("co.anilist", "episode"),
+        ("org.themoviedb", "season"),
+    ] {
+        let output = RUNNER
+            .source()
+            .args(["sync", source, "--catalogue", invalid])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Unsupported catalogue"));
+    }
     for key in ["123", "episode:", "media:123"] {
         let output = RUNNER
             .source()

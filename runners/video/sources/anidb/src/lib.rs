@@ -15,13 +15,13 @@ use trakkin_mappings_source::{
     inventory::{
         DurableInventory, InventoryDiscovery, InventoryDiscoveryRequest, InventoryPageRequest,
     },
-    registry::{Attribution, SourceDefinition, numeric_key},
+    registry::{Attribution, Catalogue, SourceDefinition, numeric_key},
 };
 
 const DUMP_URL: &str = "https://static.animap.id/anidb_dump.zip";
 const MAX_DOWNLOAD_BYTES: u64 = 384 * 1024 * 1024;
 const PAGE_SIZE: usize = 500;
-const DOMAINS: &[&str] = &["anime", "episode"];
+const ANIME: Catalogue = Catalogue::new("anime", &["anime", "episode"]);
 
 pub const DEFINITION: SourceDefinition = SourceDefinition {
     namespace: "net.anidb",
@@ -31,8 +31,9 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
         url: "https://anidb.net",
         note: "Data sourced from the AniDB dump hosted by animap.id.",
     }),
-    domains: DOMAINS,
-    open: || Ok(Box::new(AniDB::with_endpoint(DUMP_URL)?)),
+    domains: ANIME.domains,
+    catalogues: &[ANIME],
+    open: |_| Ok(Box::new(AniDB::with_endpoint(DUMP_URL)?)),
     record_key: numeric_key,
     projection: &projection::NativeProjection,
     projection_id: "anime",
@@ -79,7 +80,7 @@ impl AniDB {
     fn page(&self, inventory: &mut dyn DurableInventory, after: Option<&str>) -> Result<Page> {
         let mut rows = Vec::new();
         let mut after = after;
-        for &domain in DOMAINS {
+        for &domain in ANIME.domains {
             if after.is_some_and(|key| self.record_domain(key) != Some(domain)) {
                 continue;
             }
@@ -118,6 +119,10 @@ impl Source for AniDB {
 
     fn record_domain<'a>(&self, key: &'a str) -> Option<&'a str> {
         DEFINITION.key_parts(key).ok().map(|(domain, _)| domain)
+    }
+
+    fn replication_catalogue(&self) -> Option<Catalogue> {
+        Some(ANIME)
     }
 
     fn request_counter(&self) -> Option<RequestCounter> {
@@ -180,7 +185,7 @@ impl InventoryDiscovery for AniDB {
         request: InventoryDiscoveryRequest<'_>,
         inventory: &mut dyn DurableInventory,
     ) -> Result<Page> {
-        let ready = inventory.ready("anime")?;
+        let ready = inventory.ready(ANIME.root)?;
         if !request.cursor.is_null() {
             let key = request
                 .cursor

@@ -43,8 +43,11 @@ impl Item {
         match self.shape {
             Shape::Single => true,
             Shape::Run => self.targets.iter().all(|(_, target)| {
-                !target.comparable || (target.complete && target.count == Some(1))
+                !target.comparable
+                    || target.shape != Shape::Run
+                    || (target.complete && target.count == Some(1))
             }),
+            Shape::Container => false,
         }
     }
 
@@ -205,7 +208,8 @@ async fn load_source(
     };
     let mut targets = sqlx::query(
         "SELECT
-             target.key, target.target, target.count, target.comparable, target.complete
+             target.key, target.target, target.count, target.comparable, target.shape,
+             target.complete
          FROM ingestion.item_target AS target
          INNER JOIN ingestion.item AS item
              ON target.source = item.source AND target.key = item.key
@@ -229,6 +233,7 @@ async fn load_source(
                     .map(u64::try_from)
                     .transpose()?,
                 comparable: row.try_get("comparable")?,
+                shape: variant(row.try_get("shape")?)?,
                 complete: row.try_get("complete")?,
             },
         ));

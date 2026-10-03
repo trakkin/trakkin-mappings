@@ -1,7 +1,10 @@
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use trakkin_mappings_language::Identifier;
-use trakkin_mappings_source::{projection::*, storage::Record};
+use trakkin_mappings_source::{
+    projection::*,
+    storage::{ObservationReader, Record},
+};
 
 use crate::{
     anime::{self, MYANIMELIST, TMDB},
@@ -90,6 +93,7 @@ impl Projection for NativeProjection {
 
     fn structure(
         &self,
+        _reader: &mut ObservationReader<'_>,
         obs: &Observation<'_>,
         record: &Record,
         target: &Identifier,

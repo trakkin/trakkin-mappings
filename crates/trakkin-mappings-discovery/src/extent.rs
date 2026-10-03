@@ -1,10 +1,11 @@
 use trakkin_mappings_language::Identifier;
-use trakkin_mappings_source::projection::ItemTarget;
+use trakkin_mappings_source::projection::{ItemTarget, Shape};
 
 use crate::catalog::Item;
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) enum Extent {
+    Contained,
     Whole,
     Ordinal {
         target: Identifier,
@@ -15,8 +16,9 @@ pub(crate) enum Extent {
 impl Extent {
     pub fn specificity(&self) -> u8 {
         match self {
-            Self::Whole => 0,
-            Self::Ordinal { .. } => 1,
+            Self::Contained => 0,
+            Self::Whole => 1,
+            Self::Ordinal { .. } => 2,
         }
     }
 }
@@ -27,7 +29,9 @@ pub(crate) fn between(left: &Item, right: &Item) -> Vec<Extent> {
         let Some(r) = right.target(target) else {
             continue;
         };
-        if !l.comparable
+        if l.shape != Shape::Run
+            || r.shape != Shape::Run
+            || !l.comparable
             || !r.comparable
             || !left.comparable(right, Some(target))
             || l.count.is_none()

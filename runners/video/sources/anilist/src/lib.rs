@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use trakkin_mappings_source::{
     FetchRequest, Mode, Page, RequestCounter, Resume, Source,
     http::Http,
-    registry::{Attribution, SourceDefinition, numeric_key},
+    registry::{Attribution, Catalogue, SourceDefinition, numeric_key},
 };
 
 const NAMESPACE: &str = "co.anilist";
-const DOMAINS: &[&str] = &["media"];
+const CATALOGUE: Catalogue = Catalogue::new("media", &["media"]);
 const IDS_PER_PAGE: usize = 50;
 
 pub const ANIME: SourceDefinition = SourceDefinition {
@@ -25,8 +25,12 @@ pub const ANIME: SourceDefinition = SourceDefinition {
         url: "https://anilist.co",
         note: "Data provided by the AniList API.",
     }),
-    domains: DOMAINS,
-    open: || Ok(Box::new(AniList::new()?)),
+    domains: CATALOGUE.domains,
+    catalogues: &[CATALOGUE],
+    open: |catalogue| {
+        ensure!(catalogue == CATALOGUE, "Invalid AniList catalogue");
+        Ok(Box::new(AniList::new()?))
+    },
     record_key: |kind, id| {
         let key = numeric_key(kind, id)?;
         media_id(&key)?;
@@ -72,15 +76,19 @@ impl AniList {
 
 impl Source for AniList {
     fn record_domain<'a>(&self, key: &'a str) -> Option<&'a str> {
-        media_id(key).ok().map(|_| "media")
+        media_id(key).ok().map(|_| CATALOGUE.root)
     }
 
     fn required_catalogue_domains(&self) -> Vec<&str> {
-        DOMAINS.to_vec()
+        CATALOGUE.domains.to_vec()
     }
 
     fn source(&self) -> &'static str {
         NAMESPACE
+    }
+
+    fn replication_catalogue(&self) -> Option<Catalogue> {
+        Some(CATALOGUE)
     }
 
     fn request_counter(&self) -> Option<RequestCounter> {

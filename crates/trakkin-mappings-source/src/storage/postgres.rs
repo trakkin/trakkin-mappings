@@ -45,6 +45,18 @@ pub(super) fn ingestion_client(url: &str) -> Result<Session> {
 }
 
 impl PostgresStore {
+    pub fn for_catalogue(url: &str, owner: crate::registry::CatalogueOwner<'_>) -> Result<Self> {
+        Self::connect(url, owner.namespace(), owner.catalogue().domains)
+    }
+
+    pub(crate) fn matches_catalogue(&self, catalogue: crate::registry::Catalogue) -> bool {
+        catalogue.domains.len() == self.domains.len()
+            && self
+                .domains
+                .iter()
+                .all(|domain| catalogue.domains.contains(&domain.as_str()))
+    }
+
     pub fn connect(url: &str, source: &str, domains: &[&str]) -> Result<Self> {
         ensure!(!source.is_empty(), "Source must not be empty");
         ensure!(

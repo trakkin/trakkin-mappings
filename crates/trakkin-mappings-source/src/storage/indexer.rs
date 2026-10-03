@@ -14,9 +14,9 @@ use super::{
 
 const ITEM_STATEMENTS: [&str; 4] = [
     "INSERT INTO ingestion.item(source,key,revision,digest,reference,kind,media_class,shape,
-        first_date)
+        parent,first_date)
      SELECT $1,input.key,input.revision,input.digest,f->>'reference',f->>'kind',f->>'media_class',f->>'shape',
-        (f->>'first_date')::date
+        f->>'parent',(f->>'first_date')::date
      FROM jsonb_to_recordset($2) AS input(key text,revision bigint,digest text,item jsonb),
         LATERAL (SELECT input.item AS f) item",
     "INSERT INTO ingestion.item_title(source,key,position,title,normalized,media_class,first_date)
@@ -24,9 +24,9 @@ const ITEM_STATEMENTS: [&str; 4] = [
         input.item->>'media_class',(input.item->>'first_date')::date
      FROM jsonb_to_recordset($2) AS input(key text,item jsonb),
         jsonb_array_elements(input.item->'titles') WITH ORDINALITY AS t(value,position)",
-    "INSERT INTO ingestion.item_target(source,key,target,count,comparable,complete)
+    "INSERT INTO ingestion.item_target(source,key,target,count,comparable,shape,complete)
      SELECT $1,input.key,t.key,(t.value->>'count')::bigint,(t.value->>'comparable')::boolean,
-        (t.value->>'complete')::boolean
+        t.value->>'shape',(t.value->>'complete')::boolean
      FROM jsonb_to_recordset($2) AS input(key text,item jsonb), jsonb_each(input.item->'targets') AS t",
     "INSERT INTO ingestion.item_link(source,key,reference,field)
      SELECT $1,input.key,l.value->>'reference',l.value->>'field'
@@ -411,7 +411,7 @@ mod tests {
         publish(
             &mut writer,
             &[
-                ("item:1", json!({"id":1,"kind":"show"}), json!({})),
+                ("item:1", json!({"id":1,"kind":"series"}), json!({})),
                 (
                     "part:2",
                     json!({"id":2,"kind":"part"}),
@@ -443,7 +443,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(item.get::<String, _>(0), "example.left://item/1");
-        assert_eq!(item.get::<String, _>(1), "show");
+        assert_eq!(item.get::<String, _>(1), "series");
         writer.finish().unwrap();
     }
 

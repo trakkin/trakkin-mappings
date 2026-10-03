@@ -112,7 +112,7 @@ fn entry(id: u64) -> (String, String) {
 
 fn store(db: &Database) -> PostgresStore {
     install(&[DEFINITION]);
-    PostgresStore::connect(db.url.as_str(), DEFINITION.namespace, DOMAINS).unwrap()
+    PostgresStore::connect(db.url.as_str(), DEFINITION.namespace, ANIME.domains).unwrap()
 }
 
 fn refresh(source: &mut AniDB, store: &mut PostgresStore, now: i64) -> Result<RunSummary> {

@@ -4,10 +4,15 @@ use trakkin_mappings_language::Identifier;
 
 use crate::{
     Source,
-    projection::{MediaClass, Observation, Projection, TargetDescriptor, Unit, sequence},
-    registry::{SourceDefinition, numeric_key},
-    storage::Record,
+    projection::{
+        DimensionRole, MediaClass, Observation, Projection, TargetDescriptor, Unit, coords,
+        sequence,
+    },
+    registry::{Catalogue, SourceDefinition, numeric_key},
+    storage::{ObservationReader, Record},
 };
+
+const CATALOGUES: &[Catalogue] = &[Catalogue::new("item", &["item", "part"])];
 
 pub static SOURCES: [SourceDefinition; 2] = [source("example.left"), source("example.right")];
 
@@ -21,6 +26,7 @@ pub const fn source(namespace: &'static str) -> SourceDefinition {
         icon_url: None,
         attribution: None,
         domains: &["item", "part"],
+        catalogues: CATALOGUES,
         open,
         record_key: numeric_key,
         projection: &FIXTURE,
@@ -33,7 +39,7 @@ pub fn install() {
     crate::registry::install(&SOURCES);
 }
 
-fn open() -> Result<Box<dyn Source>> {
+fn open(_: Catalogue) -> Result<Box<dyn Source>> {
     bail!("fixture sources have no upstream to synchronize")
 }
 
@@ -66,7 +72,7 @@ impl Projection for Fixture {
 
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
         match kind {
-            "film" | "show" => "video".parse().ok(),
+            "film" | "show" | "series" => "video".parse().ok(),
             "book" => "print".parse().ok(),
             _ => None,
         }
@@ -74,16 +80,20 @@ impl Projection for Fixture {
 
     fn targets(&self, kind: &str) -> &'static [&'static str] {
         match kind {
-            "show" => &["episode"],
+            "show" | "series" => &["episode"],
             "book" => &["chapter"],
             _ => &[],
         }
     }
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
-        let dimensions: &'static [&str] = match (kind, target) {
-            ("show", "episode") => &["episode"],
-            ("book", "chapter") => &["chapter"],
+        let dimensions: &'static [(&str, DimensionRole)] = match (kind, target) {
+            ("show", "episode") => &[("episode", DimensionRole::Ordinal)],
+            ("book", "chapter") => &[("chapter", DimensionRole::Ordinal)],
+            ("series", "episode") => &[
+                ("season", DimensionRole::Segment),
+                ("episode", DimensionRole::Ordinal),
+            ],
             _ => return None,
         };
         Some(TargetDescriptor {
@@ -98,16 +108,47 @@ impl Projection for Fixture {
 
     fn structure(
         &self,
+        reader: &mut ObservationReader<'_>,
         observation: &Observation<'_>,
-        _record: &Record,
+        record: &Record,
         target: &Identifier,
     ) -> Result<(bool, Vec<Unit>)> {
-        let count = observation
-            .counts
-            .get(target.as_str())
-            .copied()
-            .unwrap_or(0);
-        Ok((true, sequence(target, count)?))
+        if observation.kind != Some("series") {
+            let count = observation
+                .counts
+                .get(target.as_str())
+                .copied()
+                .unwrap_or(0);
+            return Ok((true, sequence(target, count)?));
+        }
+        let namespace = observation.reference.namespace();
+        let keys = record.payload["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .map(|id| format!("part:{id}"))
+            .collect::<Vec<_>>();
+        let keys = keys.iter().map(String::as_str).collect::<Vec<_>>();
+        let mut units = Vec::new();
+        for part in reader.get_many(namespace, &keys)? {
+            let season = part.payload["number"].as_u64().unwrap_or(0).to_string();
+            for episode in part.payload["episodes"].as_array().into_iter().flatten() {
+                let at = [
+                    ("season", season.clone()),
+                    (
+                        "episode",
+                        episode["number"].as_u64().unwrap_or(0).to_string(),
+                    ),
+                ];
+                let mut unit = Unit::new(coords(&at));
+                if let Some(id) = episode["id"].as_u64() {
+                    unit.reference = Some(format!("{namespace}://episode/{id}").parse()?);
+                }
+                units.push(unit);
+            }
+        }
+        Ok((true, units))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
@@ -124,9 +165,16 @@ impl Projection for Fixture {
                 Value::Null,
             ),
             (
+                "item:3",
+                json!({"id":3,"kind":"series","title":"Series","parts":[4]}),
+                Value::Null,
+            ),
+            (
                 "part:4",
-                json!({"id":4,"kind":"part"}),
-                json!({"parent":"item:2"}),
+                json!({"id":4,"kind":"part","number":1,"episodes":[
+                    {"id":5,"number":1},
+                    {"id":6,"number":2}]}),
+                json!({"parent":"item:3"}),
             ),
             (
                 "item:7",

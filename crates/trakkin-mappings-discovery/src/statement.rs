@@ -7,6 +7,7 @@ pub(crate) fn discovered(
     rule: &Identifier,
     fields: &[Argument],
     left: &str,
+    operator: &str,
     right: &str,
 ) -> String {
     let annotation = Annotation {
@@ -15,7 +16,7 @@ pub(crate) fn discovered(
             .chain(fields.iter().cloned())
             .collect(),
     };
-    format!("{annotation}\n{left} <=> {right}\n")
+    format!("{annotation}\n{left} {operator} {right}\n")
 }
 
 pub(crate) fn quote(value: &str) -> String {

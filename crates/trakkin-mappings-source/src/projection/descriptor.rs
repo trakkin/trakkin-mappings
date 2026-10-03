@@ -4,9 +4,15 @@ use super::native_parts;
 
 pub use trakkin_mappings_language::Identifier as MediaClass;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum DimensionRole {
+    Segment,
+    Ordinal,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TargetDescriptor {
-    pub dimensions: &'static [&'static str],
+    pub dimensions: &'static [(&'static str, DimensionRole)],
     pub comparable: bool,
 }
 

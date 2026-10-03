@@ -20,6 +20,7 @@ pub struct ObservationReader<'a> {
     runtime: &'a tokio::runtime::Runtime,
     remaining: usize,
     remaining_bytes: i64,
+    inputs: Option<Vec<super::Input>>,
 }
 
 pub fn with_observations<T>(
@@ -120,7 +121,18 @@ impl ObservationReader<'_> {
             runtime,
             remaining: 4096,
             remaining_bytes: 128 * 1024 * 1024,
+            inputs: None,
         }
+    }
+
+    pub fn recording<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> (T, Vec<super::Input>) {
+        let outer = self.inputs.replace(Vec::new());
+        let value = read(self);
+        let inputs = std::mem::replace(&mut self.inputs, outer).unwrap_or_default();
+        if let Some(outer) = &mut self.inputs {
+            outer.extend(inputs.iter().cloned());
+        }
+        (value, inputs)
     }
 
     fn query<'q>(
@@ -146,8 +158,54 @@ impl ObservationReader<'_> {
         .unwrap_or(Ok(0))
     }
 
+    pub fn ensure_structure_ready(
+        &mut self,
+        source: &str,
+        root: &str,
+        parent: Option<&str>,
+    ) -> Result<()> {
+        self.ensure_no_pending(
+            root,
+            "SELECT EXISTS(SELECT 1 FROM ingestion.acquisitions WHERE source=$1
+             AND pending AND root IN ($2,$3))",
+            &[&source, &root, &parent],
+        )
+    }
+
+    pub(crate) fn ensure_no_pending<'q>(
+        &mut self,
+        root: &str,
+        blockers: &'static str,
+        params: &[&'q dyn Parameter<'q>],
+    ) -> Result<()> {
+        let pending: bool = self
+            .query(blockers, params)?
+            .first()
+            .context("Missing structure readiness result")?
+            .try_get(0)?;
+        if pending {
+            return Err(super::PendingAcquisition(root.into()).into());
+        }
+        Ok(())
+    }
+
     pub fn get(&mut self, source: &str, key: &str) -> Result<Option<Record>> {
         Ok(self.get_many(source, &[key])?.pop())
+    }
+
+    pub fn ensure_roots_ready(&mut self, source: &str, roots: &[&str]) -> Result<()> {
+        if roots.is_empty() {
+            return Ok(());
+        }
+        let blocked: Option<String> = self.query(
+            "SELECT root FROM ingestion.acquisitions WHERE source = $1 AND pending AND root = ANY($2)
+             ORDER BY root LIMIT 1",
+            &[&source, &roots],
+        )?.first().map(|row| row.try_get(0)).transpose()?;
+        if let Some(root) = blocked {
+            return Err(super::PendingAcquisition(root).into());
+        }
+        Ok(())
     }
 
     pub fn get_many(&mut self, source: &str, keys: &[&str]) -> Result<Vec<Record>> {
@@ -179,13 +237,25 @@ impl ObservationReader<'_> {
             );
             self.remaining_bytes -= bytes;
         }
-        rows.iter().map(Record::read).collect()
+        let records = rows.iter().map(Record::read).collect::<Result<Vec<_>>>()?;
+        if let Some(inputs) = &mut self.inputs {
+            let found = records
+                .iter()
+                .map(|record| (record.key.as_str(), record))
+                .collect::<BTreeMap<_, _>>();
+            inputs.extend(keys.iter().map(|key| super::Input {
+                source: source.into(),
+                key: (*key).into(),
+                revision: found.get(key).map(|record| record.revision),
+            }));
+        }
+        Ok(records)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::{
@@ -300,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn pins_reject_later_changes_to_a_record() {
+    fn pins_reject_later_changes_to_a_record_or_its_members() {
         use crate::projection::Checker;
         let database = Database::start();
         let url = database.url.as_str();
@@ -308,31 +378,59 @@ mod tests {
         let source = "example.left";
         let mut writer = PostgresStore::connect(url, source, &["item", "part"]).unwrap();
         writer.begin().unwrap();
-        let show = |title: &str| json!({"id":1,"kind":"show","title":title,"episodes":2});
-        publish(&mut writer, &[("item:1", show("Show"), json!({}))]);
+        let commit = |writer: &mut PostgresStore, updates: Vec<(&str, Value, Value)>| {
+            publish(writer, &updates)
+        };
+        let show = |name: &str| json!({"id":1,"kind":"series","title":name,"first_date":"2025-01-01","parts":[2]});
+        let season = |second: &str| {
+            json!({"id":2,"kind":"part","number":1,"episodes":[
+                {"id":3,"number":1,"date":"2025-01-01"},
+                {"id":4,"number":2,"date":second}]})
+        };
+        commit(
+            &mut writer,
+            vec![
+                ("item:1", show("Show"), json!({})),
+                ("part:2", season("2025-01-08"), json!({"parent":"item:1"})),
+            ],
+        );
         index_native(url, source).unwrap();
+        let pinned = writer.revision().unwrap();
         let record = trakkin_mappings_language::parse_record(
-            "example.left://item/1 :: episode(episode=1..2) <=> \
-             example.left://item/1 :: episode(episode=1..2)",
+            "example.left://item/1 :: episode(season=1, episode=1..2) <=> \
+             example.left://item/1 :: episode(season=1, episode=1..2)",
             Default::default(),
         )
         .unwrap();
-        let pins = super::super::Pins::new(BTreeMap::from([(
-            source.to_owned(),
-            writer.revision().unwrap(),
-        )]));
-        let check = || {
+
+        commit(&mut writer, vec![("item:1", show("Renamed"), json!({}))]);
+        index_native(url, source).unwrap();
+        let pins = super::super::Pins::new(BTreeMap::from([(source.to_owned(), pinned)]));
+        let findings = with_observations(url, |reader| {
+            let mut checker = Checker::new(reader).pinned(&pins);
+            checker.prefetch([&record])?;
+            Ok(checker.check(&record))
+        })
+        .unwrap();
+        assert!(!findings.is_empty());
+        assert!(findings.iter().all(|finding| finding.unavailable()));
+
+        let settled = writer.revision().unwrap();
+        let pins = super::super::Pins::new(BTreeMap::from([(source.to_owned(), settled)]));
+        let check = |pins: &super::super::Pins| {
             with_observations(url, |reader| {
-                let mut checker = Checker::new(reader).pinned(&pins);
+                let mut checker = Checker::new(reader).pinned(pins);
                 checker.prefetch([&record])?;
                 Ok(checker.check(&record))
             })
             .unwrap()
         };
-        assert!(check().is_empty());
-        publish(&mut writer, &[("item:1", show("Renamed"), json!({}))]);
-        index_native(url, source).unwrap();
-        let findings = check();
+        assert!(check(&pins).is_empty());
+        commit(
+            &mut writer,
+            vec![("part:2", season("2025-01-22"), json!({"parent":"item:1"}))],
+        );
+        let findings = check(&pins);
         assert!(!findings.is_empty());
         assert!(findings.iter().all(|finding| finding.unavailable()
             && finding.target.as_ref().map(|target| target.as_str()) == Some("episode")));

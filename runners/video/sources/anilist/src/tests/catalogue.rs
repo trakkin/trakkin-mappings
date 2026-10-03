@@ -27,8 +27,12 @@ fn full_sync_replays_a_cached_partial_page_without_recounting_committed_records(
         reply("\"ids\":[1,2", media_response(&first)),
     ]);
     let mut provider = anime_provider(&endpoint);
-    let mut store =
-        PostgresStore::connect(database.url.as_str(), "co.anilist", crate::DOMAINS).unwrap();
+    let mut store = PostgresStore::connect(
+        database.url.as_str(),
+        "co.anilist",
+        crate::CATALOGUE.domains,
+    )
+    .unwrap();
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
         sync(&mut provider, &mut store, options, 100, |phase, report| {
             if phase == Phase::Committed && report.fetched == 50 {
@@ -59,8 +63,12 @@ fn full_sync_replays_a_cached_partial_page_without_recounting_committed_records(
 fn cached_full_discovery_still_confirms_deletions_during_reconciliation() {
     install(&[crate::ANIME]);
     let database = Database::start();
-    let mut store =
-        PostgresStore::connect(database.url.as_str(), "co.anilist", crate::DOMAINS).unwrap();
+    let mut store = PostgresStore::connect(
+        database.url.as_str(),
+        "co.anilist",
+        crate::CATALOGUE.domains,
+    )
+    .unwrap();
     let (endpoint, handle) = server(vec![
         latest_response(2),
         reply(
