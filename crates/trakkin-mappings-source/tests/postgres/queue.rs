@@ -284,6 +284,7 @@ fn queued_sync_continues_after_discovery_and_queue_thresholds() {
         .sync(&mut store, SyncOptions::default(), 100)
         .unwrap();
     assert!(report.complete);
+    assert!(report.feed_complete);
     assert_eq!(report.pending_work, 0);
     assert_eq!(report.fetched, 120);
     assert_eq!(fixture.modes.len(), 40);

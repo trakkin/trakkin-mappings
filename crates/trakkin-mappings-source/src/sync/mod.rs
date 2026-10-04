@@ -36,6 +36,9 @@ pub struct Report {
     pub fetched: u64,
     pub changed: u64,
     pub complete: bool,
+    pub feed_complete: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feed_gaps: Vec<String>,
     pub pending_work: u64,
     pub requests: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -67,6 +70,7 @@ pub struct ScopeStatus {
     pub watermark: Option<i64>,
     pub active: Option<RunStatus>,
     pub last_run: Option<RunSummary>,
+    pub captured_through: Option<i64>,
     pub pending_work: u64,
     pub errors: Vec<String>,
 }
@@ -105,6 +109,7 @@ pub enum Phase {
 #[serde(deny_unknown_fields)]
 struct Checkpoint {
     version: u32,
+    captured_through: Option<i64>,
     watermark: Option<i64>,
     #[serde(default)]
     provider: Value,
@@ -115,6 +120,7 @@ struct Checkpoint {
 #[derive(Serialize)]
 struct SavedCheckpoint<'a> {
     version: u32,
+    captured_through: Option<i64>,
     watermark: Option<i64>,
     provider: &'a Value,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,6 +144,7 @@ struct ActiveRun {
 #[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RunProgress {
     Discover { cursor: Value },
+    Reconcile { cursor: Value },
     Batch { next: Option<Value> },
     Acquire,
     Absence { after: String },
@@ -177,6 +184,7 @@ pub fn status(storage: &mut PostgresStore) -> Result<Status> {
                     report: run.report,
                 }),
                 last_run: checkpoint.last_run,
+                captured_through: checkpoint.captured_through,
                 pending_work,
                 errors,
             })
@@ -201,6 +209,15 @@ impl std::fmt::Display for Phase {
             Self::Committed => "committed",
             Self::Complete => "complete",
         })
+    }
+}
+
+impl Checkpoint {
+    fn finish_feed(&mut self, report: &mut Report, started_at: i64) {
+        report.feed_complete = report.feed_gaps.is_empty();
+        if report.feed_complete {
+            self.captured_through = Some(started_at);
+        }
     }
 }
 
@@ -275,6 +292,7 @@ impl RequestUsage {
 fn saved<'a>(checkpoint: &'a Checkpoint, active: Option<&'a ActiveRun>) -> SavedCheckpoint<'a> {
     SavedCheckpoint {
         version: ACQUISITION_VERSION,
+        captured_through: checkpoint.captured_through,
         watermark: checkpoint.watermark,
         provider: &checkpoint.provider,
         run: active,

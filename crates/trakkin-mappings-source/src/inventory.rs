@@ -50,5 +50,14 @@ pub trait DurableInventory {
 
     fn stage(&mut self, stage: InventoryStage<'_>) -> Result<()>;
 
+    fn stage_membership(
+        &mut self,
+        _domain: &str,
+        _keys: &mut dyn Iterator<Item = Result<String>>,
+        _mode: Mode,
+    ) -> Result<()> {
+        anyhow::bail!("Inventory does not support membership reconciliation")
+    }
+
     fn page(&mut self, request: InventoryPageRequest<'_>) -> Result<Vec<InventoryEntry>>;
 }

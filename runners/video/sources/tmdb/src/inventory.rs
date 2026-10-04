@@ -6,8 +6,7 @@ use tempfile::NamedTempFile;
 use trakkin_mappings_source::{
     Discovered, Page,
     inventory::{
-        DurableInventory, InventoryDiscovery, InventoryDiscoveryRequest, InventoryEntry,
-        InventoryPageRequest, InventoryStage, MissingRecords,
+        DurableInventory, InventoryDiscovery, InventoryDiscoveryRequest, InventoryPageRequest,
     },
 };
 
@@ -97,13 +96,8 @@ impl InventoryDiscovery for Tmdb {
             let [regular, adult] = domain.exports();
             let regular = self.download_export(regular, request.until)?;
             let adult = self.download_export(adult, request.until)?;
-            let mut entries = export_entries(&regular, name)?.chain(export_entries(&adult, name)?);
-            inventory.stage(InventoryStage {
-                domains: &[name],
-                entries: &mut entries,
-                should_acquire: &|_, _| Ok(Some("catalogue")),
-                missing: MissingRecords::Ignore,
-            })?;
+            let mut keys = export_keys(&regular, name)?.chain(export_keys(&adult, name)?);
+            inventory.stage_membership(name, &mut keys, request.mode)?;
         }
         let rows = inventory.page(InventoryPageRequest {
             domain: name,
@@ -124,7 +118,13 @@ impl InventoryDiscovery for Tmdb {
         Ok(Page {
             changes: rows
                 .into_iter()
-                .map(|row| Discovered::fetch(row.key))
+                .map(|row| {
+                    if row.reason.as_deref() == Some("inventory_absent") {
+                        Discovered::confirm_absent(row.key)
+                    } else {
+                        Discovered::fetch(row.key)
+                    }
+                })
                 .collect(),
             next: next.map(serde_json::to_value).transpose()?,
             ..Page::default()
@@ -132,19 +132,15 @@ impl InventoryDiscovery for Tmdb {
     }
 }
 
-fn export_entries(
+fn export_keys(
     file: &NamedTempFile,
     domain: &'static str,
-) -> Result<impl Iterator<Item = Result<InventoryEntry>>> {
+) -> Result<impl Iterator<Item = Result<String>>> {
     let mut lines = BufReader::new(file.reopen()?).lines();
     let first = lines.next().context("Refusing an empty TMDB export")??;
     Ok(std::iter::once(Ok(first)).chain(lines).map(move |line| {
         let record: ExportId = serde_json::from_str(&line?).context("Invalid TMDB export ID")?;
         ensure!(record.id > 0, "Invalid TMDB export ID");
-        Ok(InventoryEntry {
-            key: format!("{domain}:{}", record.id),
-            inline_payload: None,
-            reason: None,
-        })
+        Ok(format!("{domain}:{}", record.id))
     }))
 }

@@ -30,6 +30,7 @@ pub enum Discovery {
 pub struct Page {
     pub changes: Vec<Discovered>,
     pub next: Option<Value>,
+    pub feed_gap: Option<String>,
     pub memberships: Vec<Membership>,
 }
 
@@ -165,6 +166,10 @@ pub trait Source {
         cursor: &Value,
         until: i64,
     ) -> Result<Page>;
+
+    fn reconcile_inventory_due(&self, _watermark: i64, _until: i64) -> bool {
+        false
+    }
 
     fn inventory_discovery(&mut self) -> Option<&mut dyn InventoryDiscovery> {
         None

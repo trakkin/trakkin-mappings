@@ -136,6 +136,57 @@ impl DurableInventory for RunInventory<'_> {
         tx.commit()
     }
 
+    fn stage_membership(
+        &mut self,
+        domain: &str,
+        keys: &mut dyn Iterator<Item = Result<String>>,
+        mode: crate::Mode,
+    ) -> Result<()> {
+        self.check_domain(domain)?;
+        let mut tx = self.client.transaction()?;
+        discard_obsolete(&mut tx, self.source, self.scope, self.run)?;
+        tx.execute(
+            "CREATE TEMP TABLE inventory_members (key text PRIMARY KEY) ON COMMIT DROP",
+            &[],
+        )?;
+        let mut batch = Vec::with_capacity(16_384);
+        let mut nonempty = false;
+        for key in keys {
+            let key = key?;
+            ensure!(
+                inventory_key(&key, domain),
+                "Inventory key outside its domain"
+            );
+            nonempty = true;
+            batch.push(key);
+            if batch.len() == batch.capacity() {
+                insert_members(&mut tx, &batch)?;
+                batch.clear();
+            }
+        }
+        ensure!(nonempty, "Refusing to compare an empty inventory");
+        if !batch.is_empty() {
+            insert_members(&mut tx, &batch)?;
+        }
+        tx.execute("ANALYZE pg_temp.inventory_members", &[])?;
+        tx.execute(
+            "INSERT INTO ingestion.discovery_inventory(source,scope,run,domain,key,dirty,reason)
+             SELECT $1,$2,$3,$4,diff.key,true,diff.reason FROM (
+                SELECT member.key,NULL::text AS reason FROM pg_temp.inventory_members member
+                LEFT JOIN ingestion.records record ON record.source=$1 AND record.key=member.key
+                WHERE $5 OR record.key IS NULL OR (record.deleted AND record.seen_run IS DISTINCT FROM $3)
+                UNION ALL
+                SELECT record.key,'inventory_absent' FROM ingestion.records record
+                WHERE NOT $5 AND record.source=$1 AND record.domain=$4 AND NOT record.deleted
+                    AND record.seen_run IS DISTINCT FROM $3
+                    AND NOT EXISTS (SELECT 1 FROM pg_temp.inventory_members member WHERE member.key=record.key)
+             ) diff",
+            &[&self.source, &self.scope, &self.run, &domain, &(mode == crate::Mode::Full)],
+        )?;
+        publish_inventory(&mut tx, self.source, self.scope, self.run, domain)?;
+        tx.commit()
+    }
+
     fn page(&mut self, request: InventoryPageRequest<'_>) -> Result<Vec<InventoryEntry>> {
         let InventoryPageRequest {
             domain,
@@ -204,6 +255,15 @@ fn publish_inventory(
     Ok(())
 }
 
+fn insert_members(tx: &mut Transaction<'_>, keys: &[String]) -> Result<()> {
+    tx.execute(
+        "INSERT INTO pg_temp.inventory_members(key) SELECT unnest($1::text[])
+         ON CONFLICT DO NOTHING",
+        &[&keys],
+    )?;
+    Ok(())
+}
+
 fn insert_inventory(
     tx: &mut Transaction<'_>,
     source: &str,
@@ -250,8 +310,7 @@ fn insert_inventory(
     tx.execute(
         "INSERT INTO ingestion.discovery_inventory(source,scope,run,domain,key,dirty,inline_payload,reason)
          SELECT $1,$2,$3,split_part(item.key, ':', 1),item.key,item.dirty,item.inline_payload,item.reason
-         FROM jsonb_to_recordset($4) item(key text,dirty boolean,inline_payload text,reason text)
-         ON CONFLICT DO NOTHING",
+         FROM jsonb_to_recordset($4) item(key text,dirty boolean,inline_payload text,reason text)",
         &[&source, &scope, &run, &json!(rows)],
     )?;
     Ok(())

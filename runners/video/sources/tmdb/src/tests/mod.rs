@@ -148,6 +148,46 @@ fn single_day_windows_advance_to_the_following_day() {
 }
 
 #[test]
+fn tv_changes_stop_at_the_last_accessible_page_and_only_report_actual_gaps() {
+    let (endpoint, handle) = server(vec![
+        reply(
+            "/tv/changes?page=1&",
+            json!({"results":[{"id":1}],"total_pages":501}),
+        ),
+        reply(
+            "/tv/changes?page=500&",
+            json!({"results":[{"id":2}],"total_pages":501}),
+        ),
+        reply(
+            "/tv/changes?page=500&",
+            json!({"results":[{"id":3}],"total_pages":500}),
+        ),
+    ]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &["tv"], &endpoint, &endpoint).unwrap();
+    let mut discover = |cursor: &Value| {
+        provider
+            .discover(Mode::Incremental, Some(0), cursor, 0)
+            .unwrap()
+    };
+    let first = discover(&json!({"kind":1,"page":1,"start":0,"end":0}));
+    assert_eq!(first.changes[0].key(), "tv:1");
+    assert!(first.feed_gap.is_none());
+    let mut cursor = first.next.unwrap();
+    assert_eq!(cursor["page"], 2);
+    cursor["page"] = json!(500);
+    let capped = discover(&cursor);
+    assert_eq!(capped.changes[0].key(), "tv:2");
+    assert!(capped.next.is_none());
+    assert!(capped.feed_gap.unwrap().contains("500 of 501"));
+    let exact = discover(&cursor);
+    assert_eq!(exact.changes[0].key(), "tv:3");
+    assert!(exact.next.is_none());
+    assert!(exact.feed_gap.is_none());
+    handle.join().unwrap();
+}
+
+#[test]
 fn catalogue_includes_all_four_exports_without_acquiring_hierarchies() {
     let (endpoint, handle) = server(vec![
         export("movie_ids_01_02_1970", &[1]),
@@ -219,6 +259,7 @@ fn full_bootstrap_persists_export_discovery_before_hierarchy_acquisition() {
     assert!(error.to_string().contains("identity changed"));
     let first = status(&mut store).unwrap().scopes.remove(0).active.unwrap();
     assert_eq!(first.mode, Mode::Full);
+    assert!(first.report.feed_complete);
     assert!(!first.report.complete);
     assert!(
         reports
@@ -322,10 +363,14 @@ fn child_failure_resumes_without_reacquiring_successful_ancestors() {
     assert_eq!(store.state().unwrap()["watermark"], 259200);
     assert_eq!(status(&mut store).unwrap().scopes[0].pending_work, 1);
     drop(store);
-    let (endpoint, handle) = server(vec![reply(
-        "/tv/1/season/0/episode/0?",
-        json!({"id":100,"season_number":0,"episode_number":0,"external_ids":{"tvdb_id":12}}),
-    )]);
+    let (endpoint, handle) = server(vec![
+        reply(
+            "/tv/1/season/0/episode/0?",
+            json!({"id":100,"season_number":0,"episode_number":0,"external_ids":{"tvdb_id":12}}),
+        ),
+        export("/tv_series_ids_01_03_1970.json.gz", &[1]),
+        export("/adult_tv_series_ids_01_03_1970.json.gz", &[1]),
+    ]);
     let mut provider =
         Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
     let mut store =
@@ -379,10 +424,14 @@ fn incomplete_hierarchies_do_not_delete_previous_members() {
     handle.join().unwrap();
     assert!(error.to_string().contains("identity changed"));
     assert!(!store.get("episode:100").unwrap().unwrap().deleted);
-    let (endpoint, handle) = server(vec![reply(
-        "/tv/1/season/1?",
-        json!({"id":10,"season_number":1,"episodes":[]}),
-    )]);
+    let (endpoint, handle) = server(vec![
+        reply(
+            "/tv/1/season/1?",
+            json!({"id":10,"season_number":1,"episodes":[]}),
+        ),
+        export("/tv_series_ids_01_03_1970.json.gz", &[1]),
+        export("/adult_tv_series_ids_01_03_1970.json.gz", &[1]),
+    ]);
     let mut provider =
         Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
     assert!(

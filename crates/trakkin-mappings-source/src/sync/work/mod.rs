@@ -54,6 +54,7 @@ pub(super) fn sync(
             .is_some_and(|run| run.mode == Mode::Incremental)
         {
             checkpoint.watermark = checkpoint.last_run.as_ref().map(|run| run.started_at);
+            checkpoint.captured_through = checkpoint.watermark;
         }
         checkpoint.run = None;
     }
@@ -105,16 +106,28 @@ pub(super) fn sync(
         persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
     }
     let result = (|| -> Result<()> {
+        if matches!(active.progress, RunProgress::Reconcile { .. }) {
+            drain(
+                provider,
+                storage,
+                &checkpoint,
+                &mut active,
+                None,
+                &mut execution,
+            )?;
+        }
         loop {
             for _ in 0..32 {
-                let RunProgress::Discover { cursor } = &active.progress else {
-                    break;
+                let (cursor, reconciling) = match &active.progress {
+                    RunProgress::Discover { cursor } => (cursor, false),
+                    RunProgress::Reconcile { cursor } => (cursor, true),
+                    _ => break,
                 };
                 if storage.pending_work()? >= 10_000 {
                     break;
                 }
                 execution.notify(storage, &mut active.report, Phase::Discovering)?;
-                let inventory = if mode == Mode::Full {
+                let inventory = if reconciling || mode == Mode::Full {
                     provider.inventory_discovery()
                 } else {
                     None
@@ -135,6 +148,10 @@ pub(super) fn sync(
                         &mut storage.run_inventory(&active.id)?,
                     )?
                 } else {
+                    ensure!(
+                        !reconciling,
+                        "Source does not implement inventory reconciliation"
+                    );
                     provider.discover(mode, checkpoint.watermark, cursor, active.started_at)?
                 };
                 ensure!(
@@ -193,14 +210,29 @@ pub(super) fn sync(
                 next_active.domains = discovered_domains;
                 let mut next_checkpoint = checkpoint.clone();
                 next_active.report.discovered += work.len() as u64;
+                next_active.report.feed_gaps.extend(page.feed_gap);
                 next_active.provider = provider.checkpoint();
                 next_active.progress = match page.next {
+                    Some(cursor) if reconciling => RunProgress::Reconcile { cursor },
                     Some(cursor) => RunProgress::Discover { cursor },
+                    None if reconciling => RunProgress::Acquire,
                     None => {
+                        next_checkpoint
+                            .finish_feed(&mut next_active.report, next_active.started_at);
                         if mode == Mode::Incremental {
                             next_checkpoint.watermark = Some(next_active.started_at);
                         }
-                        RunProgress::Acquire
+                        if mode == Mode::Incremental
+                            && checkpoint.watermark.is_some_and(|watermark| {
+                                provider.reconcile_inventory_due(watermark, next_active.started_at)
+                            })
+                        {
+                            RunProgress::Reconcile {
+                                cursor: Value::Null,
+                            }
+                        } else {
+                            RunProgress::Acquire
+                        }
                     }
                 };
                 execution.notify(storage, &mut next_active.report, Phase::Preparing)?;
@@ -209,6 +241,9 @@ pub(super) fn sync(
                 active = next_active;
                 checkpoint = next_checkpoint;
                 execution.pending_checked = None;
+                if !reconciling && matches!(active.progress, RunProgress::Reconcile { .. }) {
+                    break;
+                }
             }
             drain(
                 provider,
@@ -218,7 +253,10 @@ pub(super) fn sync(
                 None,
                 &mut execution,
             )?;
-            if !matches!(active.progress, RunProgress::Discover { .. }) {
+            if !matches!(
+                active.progress,
+                RunProgress::Discover { .. } | RunProgress::Reconcile { .. }
+            ) {
                 break;
             }
         }

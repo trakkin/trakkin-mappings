@@ -83,7 +83,7 @@ pub(super) fn sync_flat(
         let mut sweeping = false;
         let mut consumed = None;
         let changes = match &active.progress {
-            RunProgress::Acquire => {
+            RunProgress::Acquire | RunProgress::Reconcile { .. } => {
                 anyhow::bail!("Unexpected hierarchical acquisition progress for a batch source")
             }
             RunProgress::Discover { cursor } => {
@@ -119,6 +119,7 @@ pub(super) fn sync_flat(
                         .map(|change| change.reason.as_deref().unwrap_or("discovery")),
                 );
                 requests.update(&mut report, reason);
+                report.feed_gaps.extend(page.feed_gap);
                 let mut changes: BTreeMap<_, _> = page
                     .changes
                     .into_iter()
@@ -341,6 +342,7 @@ pub(super) fn sync_flat(
         progress(Phase::Committed, &report);
     }
     report.complete = true;
+    checkpoint.finish_feed(&mut report, started);
     checkpoint.watermark = Some(started);
     checkpoint.provider = active.provider;
     let summary = RunSummary {

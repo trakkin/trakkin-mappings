@@ -180,6 +180,7 @@ impl Source for Fixture {
                 .collect(),
             next: (page + 1 < self.pages.len()).then(|| json!(page + 1)),
             memberships,
+            ..Page::default()
         })
     }
 

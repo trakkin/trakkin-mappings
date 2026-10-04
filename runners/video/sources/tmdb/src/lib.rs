@@ -241,10 +241,6 @@ impl Tmdb {
             end_date = start_date + TimeDelta::days((end_date - start_date).num_days() / 2);
             page = 1;
         };
-        ensure!(
-            total <= MAX_CHANGE_PAGES,
-            "TMDB lists more than {MAX_CHANGE_PAGES} change pages for {start_date}"
-        );
         let end = end_date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
         let changes = array(&result, "results")?
             .iter()
@@ -255,7 +251,8 @@ impl Tmdb {
                 ))
             })
             .collect::<Result<_>>()?;
-        let next = if page < total {
+        let truncated = page == MAX_CHANGE_PAGES && total > MAX_CHANGE_PAGES;
+        let next = if page < total.min(MAX_CHANGE_PAGES) {
             Some(ChangesCursor {
                 kind,
                 page: page + 1,
@@ -272,6 +269,11 @@ impl Tmdb {
         Ok(Page {
             changes,
             next: next.map(serde_json::to_value).transpose()?,
+            feed_gap: truncated.then(|| {
+                format!(
+                    "Only {MAX_CHANGE_PAGES} of {total} change pages were available for {start_date}. Some records may be stale."
+                )
+            }),
             ..Page::default()
         })
     }
@@ -349,6 +351,11 @@ impl Source for Tmdb {
             "TMDB bootstrap requires a durable inventory"
         );
         self.changes(watermark.context("Missing TMDB watermark")?, cursor, until)
+    }
+
+    fn reconcile_inventory_due(&self, watermark: i64, until: i64) -> bool {
+        self.inventory_domains().next().is_some()
+            && watermark.div_euclid(86_400) < until.div_euclid(86_400)
     }
 
     fn inventory_discovery(&mut self) -> Option<&mut dyn InventoryDiscovery> {

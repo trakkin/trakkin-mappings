@@ -128,6 +128,11 @@ fn synchronize(
         };
         Ok((run, revision, search_current))
     })?;
+    if !run.report.feed_gaps.is_empty() {
+        let label = format!("{namespace} ({})", catalogue.root);
+        let warning = run.report.feed_gaps.join("\n");
+        bars.suspend(|| eprintln!("Warning: {label}: {warning}"));
+    }
     if !search_current {
         bars.suspend(|| {
             eprintln!(

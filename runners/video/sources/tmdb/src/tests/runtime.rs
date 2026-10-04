@@ -17,6 +17,7 @@ use trakkin_mappings_source::{
     testing::{self, Database, Reply, read_request, reply, server, write_reply},
 };
 
+use super::fixtures::export;
 use crate::Tmdb;
 
 struct RuntimeServer {
@@ -41,6 +42,63 @@ fn seed(database: &Database, domains: &[&str], records: BTreeMap<String, Update>
         })
         .unwrap();
     store
+}
+
+#[test]
+fn quiet_change_feeds_reconcile_inventory_without_reacquiring_old_roots() {
+    let database = Database::start();
+    let mut store = seed(
+        &database,
+        Tmdb::DOMAINS,
+        BTreeMap::from([
+            (
+                "movie:1".into(),
+                Update::record(&json!({"id":1,"title":"Previous title"}), json!({})).unwrap(),
+            ),
+            (
+                "tv:3".into(),
+                Update::record(&json!({"id":3,"name":"Existing series"}), json!({})).unwrap(),
+            ),
+        ]),
+    );
+    let mut replies = Vec::new();
+    for expected in ["/movie/changes?", "/tv/changes?"] {
+        for _ in 0..8 {
+            replies.push(reply(expected, json!({"results":[],"total_pages":1})));
+        }
+    }
+    replies.extend([
+        export("/movie_ids_04_03_1970.json.gz", &[1]),
+        export("/adult_movie_ids_04_03_1970.json.gz", &[1]),
+        export("/tv_series_ids_04_03_1970.json.gz", &[2, 3]),
+        export("/adult_tv_series_ids_04_03_1970.json.gz", &[2]),
+        reply("/tv/2?", json!({"id":2,"seasons":[]})),
+    ]);
+    let (endpoint, handle) = server(replies);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), Tmdb::DOMAINS, &endpoint, &endpoint)
+            .unwrap();
+    let result = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        172800 + 91 * 86400,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(result.report.complete);
+    assert_eq!(result.report.requests, 21);
+    assert_eq!(store.get("tv:2").unwrap().unwrap().payload["id"], 2);
+    for (key, before) in [
+        ("movie:1", json!({"id":1,"title":"Previous title"})),
+        ("tv:3", json!({"id":3,"name":"Existing series"})),
+    ] {
+        let record = store.get(key).unwrap().unwrap();
+        assert!(!record.deleted);
+        assert_eq!(record.payload, before);
+    }
+    assert_eq!(store.pending_work().unwrap(), 0);
 }
 
 impl RuntimeServer {
@@ -74,6 +132,10 @@ impl RuntimeServer {
                                 "",
                                 json!({"results":(1..=movies).map(|id|json!({"id":id})).collect::<Vec<_>>(),"total_pages":1}),
                             )
+                        } else if path.starts_with("/movie_ids_")
+                            || path.starts_with("/adult_movie_ids_")
+                        {
+                            export("", &(1..=movies).collect::<Vec<_>>())
                         } else {
                             let id = path
                                 .strip_prefix("/movie/")
