@@ -41,8 +41,10 @@ SELECT id, '', '', '', '', '', CASE WHEN i = 4 THEN 'sparse' ELSE '' END,
        'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{a}', '{b}', '{direct}'
 FROM fixture;
 INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
-INSERT INTO ingestion.records (source, key, revision, hash, payload, deleted, metadata)
-SELECT source, key, 1, sha256('{}'), '{}', FALSE, '{}' FROM ingestion.sources CROSS JOIN fixture;
+INSERT INTO ingestion.payloads (source, hash, payload)
+SELECT source, sha256('{}'), '{}' FROM ingestion.sources;
+INSERT INTO ingestion.records (source, key, revision, hash, deleted, metadata)
+SELECT source, key, 1, sha256('{}'), FALSE, '{}' FROM ingestion.sources CROSS JOIN fixture;
 INSERT INTO ingestion.projections (source, key, revision, document, state, search_terms, fields)
 SELECT source, key, 1,
        json_build_object(

@@ -377,11 +377,12 @@ impl PostgresStore {
                     })
                 })
                 .collect::<Vec<_>>();
-            let (keys, payloads): (Vec<_>, Vec<_>) = commit
+            let (hashes, payloads): (Vec<_>, Vec<_>) = commit
                 .batch
                 .updates
-                .iter()
-                .filter_map(|(key, update)| Some((key, update.content.as_ref()?.payload())))
+                .values()
+                .filter_map(|update| update.content.as_ref())
+                .map(|content| (content.hash(), content.payload()))
                 .unzip();
             transaction.execute(
                 "WITH next_revision AS (
@@ -390,25 +391,36 @@ impl PostgresStore {
                     SELECT * FROM jsonb_to_recordset($2) AS input(
                         key text, hash text, deleted boolean, metadata jsonb
                     )
+                 ), bodies AS (
+                    INSERT INTO ingestion.payloads(source, hash, payload)
+                    SELECT $1, decode(hash,'hex'), payload::json
+                    FROM unnest($3::text[], $4::text[]) AS b(hash, payload)
+                    ON CONFLICT DO NOTHING
                  ), written AS (
-                    INSERT INTO ingestion.records(source, key, revision, hash, payload, deleted, metadata, seen_run)
+                    INSERT INTO ingestion.records(source, key, revision, hash, deleted, metadata, seen_run)
                     SELECT $1, i.key, (SELECT revision FROM next_revision), coalesce(decode(i.hash,'hex'), r.hash),
-                           coalesce(b.payload::json, r.payload), coalesce(i.deleted, r.deleted), i.metadata,
+                           coalesce(i.deleted, r.deleted), i.metadata,
                            CASE WHEN i.key = ANY($5) THEN $6 END
                     FROM incoming i
-                    LEFT JOIN unnest($3::text[], $4::text[]) AS b(key, payload) USING (key)
                     LEFT JOIN ingestion.records r ON i.hash IS NULL AND r.source=$1 AND r.key=i.key
                     ON CONFLICT (source, key) DO UPDATE SET
                         revision=excluded.revision, recorded_at=excluded.recorded_at,
-                        hash=excluded.hash, payload=excluded.payload, deleted=excluded.deleted, metadata=excluded.metadata,
+                        hash=excluded.hash, deleted=excluded.deleted, metadata=excluded.metadata,
                         seen_run=coalesce(excluded.seen_run, ingestion.records.seen_run)
-                    RETURNING old.deleted AS was_deleted, new.deleted AS now_deleted
+                    RETURNING old.source, old.key, old.revision, old.recorded_at, old.hash,
+                              old.deleted, old.metadata, new.deleted AS now_deleted
+                 ), archived AS (
+                    INSERT INTO ingestion.record_history(
+                        source, key, revision, recorded_at, hash, deleted, metadata
+                    )
+                    SELECT source, key, revision, recorded_at, hash, deleted, metadata
+                    FROM written WHERE revision IS NOT NULL
                  )
                  UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision), item_count=item_count + (
-                     SELECT count(*) FILTER (WHERE NOT now_deleted) - count(*) FILTER (WHERE NOT was_deleted)
+                     SELECT count(*) FILTER (WHERE NOT now_deleted) - count(*) FILTER (WHERE NOT deleted)
                      FROM written
                  ) WHERE source=$1",
-                &[&self.source, &Json(updates), &keys, &payloads, &commit.seen, &commit.run_id],
+                &[&self.source, &Json(updates), &hashes, &payloads, &commit.seen, &commit.run_id],
             ).with_context(|| format!("Write ingestion record batch ({} updates)", commit.batch.updates.len()))?;
         }
         let seen = commit

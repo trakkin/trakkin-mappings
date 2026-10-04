@@ -4,22 +4,30 @@ CREATE TABLE ingestion.sources (
     item_count bigint NOT NULL DEFAULT 0 CHECK (item_count >= 0)
 );
 
-CREATE TABLE ingestion.records (
+CREATE TABLE ingestion.payloads (
     source text NOT NULL REFERENCES ingestion.sources (source),
+    hash bytea NOT NULL CHECK (octet_length(hash) = 32),
+    payload json NOT NULL,
+    PRIMARY KEY (source, hash)
+);
+
+CREATE TABLE ingestion.records (
+    source text NOT NULL,
     key text NOT NULL CHECK (
         strpos(key, ':') > 1 AND length(key) > strpos(key, ':')
     ),
     domain text GENERATED ALWAYS AS (split_part(key, ':', 1)) STORED,
     revision bigint NOT NULL CHECK (revision > 0),
-    hash bytea NOT NULL CHECK (octet_length(hash) = 32),
-    payload json NOT NULL,
+    hash bytea NOT NULL,
     deleted boolean NOT NULL,
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
     seen_run text,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    PRIMARY KEY (source, key)
+    PRIMARY KEY (source, key),
+    FOREIGN KEY (source, hash) REFERENCES ingestion.payloads (source, hash)
 );
 
+CREATE INDEX records_payload ON ingestion.records (hash);
 CREATE INDEX records_projection_cursor ON ingestion.records (
     source, revision, key
 );
@@ -30,6 +38,27 @@ ON ingestion.records (source, domain, key) WHERE NOT deleted;
 CREATE INDEX records_parent
 ON ingestion.records (source, (metadata ->> 'parent'), key)
 WHERE NOT deleted AND jsonb_typeof(metadata -> 'parent') = 'string';
+
+CREATE TABLE ingestion.record_history (
+    source text NOT NULL,
+    key text NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    hash bytea NOT NULL,
+    deleted boolean NOT NULL,
+    metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
+    recorded_at timestamptz NOT NULL,
+    PRIMARY KEY (source, revision, key),
+    FOREIGN KEY (source, hash) REFERENCES ingestion.payloads (source, hash)
+);
+
+CREATE INDEX record_history_payload ON ingestion.record_history (hash);
+
+CREATE VIEW ingestion.record_versions AS
+SELECT source, key, revision, hash, deleted, metadata, recorded_at
+FROM ingestion.records
+UNION ALL
+SELECT source, key, revision, hash, deleted, metadata, recorded_at
+FROM ingestion.record_history;
 
 CREATE VIEW ingestion.parents AS
 SELECT source, key, parent, domain, revision, metadata

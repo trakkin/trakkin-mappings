@@ -1,5 +1,5 @@
 use serde_json::json;
-use trakkin_mappings_source::{Mode, SyncOptions};
+use trakkin_mappings_source::{Mode, SyncOptions, storage::Cursor};
 
 use super::{Fixture, database, reopen};
 
@@ -75,6 +75,11 @@ fn unchanged_sync_advances_watermark_without_creating_payload_revisions() {
     assert_eq!(report.unchanged, 1);
     assert_eq!(store.revision().unwrap(), 1);
     assert_eq!(store.state().unwrap()["watermark"], 200);
+    let records = store
+        .changes(&Cursor::default(), None, 100)
+        .unwrap()
+        .records;
+    assert_eq!(records.len(), 1);
 }
 
 #[test]

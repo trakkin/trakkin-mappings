@@ -203,7 +203,7 @@ fn movie_details_retain_alternative_titles_translations_and_external_ids() {
 }
 
 #[test]
-fn sync_preserves_embedded_nulls_in_native_payloads() {
+fn sync_preserves_embedded_nulls_in_native_payloads_and_change_history() {
     let database = Database::start();
     let mut store = seed(&database, &["movie"], BTreeMap::new());
     let payload = json!({
@@ -241,5 +241,8 @@ fn sync_preserves_embedded_nulls_in_native_payloads() {
         record.hash,
         trakkin_mappings_source::content_hash(&payload).unwrap()
     );
+    let changes = store.changes(&Default::default(), None, 10).unwrap();
+    assert_eq!(changes.records.len(), 1);
+    assert_eq!(changes.records[0].payload, payload);
     assert_eq!(store.validate().unwrap(), 1);
 }

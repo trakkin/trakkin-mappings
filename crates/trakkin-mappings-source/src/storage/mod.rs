@@ -80,6 +80,20 @@ pub struct Record {
     pub metadata: Value,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Cursor {
+    pub revision: i64,
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Changes {
+    pub records: Vec<Record>,
+    pub cursor: Cursor,
+    pub through: i64,
+    pub complete: bool,
+}
+
 impl std::fmt::Display for PendingAcquisition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(

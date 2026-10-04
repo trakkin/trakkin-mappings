@@ -1,5 +1,6 @@
 mod acquisition;
 mod catalog;
+mod changes;
 mod queue;
 mod reconciliation;
 mod recovery;

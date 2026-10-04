@@ -219,9 +219,9 @@ impl ObservationReader<'_> {
         let remaining_bytes = self.remaining_bytes;
         let rows = self.query(
             "WITH picked AS (
-                SELECT r.key, r.revision, r.hash, r.deleted, r.payload, r.metadata,
-                    (sum(octet_length(r.payload::text)::bigint + octet_length(r.metadata::text)) OVER ())::bigint AS bytes
-                FROM ingestion.records r
+                SELECT r.key, r.revision, r.hash, r.deleted, v.payload, r.metadata,
+                    (sum(octet_length(v.payload::text)::bigint + octet_length(r.metadata::text)) OVER ())::bigint AS bytes
+                FROM ingestion.records r JOIN ingestion.payloads v USING (source, hash)
                 WHERE r.source = $1 AND r.key = ANY($2)
              ) SELECT key, revision, hash, deleted,
                 CASE WHEN bytes <= $3 THEN payload END AS payload,
