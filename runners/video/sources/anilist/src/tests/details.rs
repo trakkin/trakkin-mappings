@@ -12,7 +12,8 @@ use trakkin_mappings_source::{
 };
 
 use super::fixtures::{
-    anime_provider, dirty_keys, discover_incremental, latest_response, media_response, payload,
+    airing_response, anime_provider, dirty_keys, discover_incremental, latest_response,
+    media_response, payload,
 };
 use crate::AniList;
 
@@ -25,6 +26,7 @@ fn each_query_and_rate_limit_retry_gets_its_own_pacing_slot() {
     let handle = thread::spawn(move || {
         for reply in [
             latest_response(1),
+            reply("AiringSchedules", airing_response(false, vec![])),
             Reply {
                 status: 429,
                 expected: "MediaBatch",
@@ -50,7 +52,7 @@ fn each_query_and_rate_limit_retry_gets_its_own_pacing_slot() {
     let discovered = discover_incremental(&mut provider, 100, 200).unwrap();
     assert_eq!(dirty_keys(&discovered), vec!["media:1"]);
     assert_eq!(payload(&discovered, "media:1"), &json!({"id":1}));
-    assert!(started.elapsed() >= interval * 2);
+    assert!(started.elapsed() >= interval * 3);
     handle.join().unwrap();
 }
 

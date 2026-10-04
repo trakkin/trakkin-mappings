@@ -1,4 +1,5 @@
 mod acquisition;
+mod airing;
 mod client;
 mod projection;
 
@@ -117,8 +118,21 @@ impl Source for AniList {
         json!(self.checkpoint)
     }
 
-    fn discover(&mut self, mode: Mode, _: Option<i64>, cursor: &Value, _: i64) -> Result<Page> {
-        self.catalogue_page(mode, cursor)
+    fn discover(
+        &mut self,
+        mode: Mode,
+        watermark: Option<i64>,
+        cursor: &Value,
+        until: i64,
+    ) -> Result<Page> {
+        if mode == Mode::Incremental {
+            return self.changes(
+                watermark.context("Missing AniList watermark")?,
+                cursor,
+                until,
+            );
+        }
+        self.catalogue_page(cursor)
     }
 
     fn fetch_batch_size(&self) -> usize {

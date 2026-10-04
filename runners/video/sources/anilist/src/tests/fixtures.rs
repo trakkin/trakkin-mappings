@@ -23,6 +23,10 @@ pub(super) fn media_response(records: &[Value]) -> Value {
     json!({"data":{"Page":{"pageInfo":{"hasNextPage":records.len()==50},"media":records}}})
 }
 
+pub(super) fn airing_response(has_next: bool, schedules: Vec<Value>) -> Value {
+    json!({"data":{"Page":{"pageInfo":{"hasNextPage":has_next},"airingSchedules":schedules}}})
+}
+
 pub(super) fn dirty_keys(page: &Page) -> Vec<&str> {
     page.changes.iter().map(Discovered::key).collect()
 }

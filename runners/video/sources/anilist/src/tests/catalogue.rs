@@ -11,7 +11,8 @@ use trakkin_mappings_source::{
 };
 
 use super::fixtures::{
-    anime_provider, dirty_keys, discover_incremental, latest_response, media_response, payload,
+    airing_response, anime_provider, dirty_keys, discover_incremental, latest_response,
+    media_response, payload,
 };
 use crate::{AniList, IDS_PER_PAGE};
 
@@ -118,7 +119,7 @@ fn cached_full_discovery_still_confirms_deletions_during_reconciliation() {
 }
 
 #[test]
-fn invalid_checkpoints_and_cursors_fail_without_requests() {
+fn invalid_checkpoints_cursors_and_time_windows_fail_without_requests() {
     install(&[crate::ANIME]);
     let mut provider = anime_provider("http://127.0.0.1:1");
     for checkpoint in [
@@ -143,6 +144,13 @@ fn invalid_checkpoints_and_cursors_fail_without_requests() {
         json!({"after":10,"through":9}),
     ] {
         assert!(provider.discover(Mode::Full, None, &cursor, 100).is_err());
+    }
+    for (watermark, until) in [(-1, 100), (100, 99), (100, i32::MAX as i64)] {
+        assert!(
+            provider
+                .discover(Mode::Incremental, Some(watermark), &Value::Null, until)
+                .is_err()
+        );
     }
     assert!(
         provider
@@ -304,6 +312,7 @@ fn catalogue_freezes_upper_boundary_without_losing_later_ids() {
         latest_response(1),
         reply("\"ids\":[1]", media_response(&[json!({"id":1})])),
         latest_response(2),
+        reply("AiringSchedules", airing_response(false, vec![])),
         reply("\"ids\":[2]", media_response(&[json!({"id":2})])),
     ]);
     let mut provider = anime_provider(&endpoint);
@@ -322,8 +331,10 @@ fn checkpoint_round_trip_continues_incremental_discovery() {
     install(&[crate::ANIME]);
     let (endpoint, handle) = server(vec![
         latest_response(1),
+        reply("AiringSchedules", airing_response(false, vec![])),
         reply("\"ids\":[1]", media_response(&[json!({"id":1})])),
         latest_response(2),
+        reply("AiringSchedules", airing_response(false, vec![])),
         reply("\"ids\":[2]", media_response(&[json!({"id":2})])),
     ]);
     let mut provider = anime_provider(&endpoint);

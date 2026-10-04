@@ -2,13 +2,37 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use trakkin_mappings_source::{Discovered, FetchRequest, Mode, Page};
+use trakkin_mappings_source::{Discovered, FetchRequest, Page};
 
 use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, media_id};
 
 const CATALOGUE_ID_WINDOW: u64 = 5_000;
 
 impl AniList {
+    pub(super) fn changes(&mut self, watermark: i64, cursor: &Value, until: i64) -> Result<Page> {
+        ensure!(
+            watermark >= 0 && until >= watermark && until < i32::MAX as i64,
+            "Invalid AniList sync time window"
+        );
+        if !cursor.is_null() {
+            let cursor = serde_json::from_value(cursor.clone())
+                .context("Invalid AniList catalogue cursor")?;
+            return self.catalogue(&cursor);
+        }
+        let cursor = CatalogueCursor {
+            after: self.checkpoint.after,
+            through: self.latest_id()?,
+        };
+        let changes = self.airing_changes(watermark, until, cursor.after)?;
+        Ok(Page {
+            changes,
+            next: (cursor.after < cursor.through)
+                .then(|| serde_json::to_value(cursor))
+                .transpose()?,
+            ..Page::default()
+        })
+    }
+
     fn catalogue(&mut self, cursor: &CatalogueCursor) -> Result<Page> {
         ensure!(
             cursor.after <= i32::MAX as u64
@@ -40,17 +64,13 @@ impl AniList {
         })
     }
 
-    pub(super) fn catalogue_page(&mut self, mode: Mode, cursor: &Value) -> Result<Page> {
+    pub(super) fn catalogue_page(&mut self, cursor: &Value) -> Result<Page> {
         let cursor = if cursor.is_null() {
-            let after = match mode {
-                Mode::Full => 0,
-                Mode::Incremental => self.checkpoint.after,
-            };
             let through = self.latest_id()?;
-            if through <= after {
+            if through == 0 {
                 return Ok(Page::default());
             }
-            CatalogueCursor { after, through }
+            CatalogueCursor { after: 0, through }
         } else {
             serde_json::from_value(cursor.clone()).context("Invalid AniList catalogue cursor")?
         };

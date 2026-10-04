@@ -1,0 +1,11 @@
+query AiringSchedules($after: Int!, $before: Int!, $page: Int!) {
+  Page(page: $page, perPage: 50) {
+    pageInfo {
+      hasNextPage
+    }
+    airingSchedules(airingAt_greater: $after, airingAt_lesser: $before, sort: ID) {
+      mediaId
+      airingAt
+    }
+  }
+}
