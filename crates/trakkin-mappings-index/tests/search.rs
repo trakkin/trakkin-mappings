@@ -15,8 +15,8 @@ async fn seed(pool: &PgPool, count: i32) {
         .unwrap();
     sqlx::query(
         "INSERT INTO corpus.state (
-             instance, repository, branch, evaluator, visible
-         ) VALUES ('test', 'https://example.org/test', 'main', $1, repeat('a', 40))",
+             instance, repository, branch, evaluator, visible, generation
+         ) VALUES ('test', 'https://example.org/test', 'main', $1, repeat('a', 40), 1)",
     )
     .bind(EVALUATION_REVISION)
     .execute(pool)
@@ -34,10 +34,10 @@ async fn seed(pool: &PgPool, count: i32) {
     .unwrap();
     sqlx::raw_sql(r#"
 INSERT INTO corpus.assertion (
-    id, record_token, meaning, path, source, payload, statement, authored_statement,
+    generation, id, record_token, meaning, path, source, payload, statement, authored_statement,
     operator, mode, left_sources, right_sources, shapes
 )
-SELECT id, '', '', '', '', '', CASE WHEN i = 4 THEN 'sparse' ELSE '' END,
+SELECT 1, id, '', '', '', '', '', CASE WHEN i = 4 THEN 'sparse' ELSE '' END,
        'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{a}', '{b}', '{direct}'
 FROM fixture;
 INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
@@ -55,14 +55,14 @@ SELECT source, key, 1,
        'present', strip(to_tsvector('simple', CASE WHEN i IN (2, 4, 6) THEN 'common sparse' ELSE 'common' END)),
        '{}'
 FROM ingestion.sources CROSS JOIN fixture;
-INSERT INTO corpus.native_reference (id, reference, reference_hash, native_key_hash, native_leaf_hash)
-SELECT id, reference, 'sha256:' || encode(sha256(convert_to(reference, 'UTF8')), 'hex'),
+INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash)
+SELECT 1, id, reference, 'sha256:' || encode(sha256(convert_to(reference, 'UTF8')), 'hex'),
        '', 'sha256:' || encode(sha256(convert_to(i::text, 'UTF8')), 'hex')
 FROM fixture JOIN ingestion.native_projection USING (key);
 INSERT INTO corpus.native_reference (
-    reference, reference_hash, native_key_hash, native_leaf_hash, id
+    generation, reference, reference_hash, native_key_hash, native_leaf_hash, id
 )
-SELECT reference, reference_hash, native_key_hash, native_leaf_hash,
+SELECT generation, reference, reference_hash, native_key_hash, native_leaf_hash,
        (SELECT id FROM fixture WHERE i = 1)
 FROM corpus.native_reference WHERE reference = 'a://media/2';
 "#).execute(&mut *tx).await.unwrap();

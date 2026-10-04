@@ -1,13 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use trakkin_mappings_language::{
-    Alignment, Composition, Digest, EVALUATION_REVISION, Expression, Meaning, Statement,
-};
+use trakkin_mappings_language::{Alignment, Composition, Digest, EVALUATION_REVISION, Expression};
 use trakkin_mappings_source::storage::catalog;
 
 use super::Index;
-use crate::{Commit, Result};
+use crate::{Commit, Evaluated, Result};
 
 #[derive(Default, sqlx::FromRow)]
 pub struct MappingCounts {
@@ -59,7 +57,7 @@ impl Index {
     pub async fn browse(&self, filter: &Browse<'_>, limit: u32) -> Result<BrowsePage> {
         let limit = limit.clamp(1, 100);
         let mut tx = self.read_transaction().await?;
-        self.capture(&mut tx, filter.expected).await?;
+        let (_, generation) = self.capture(&mut tx, filter.expected).await?;
         let sources = if !filter.query.is_empty()
             && !filter.public_sources.is_empty()
             && catalog::installed(&mut tx).await?
@@ -68,7 +66,9 @@ impl Index {
         } else {
             &[]
         };
-        let mut rows = filter.fetch(&mut tx, limit + 1, sources).await?;
+        let mut rows = filter
+            .fetch(&mut tx, generation, limit + 1, sources)
+            .await?;
         let limit = limit as usize;
         let next = (rows.len() > limit).then(|| rows[limit - 1].id.clone());
         rows.truncate(limit);
@@ -78,7 +78,9 @@ impl Index {
 }
 
 impl<'a> Facets<'a> {
-    pub fn new(statement: &'a Statement, meaning: &Meaning) -> Self {
+    pub fn new(evaluated: &'a Evaluated) -> Self {
+        let statement = evaluated.assertion.record.statement();
+        let meaning = &evaluated.meaning;
         let sources = |side: &'a Expression| {
             side.selections
                 .iter()

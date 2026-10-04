@@ -2861,7 +2861,7 @@ dependencies = [
 [[package]]
 name = "trakkin-identifiers"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=459238dfeb456190d9376cb0067311cd9a6ae897#459238dfeb456190d9376cb0067311cd9a6ae897"
+source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
 dependencies = [
  "hex",
  "serde",
@@ -2893,9 +2893,11 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-corpus"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=459238dfeb456190d9376cb0067311cd9a6ae897#459238dfeb456190d9376cb0067311cd9a6ae897"
+source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
 dependencies = [
+ "fs2",
  "imbl",
+ "libc",
  "regex",
  "serde",
  "serde_ignored",
@@ -2904,6 +2906,7 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "trakkin-mappings-language",
  "url",
+ "wait-timeout",
 ]
 
 [[package]]
@@ -2938,7 +2941,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-language"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=459238dfeb456190d9376cb0067311cd9a6ae897#459238dfeb456190d9376cb0067311cd9a6ae897"
+source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
 dependencies = [
  "num-bigint",
  "num-rational",
@@ -3018,7 +3021,7 @@ dependencies = [
 [[package]]
 name = "trakkin-web"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=459238dfeb456190d9376cb0067311cd9a6ae897#459238dfeb456190d9376cb0067311cd9a6ae897"
+source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
 dependencies = [
  "axum",
  "serde",
@@ -3147,6 +3150,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "wait-timeout"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "walkdir"

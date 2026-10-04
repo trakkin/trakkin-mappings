@@ -19,10 +19,14 @@ impl<'a> Text<'a> {
         }
     }
 
-    pub fn push_ids(&self, sql: &mut QueryBuilder<Postgres>) {
-        sql.push("SELECT r.id FROM corpus.native_reference r WHERE ");
+    pub fn push_ids(&self, sql: &mut QueryBuilder<Postgres>, generation: i64) {
+        sql.push("SELECT r.id FROM corpus.native_reference r WHERE r.generation = ")
+            .push_bind(generation)
+            .push(" AND ");
         self.push_key(sql);
-        sql.push(" UNION SELECT a.id FROM corpus.assertion a WHERE ");
+        sql.push(" UNION SELECT a.id FROM corpus.assertion a WHERE a.generation = ")
+            .push_bind(generation)
+            .push(" AND ");
         self.push_statement(sql);
         if !self.sources.is_empty() {
             sql.push(
@@ -30,7 +34,9 @@ impl<'a> Text<'a> {
                 JOIN corpus.native_reference r ON ",
             )
             .push(REFERENCE_JOIN)
-            .push(" WHERE ");
+            .push(" WHERE r.generation = ")
+            .push_bind(generation)
+            .push(" AND ");
             self.push_title(sql);
         }
     }

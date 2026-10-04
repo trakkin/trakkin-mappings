@@ -1,3 +1,5 @@
+CREATE SEQUENCE corpus.generation;
+
 CREATE TABLE corpus.state (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     instance TEXT NOT NULL,
@@ -5,14 +7,27 @@ CREATE TABLE corpus.state (
     branch TEXT NOT NULL,
     evaluator INTEGER NOT NULL,
     visible TEXT,
+    generation BIGINT NOT NULL DEFAULT 0,
     observed TEXT,
     observed_at TIMESTAMPTZ,
     assertion_count BIGINT NOT NULL DEFAULT 0,
     source_counts JSONB NOT NULL DEFAULT '{}'
 );
 
+CREATE TABLE corpus.rebuild (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    generation BIGINT NOT NULL DEFAULT nextval('corpus.generation'),
+    target TEXT NOT NULL,
+    evaluator INTEGER NOT NULL,
+    expected TEXT,
+    cursor TEXT COLLATE "C",
+    written BIGINT NOT NULL DEFAULT 0,
+    source_counts JSONB NOT NULL DEFAULT '{}'
+);
+
 CREATE TABLE corpus.assertion (
-    id TEXT COLLATE "C" PRIMARY KEY,
+    generation BIGINT NOT NULL,
+    id TEXT COLLATE "C" NOT NULL,
     record_token TEXT NOT NULL,
     meaning TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -27,27 +42,34 @@ CREATE TABLE corpus.assertion (
     mode TEXT NOT NULL,
     left_sources TEXT [] NOT NULL,
     right_sources TEXT [] NOT NULL,
-    shapes TEXT [] NOT NULL
+    shapes TEXT [] NOT NULL,
+    PRIMARY KEY (generation, id)
 );
 
+CREATE INDEX assertion_path ON corpus.assertion (generation, path);
+CREATE INDEX assertion_operator ON corpus.assertion (generation, operator, id);
 CREATE INDEX assertion_statement ON corpus.assertion USING gin (
     statement_terms
 );
 
 CREATE TABLE corpus.native_reference (
+    generation BIGINT NOT NULL,
     reference TEXT NOT NULL,
     reference_hash TEXT NOT NULL,
     native_key_hash TEXT NOT NULL,
     native_leaf_hash TEXT NOT NULL,
-    id TEXT COLLATE "C" NOT NULL
-    REFERENCES corpus.assertion (id) ON DELETE CASCADE,
-    PRIMARY KEY (reference_hash, id)
+    id TEXT COLLATE "C" NOT NULL,
+    PRIMARY KEY (generation, reference_hash, id),
+    FOREIGN KEY (generation, id)
+    REFERENCES corpus.assertion (generation, id) ON DELETE CASCADE
 );
 
-CREATE INDEX native_reference_assertion ON corpus.native_reference (id);
+CREATE INDEX native_reference_assertion ON corpus.native_reference (
+    generation, id
+);
 CREATE INDEX native_reference_key ON corpus.native_reference (
-    native_key_hash, id
+    generation, native_key_hash, id
 );
 CREATE INDEX native_reference_leaf ON corpus.native_reference (
-    native_leaf_hash, id
+    generation, native_leaf_hash, id
 );

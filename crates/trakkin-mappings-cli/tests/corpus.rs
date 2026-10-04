@@ -136,10 +136,47 @@ fn indexes_across_process_restarts_and_retains_the_last_valid_projection() {
         assert_eq!(status.observed.unwrap().as_str(), invalid);
         assert_eq!(status.assertion_count, 1);
     });
+    repo.write(SHARD, "# First repair\na://one => b://one\n");
+    let first_repair = repo.commit().to_string();
+    let repository = repo.git.clone();
+    let mut staged =
+        trakkin_mappings_corpus::Corpus::local(repository, "refs/heads/main", "fixture").unwrap();
+    assert_eq!(staged.refresh().unwrap().commit().as_str(), first_repair);
+    runtime.block_on(async {
+        let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
+        let index = trakkin_mappings_index::Index::new(pool);
+        let expected = valid.parse().unwrap();
+        let revision = staged.compact_revision(None, None).unwrap();
+        let job = index
+            .stage_rebuild(&revision, Some(&expected))
+            .await
+            .unwrap();
+        assert!(!index.rebuild_step(&staged, &revision, &job).await.unwrap());
+    });
     repo.write(SHARD, SOURCE);
     let repaired = repo.commit().to_string();
-    assert_eq!(success(run(&repo, "rebuild", &args))["revision"], repaired);
-    assert_eq!(success(run(&repo, "index", &args))["revision"], repaired);
+    let rebuilt = success(run(&repo, "rebuild", &args));
+    assert_eq!(rebuilt["revision"], repaired);
+    assert_eq!(rebuilt["retired"], 1);
+    runtime.block_on(async {
+        let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
+        let generations: Vec<i64> =
+            sqlx::query_scalar("SELECT DISTINCT generation FROM corpus.assertion")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let visible: i64 = sqlx::query_scalar("SELECT generation FROM corpus.state")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(generations, [visible]);
+    });
+    assert_eq!(success(run(&repo, "index", &args))["retired"], 0);
+    assert!(
+        repo.run(&["for-each-ref", "refs/trakkin/rebuild"])
+            .trim()
+            .is_empty()
+    );
 }
 
 #[test]

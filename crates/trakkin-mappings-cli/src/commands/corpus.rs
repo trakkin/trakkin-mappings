@@ -5,7 +5,7 @@ use clap::{Args, Subcommand};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::{Commit, Corpus, Edit, Location, Patch, Snapshot, cache_directory};
-use trakkin_mappings_index::{Error, Index};
+use trakkin_mappings_index::{Error, Index, Projection};
 use trakkin_mappings_language::Digest;
 
 use super::{
@@ -137,6 +137,11 @@ enum Action {
         follow: Follow,
         #[command(flatten)]
         database: Database,
+        #[arg(
+            long,
+            help = "Discard the unfinished rebuild and start over. The current index stays available"
+        )]
+        discard_staged: bool,
     },
 }
 
@@ -302,11 +307,19 @@ impl Command {
             }
             Action::Index { follow, database } => {
                 let url = database_url(database.database_url)?;
-                write_json(&index(follow, &url, false)?)
+                write_json(&index(follow, &url, Projection::Delta)?)
             }
-            Action::Rebuild { follow, database } => {
+            Action::Rebuild {
+                follow,
+                database,
+                discard_staged,
+            } => {
                 let url = database_url(database.database_url)?;
-                write_json(&index(follow, &url, true)?)
+                write_json(&index(
+                    follow,
+                    &url,
+                    Projection::Rebuild { discard_staged },
+                )?)
             }
         }
     }
@@ -336,7 +349,7 @@ impl DraftEdit {
     }
 }
 
-fn index(follow: Follow, url: &str, rebuild: bool) -> Result<Value> {
+fn index(follow: Follow, url: &str, projection: Projection) -> Result<Value> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -349,11 +362,12 @@ fn index(follow: Follow, url: &str, rebuild: bool) -> Result<Value> {
     })?;
     let mut corpus = follow.open(&index, &runtime)?;
 
-    let status = runtime.block_on(index.refresh(&mut corpus, rebuild))?;
+    let (status, retired) = runtime.block_on(index.refresh(&mut corpus, projection))?;
     Ok(json!({
         "corpus": status.location.to_string(),
         "revision": status.visible.as_ref().map(Commit::as_str),
         "observed": status.observed.as_ref().map(Commit::as_str),
         "assertion_count": status.assertion_count,
+        "retired": retired,
     }))
 }

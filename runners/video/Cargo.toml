@@ -61,9 +61,9 @@ sqlx = { version = "0.9.0", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["io-util", "macros", "rt-multi-thread", "time"] }
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0" }
 trakkin-mappings-discovery = { path = "../../crates/trakkin-mappings-discovery" }
-trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "459238dfeb456190d9376cb0067311cd9a6ae897" }
+trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 
 [profile.dev]

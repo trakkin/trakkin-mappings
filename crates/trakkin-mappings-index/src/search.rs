@@ -72,24 +72,28 @@ impl Browse<'_> {
     pub(super) async fn fetch(
         &self,
         tx: &mut Transaction<'_, Postgres>,
+        generation: i64,
         size: u32,
         sources: &[String],
     ) -> Result<Vec<BrowseRow>> {
         let term = Term::parse(self.query, sources)?;
         let mut sql = QueryBuilder::new(
             "SELECT a.id, a.authored_statement, a.operator, a.mode, a.shapes
-             FROM corpus.assertion a WHERE a.id > ",
+             FROM corpus.assertion a WHERE a.generation = ",
         );
-        sql.push_bind(self.after.map(ToString::to_string).unwrap_or_default());
+        sql.push_bind(generation);
+        if let Some(after) = self.after {
+            sql.push(" AND a.id > ").push_bind(after.to_string());
+        }
         match &term {
             Term::Empty => (),
             Term::Id(id) => {
                 sql.push(" AND a.id = ").push_bind(id.to_string());
             }
-            Term::Reference(reference) => push_reference(&mut sql, reference),
+            Term::Reference(reference) => push_reference(&mut sql, generation, reference),
             Term::Text(text) => {
                 sql.push(" AND a.id IN (");
-                text.push_ids(&mut sql);
+                text.push_ids(&mut sql, generation);
                 sql.push(")");
             }
         }
@@ -99,8 +103,10 @@ impl Browse<'_> {
     }
 }
 
-fn push_reference(sql: &mut QueryBuilder<Postgres>, reference: &NativeRef) {
-    sql.push(" AND a.id IN (SELECT r.id FROM corpus.native_reference r WHERE r.reference_hash = ")
+fn push_reference(sql: &mut QueryBuilder<Postgres>, generation: i64, reference: &NativeRef) {
+    sql.push(" AND a.id IN (SELECT r.id FROM corpus.native_reference r WHERE r.generation = ")
+        .push_bind(generation)
+        .push(" AND r.reference_hash = ")
         .push_bind(reference_hash(reference))
         .push(" AND r.reference = ")
         .push_bind(reference.as_str())
