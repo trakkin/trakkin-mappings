@@ -2,7 +2,7 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::Record;
+use super::{Record, documents::Encoder};
 use crate::projection::{Item, MediaClass, Observation, State};
 
 #[derive(Serialize)]
@@ -15,12 +15,16 @@ pub(super) struct ProjectedRecord<'a> {
     search_text: String,
     pub fields: Map<String, Value>,
     #[serde(skip)]
-    pub document: Value,
+    pub document: Vec<u8>,
     #[serde(skip)]
     pub item: Option<Item>,
 }
 
-pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<ProjectedRecord<'a>> {
+pub(super) fn materialize<'a>(
+    source: &str,
+    record: &'a Record,
+    encoder: &mut Encoder,
+) -> Result<ProjectedRecord<'a>> {
     let (domain, id) = record.key.split_once(':').expect("validated storage key");
     let reference = format!("{source}://{domain}/{id}");
     let native = reference.parse().ok();
@@ -68,7 +72,7 @@ pub(super) fn materialize<'a>(source: &str, record: &'a Record) -> Result<Projec
         display_title,
         search_text,
         fields,
-        document,
+        document: encoder.encode(document)?,
         item,
     })
 }
@@ -80,15 +84,15 @@ mod tests {
 
     #[test]
     fn optional_source_urls_survive_indexing_without_changing_matching_inputs() {
-        use crate::{storage::catalog::NativeDocument, testing};
+        use crate::{storage::documents::Decoder, testing};
 
         testing::fixture::install();
         let source = definition("example.left").unwrap();
         let project = |url: Option<&str>| {
             let record =
                 testing::record("item:1", json!({"id":1, "kind":"film", "source_url":url}));
-            let row = materialize(source.namespace, &record).unwrap();
-            let document: NativeDocument = serde_json::from_value(row.document).unwrap();
+            let row = materialize(source.namespace, &record, &mut Encoder::new().unwrap()).unwrap();
+            let document = Decoder::default().decode(&row.document, &[0; 32]).unwrap();
             (document.source_url, row.item)
         };
         let url = "https://example.test/item/1";
@@ -115,7 +119,7 @@ mod tests {
                 "item:1",
                 json!({"id":1,"kind":"show","title":title,"format":"TV","tags":tags,"episodes":12}),
             );
-            let row = materialize(source.namespace, &record).unwrap();
+            let row = materialize(source.namespace, &record, &mut Encoder::new().unwrap()).unwrap();
             (Value::Object(row.fields), row.item.unwrap())
         };
         let (fields, mut item) = project("Spider-Man", json!(["live"]));

@@ -1,10 +1,12 @@
 pub mod catalog;
+mod documents;
 mod indexer;
 mod inventory;
 #[cfg(any(test, feature = "testing"))]
 mod items;
 pub mod native_search;
 mod observations;
+mod payloads;
 mod postgres;
 mod projected_record;
 mod records;

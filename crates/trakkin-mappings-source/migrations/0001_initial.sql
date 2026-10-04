@@ -4,11 +4,29 @@ CREATE TABLE ingestion.sources (
     item_count bigint NOT NULL DEFAULT 0 CHECK (item_count >= 0)
 );
 
+CREATE TABLE ingestion.payload_dictionaries (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    domain text NOT NULL,
+    dictionary bytea NOT NULL,
+    UNIQUE (source, domain)
+);
+
 CREATE TABLE ingestion.payloads (
     source text NOT NULL REFERENCES ingestion.sources (source),
     hash bytea NOT NULL CHECK (octet_length(hash) = 32),
-    payload json NOT NULL,
+    raw_size integer NOT NULL CHECK (raw_size BETWEEN 1 AND 67108864),
+    dictionary_id integer REFERENCES ingestion.payload_dictionaries (id),
+    payload bytea NOT NULL CHECK (octet_length(payload) BETWEEN 1 AND raw_size),
+    CHECK (dictionary_id IS NULL OR octet_length(payload) < raw_size),
     PRIMARY KEY (source, hash)
+);
+
+ALTER TABLE ingestion.payloads ALTER COLUMN payload SET STORAGE EXTERNAL;
+
+CREATE TABLE ingestion.record_contexts (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    fields jsonb NOT NULL UNIQUE CHECK (jsonb_typeof(fields) = 'object')
 );
 
 CREATE TABLE ingestion.records (
@@ -21,6 +39,7 @@ CREATE TABLE ingestion.records (
     hash bytea NOT NULL,
     deleted boolean NOT NULL,
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
+    context_id bigint REFERENCES ingestion.record_contexts (id),
     seen_run text,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (source, key),
@@ -28,6 +47,8 @@ CREATE TABLE ingestion.records (
 );
 
 CREATE INDEX records_payload ON ingestion.records (hash);
+CREATE INDEX records_context ON ingestion.records (context_id)
+WHERE context_id IS NOT NULL;
 CREATE INDEX records_projection_cursor ON ingestion.records (
     source, revision, key
 );
@@ -46,32 +67,49 @@ CREATE TABLE ingestion.record_history (
     hash bytea NOT NULL,
     deleted boolean NOT NULL,
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
+    context_id bigint REFERENCES ingestion.record_contexts (id),
     recorded_at timestamptz NOT NULL,
     PRIMARY KEY (source, revision, key),
     FOREIGN KEY (source, hash) REFERENCES ingestion.payloads (source, hash)
 );
 
 CREATE INDEX record_history_payload ON ingestion.record_history (hash);
+CREATE INDEX record_history_context ON ingestion.record_history (context_id)
+WHERE context_id IS NOT NULL;
 
 CREATE VIEW ingestion.record_versions AS
-SELECT source, key, revision, hash, deleted, metadata, recorded_at
+SELECT source, key, revision, hash, deleted, metadata, context_id, recorded_at
 FROM ingestion.records
 UNION ALL
-SELECT source, key, revision, hash, deleted, metadata, recorded_at
+SELECT source, key, revision, hash, deleted, metadata, context_id, recorded_at
 FROM ingestion.record_history;
+
+CREATE VIEW ingestion.current_records AS
+SELECT
+    r.source,
+    r.key,
+    r.domain,
+    r.revision,
+    r.hash,
+    r.deleted,
+    r.seen_run,
+    r.metadata || coalesce(c.fields, '{}'::jsonb) AS metadata
+FROM ingestion.records r
+LEFT JOIN ingestion.record_contexts c ON c.id = r.context_id;
 
 CREATE VIEW ingestion.parents AS
 SELECT source, key, parent, domain, revision, metadata
 FROM (
     SELECT
-        source,
-        key,
-        metadata ->> 'parent' AS parent,
-        domain,
-        revision,
-        metadata
-    FROM ingestion.records
-    WHERE NOT deleted AND jsonb_typeof(metadata -> 'parent') = 'string'
+        r.source,
+        r.key,
+        r.metadata ->> 'parent' AS parent,
+        r.domain,
+        r.revision,
+        r.metadata || coalesce(c.fields, '{}'::jsonb) AS metadata
+    FROM ingestion.records r
+    LEFT JOIN ingestion.record_contexts c ON c.id = r.context_id
+    WHERE NOT r.deleted AND jsonb_typeof(r.metadata -> 'parent') = 'string'
 ) AS live
 WHERE parent <> '';
 
@@ -169,9 +207,12 @@ CREATE TABLE ingestion.projections (
     display_title text,
     search_terms tsvector NOT NULL,
     fields jsonb NOT NULL,
-    document json NOT NULL,
+    document bytea NOT NULL,
     PRIMARY KEY (source, key)
 );
+
+ALTER TABLE ingestion.projections
+ALTER COLUMN document SET STORAGE EXTERNAL;
 
 CREATE INDEX projection_changes
 ON ingestion.projections (source, revision);
@@ -282,12 +323,13 @@ CREATE TABLE ingestion.item_relation (
     REFERENCES ingestion.item (source, key) ON DELETE CASCADE
 );
 CREATE VIEW ingestion.current_native AS
-SELECT projection.*
+SELECT projection.*, current.hash
 FROM ingestion.native_projection projection
-WHERE EXISTS (
-    SELECT 1 FROM ingestion.records r
+JOIN LATERAL (
+    SELECT r.hash FROM ingestion.records r
     WHERE
         (r.source, r.key, r.revision)
         = (projection.source, projection.key, projection.revision)
         AND NOT r.deleted
-);
+    LIMIT 1
+) current ON TRUE;

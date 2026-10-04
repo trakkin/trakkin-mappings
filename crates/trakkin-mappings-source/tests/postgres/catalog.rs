@@ -49,11 +49,11 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
                  source,
                  key,
                  revision,
-                 json_build_object(
+                 convert_to(json_build_object(
                      'reference', ingestion.native_reference(source, key),
                      'revision', revision,
                      'state', 'present'
-                 ) AS document,
+                 )::text, 'UTF8') AS document,
                  'present' AS state,
                  strip(to_tsvector('simple', 'blue sky')) AS search_terms,
                  '{"format":"TV_100%", "episodes":12}' AS fields

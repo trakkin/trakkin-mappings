@@ -7,6 +7,8 @@ use sqlx::{
 };
 use tokio::runtime::{Builder, Runtime};
 
+use super::{Record, payloads::Decoders};
+
 pub(crate) trait Parameter<'q> {
     fn encode(&'q self, arguments: &mut PgArguments) -> Result<()>;
 }
@@ -14,11 +16,13 @@ pub(crate) trait Parameter<'q> {
 pub(crate) struct Session {
     connection: PgConnection,
     runtime: Runtime,
+    decoders: Decoders,
 }
 
 pub(crate) struct Transaction<'a> {
     connection: sqlx::Transaction<'a, Postgres>,
     runtime: &'a Runtime,
+    decoders: &'a mut Decoders,
 }
 
 impl<'q, T: 'q> Parameter<'q> for T
@@ -40,6 +44,10 @@ pub(super) fn arguments<'q>(params: &[&'q dyn Parameter<'q>]) -> Result<PgArgume
 
 macro_rules! queries {
     ($($deref:tt)*) => {
+        pub(super) fn record(&mut self, row: PgRow) -> Result<Record> {
+            self.decoders.record(row, &mut self.connection, &self.runtime)
+        }
+
         pub(crate) fn query<'q>(&mut self, sql: &'static str, params: &[&'q dyn Parameter<'q>]) -> Result<Vec<PgRow>> {
             Ok(self.runtime.block_on(
                 sqlx::query_with(sql, arguments(params)?).fetch_all(&mut $($deref)* self.connection),
@@ -113,6 +121,7 @@ impl Session {
         Ok(Self {
             runtime,
             connection,
+            decoders: Decoders::default(),
         })
     }
 
@@ -139,6 +148,7 @@ impl Session {
         Ok(Transaction {
             connection,
             runtime: &self.runtime,
+            decoders: &mut self.decoders,
         })
     }
 
@@ -148,8 +158,8 @@ impl Session {
 impl Transaction<'_> {
     queries!(*);
 
-    pub(super) fn parts(&mut self) -> (&mut PgConnection, &Runtime) {
-        (&mut self.connection, self.runtime)
+    pub(super) fn parts(&mut self) -> (&mut PgConnection, &Runtime, &mut Decoders) {
+        (&mut self.connection, self.runtime, self.decoders)
     }
 
     pub(crate) fn commit(self) -> Result<()> {

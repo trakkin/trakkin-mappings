@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Row, Transaction, types::Json};
+use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_language::NativeRef;
 
 use super::native_search::{NativeSearch, SearchCursor};
@@ -20,7 +20,8 @@ pub struct NativePage {
 
 #[derive(sqlx::FromRow)]
 struct NativeHit {
-    document: Json<NativeDocument>,
+    document: Vec<u8>,
+    hash: Vec<u8>,
     source: String,
     key: String,
 }
@@ -94,11 +95,16 @@ impl NativePage {
             let hit = &rows[limit - 1];
             SearchCursor(hit.source.clone(), hit.key.clone())
         });
+        let mut decoder = super::documents::Decoder::default();
         let records = rows
             .into_iter()
             .take(limit)
-            .map(|hit| hit.document.0)
-            .collect();
+            .map(|hit| {
+                decoder
+                    .decode(&hit.document, &hit.hash)
+                    .map_err(|error| sqlx::Error::Decode(error.into()))
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             records,
             next,
@@ -201,6 +207,7 @@ impl Catalog {
                 "SELECT
                      v.ordinality,
                      r.deleted,
+                     r.hash,
                      CASE WHEN p.revision = r.revision THEN p.document END AS document,
                      CASE WHEN $4 AND p.revision = r.revision THEN (
                          SELECT jsonb_object_agg(key, value)
@@ -222,6 +229,7 @@ impl Catalog {
             .fetch_all(&mut *tx)
             .await
             .context("Looking up catalog entries")?;
+            let mut decoder = super::documents::Decoder::default();
             for row in rows {
                 let position = (row.try_get::<i64, _>("ordinality")? - 1) as usize;
                 let reference = &references[position];
@@ -230,25 +238,24 @@ impl Catalog {
                     None if keys[position].is_none() => entry.state,
                     None => "Unacquired",
                     Some(true) => "Deleted upstream",
-                    Some(false) => {
-                        match row.try_get::<Option<Json<NativeDocument>>, _>("document")? {
-                            Some(Json(document)) => {
-                                let state = if document.state == State::Present {
-                                    let fields: Option<Json<BTreeMap<String, String>>> =
-                                        row.try_get("fields")?;
-                                    if let Some(fields) = fields {
-                                        entry.metadata = fields.0.into_iter().collect();
-                                    }
-                                    "Present"
-                                } else {
-                                    "Invalid source observation"
-                                };
-                                entry.document = Some(document);
-                                state
-                            }
-                            None => "Awaiting metadata projection",
+                    Some(false) => match row.try_get::<Option<&[u8]>, _>("document")? {
+                        Some(bytes) => {
+                            let document = decoder.decode(bytes, row.try_get("hash")?)?;
+                            let state = if document.state == State::Present {
+                                let fields: Option<sqlx::types::Json<BTreeMap<String, String>>> =
+                                    row.try_get("fields")?;
+                                if let Some(fields) = fields {
+                                    entry.metadata = fields.0.into_iter().collect();
+                                }
+                                "Present"
+                            } else {
+                                "Invalid source observation"
+                            };
+                            entry.document = Some(document);
+                            state
                         }
-                    }
+                        None => "Awaiting metadata projection",
+                    },
                 };
             }
         }

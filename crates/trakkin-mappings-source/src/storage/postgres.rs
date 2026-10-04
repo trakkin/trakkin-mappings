@@ -7,9 +7,9 @@ use sqlx::{Row as _, types::Json};
 
 use super::{
     Commit, Entry,
+    payloads::Encoders,
     session::{Session, Transaction},
 };
-use crate::Content;
 
 pub(super) const SAVE_STATE: &str =
     "INSERT INTO ingestion.sync_state(source,scope,value) VALUES($1,$2,$3)
@@ -21,6 +21,25 @@ pub struct PostgresStore {
     pub(super) domains: Vec<String>,
     pub(super) scope: String,
     pub(super) locked: bool,
+    encoders: Encoders,
+}
+
+fn split_metadata(source: &str, metadata: &Value) -> (Option<Value>, Value) {
+    if metadata["source"] != source || !metadata["run_id"].is_string() {
+        return (None, metadata.clone());
+    }
+    let mut fields = serde_json::Map::new();
+    let mut detail = serde_json::Map::new();
+    for (name, value) in metadata.as_object().expect("validated metadata") {
+        let shared = crate::sync::CONTEXT_FIELDS.contains(&name.as_str())
+            && (value.is_string() || value.is_null() || value.is_i64() || value.is_u64());
+        let target = if shared { &mut fields } else { &mut detail };
+        target.insert(name.clone(), value.clone());
+    }
+    if serde_json::to_vec(&fields).expect("JSON metadata").len() > 1024 {
+        return (None, metadata.clone());
+    }
+    (Some(Value::Object(fields)), Value::Object(detail))
 }
 
 fn stage_rows(
@@ -92,6 +111,7 @@ impl PostgresStore {
             scope: domains.join(","),
             domains,
             locked: false,
+            encoders: Encoders::default(),
         })
     }
 
@@ -165,6 +185,7 @@ impl PostgresStore {
                 )
                 .context("Release ingestion source writer lock")?;
             self.locked = false;
+            self.encoders = Encoders::default();
         }
         Ok(())
     }
@@ -185,7 +206,7 @@ impl PostgresStore {
         if keys.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let statement = "SELECT key,encode(hash,'hex'),deleted,metadata,seen_run,revision FROM ingestion.records WHERE source=$1 AND key=ANY($2) AND domain=ANY($3)";
+        let statement = "SELECT key,encode(hash,'hex'),deleted,metadata,seen_run,revision FROM ingestion.current_records WHERE source=$1 AND key=ANY($2) AND domain=ANY($3)";
         Ok(self
             .client
             .query(statement, &[&self.source, &keys, &self.domains])
@@ -359,68 +380,82 @@ impl PostgresStore {
                 "Record outside acquisition scope"
             );
         }
+        let mut encoders = std::mem::take(&mut self.encoders);
         let mut transaction = self
             .client
             .transaction()
             .context("Begin ingestion batch transaction")?;
         if !commit.batch.updates.is_empty() {
-            let updates = commit
-                .batch
-                .updates
-                .iter()
-                .map(|(key, update)| {
-                    json!({
-                        "key": key,
-                        "metadata": update.metadata,
-                        "hash": update.content.as_ref().map(Content::hash),
-                        "deleted": update.content.as_ref().map(Content::deleted),
-                    })
-                })
-                .collect::<Vec<_>>();
-            let (hashes, payloads): (Vec<_>, Vec<_>) = commit
-                .batch
-                .updates
-                .values()
-                .filter_map(|update| update.content.as_ref())
-                .map(|content| (content.hash(), content.payload()))
-                .unzip();
+            let mut updates = Vec::with_capacity(commit.batch.updates.len());
+            let mut bodies = Vec::new();
+            for (key, update) in &commit.batch.updates {
+                let (context, metadata) = split_metadata(&self.source, &update.metadata);
+                let mut input = json!({"key": key, "metadata": metadata, "context": context});
+                if let Some(content) = &update.content {
+                    let domain = key.split_once(':').expect("validated key").0;
+                    let (bytes, dictionary) = encoders.encode(
+                        &mut transaction,
+                        &self.source,
+                        domain,
+                        content.payload(),
+                    )?;
+                    bodies.push(bytes);
+                    input["body"] = json!(bodies.len());
+                    input["raw_size"] = json!(content.payload().len());
+                    input["dictionary_id"] = json!(dictionary);
+                    input["hash"] = json!(content.hash());
+                    input["deleted"] = json!(content.deleted());
+                }
+                updates.push(input);
+            }
             transaction.execute(
                 "WITH next_revision AS (
                     SELECT revision + 1 AS revision FROM ingestion.sources WHERE source=$1 FOR UPDATE
                  ), incoming AS MATERIALIZED (
                     SELECT * FROM jsonb_to_recordset($2) AS input(
-                        key text, hash text, deleted boolean, metadata jsonb
+                        key text, hash text, deleted boolean, metadata jsonb, context jsonb,
+                        body integer, raw_size integer, dictionary_id integer
                     )
                  ), bodies AS (
-                    INSERT INTO ingestion.payloads(source, hash, payload)
-                    SELECT $1, decode(hash,'hex'), payload::json
-                    FROM unnest($3::text[], $4::text[]) AS b(hash, payload)
+                    INSERT INTO ingestion.payloads(source, hash, raw_size, dictionary_id, payload)
+                    SELECT $1, decode(hash,'hex'), raw_size, dictionary_id, bytes
+                    FROM incoming JOIN unnest($3::bytea[]) WITH ORDINALITY AS b(bytes, body) USING(body)
                     ON CONFLICT DO NOTHING
+                 ), contexts AS (
+                    INSERT INTO ingestion.record_contexts(fields)
+                    SELECT DISTINCT context FROM incoming
+                    WHERE context IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM ingestion.record_contexts c WHERE c.fields = incoming.context
+                    )
+                    RETURNING id, fields
                  ), written AS (
-                    INSERT INTO ingestion.records(source, key, revision, hash, deleted, metadata, seen_run)
+                    INSERT INTO ingestion.records(source, key, revision, hash, deleted, metadata, context_id, seen_run)
                     SELECT $1, i.key, (SELECT revision FROM next_revision), coalesce(decode(i.hash,'hex'), r.hash),
-                           coalesce(i.deleted, r.deleted), i.metadata,
-                           CASE WHEN i.key = ANY($5) THEN $6 END
+                           coalesce(i.deleted, r.deleted), i.metadata, coalesce(c.id, n.id),
+                           CASE WHEN i.key = ANY($4) THEN $5 END
                     FROM incoming i
-                    LEFT JOIN ingestion.records r ON i.hash IS NULL AND r.source=$1 AND r.key=i.key
+                    LEFT JOIN ingestion.records r ON i.body IS NULL AND r.source=$1 AND r.key=i.key
+                    LEFT JOIN ingestion.record_contexts c ON c.fields=i.context
+                    LEFT JOIN contexts n ON n.fields=i.context
                     ON CONFLICT (source, key) DO UPDATE SET
                         revision=excluded.revision, recorded_at=excluded.recorded_at,
                         hash=excluded.hash, deleted=excluded.deleted, metadata=excluded.metadata,
+                        context_id=excluded.context_id,
                         seen_run=coalesce(excluded.seen_run, ingestion.records.seen_run)
                     RETURNING old.source, old.key, old.revision, old.recorded_at, old.hash,
-                              old.deleted, old.metadata, new.deleted AS now_deleted
+                              old.deleted, old.metadata, old.context_id, new.deleted AS now_deleted
                  ), archived AS (
                     INSERT INTO ingestion.record_history(
-                        source, key, revision, recorded_at, hash, deleted, metadata
+                        source, key, revision, recorded_at, hash, deleted, metadata, context_id
                     )
-                    SELECT source, key, revision, recorded_at, hash, deleted, metadata
+                    SELECT source, key, revision, recorded_at, hash, deleted, metadata, context_id
                     FROM written WHERE revision IS NOT NULL
                  )
                  UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision), item_count=item_count + (
                      SELECT count(*) FILTER (WHERE NOT now_deleted) - count(*) FILTER (WHERE NOT deleted)
                      FROM written
                  ) WHERE source=$1",
-                &[&self.source, &Json(updates), &hashes, &payloads, &commit.seen, &commit.run_id],
+                &[&self.source, &Json(updates), &bodies, &commit.seen, &commit.run_id],
             ).with_context(|| format!("Write ingestion record batch ({} updates)", commit.batch.updates.len()))?;
         }
         let seen = commit
@@ -462,6 +497,7 @@ impl PostgresStore {
         transaction
             .commit()
             .context("Commit ingestion record batch")?;
+        self.encoders = encoders;
         Ok(())
     }
 
@@ -482,6 +518,28 @@ mod tests {
 
     use super::*;
     use crate::{storage::Update, testing::Database};
+
+    #[test]
+    fn shared_contexts_preserve_the_numeric_representation_of_custom_metadata() {
+        let database = Database::start();
+        let source = "test.context";
+        let mut store = PostgresStore::connect(database.url.as_str(), source, &["entry"]).unwrap();
+        store.begin().unwrap();
+        let metadata = |mode: Value| json!({"source":source,"run_id":"run","mode":mode});
+        let entries = [
+            ("entry:1", json!({}), metadata(json!(1))),
+            ("entry:2", json!({}), metadata(json!(1.0))),
+            (
+                "entry:3",
+                json!({}),
+                metadata(json!({"options": [true, null]})),
+            ),
+        ];
+        crate::testing::publish(&mut store, &entries);
+        for (key, _, expected) in entries {
+            assert_eq!(store.get(key).unwrap().unwrap().metadata, expected);
+        }
+    }
 
     #[test]
     fn acquired_results_preserve_native_payloads_when_resuming_work() {

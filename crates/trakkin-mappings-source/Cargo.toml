@@ -58,6 +58,7 @@ trakkin-mappings-language.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 utoipa = { workspace = true, optional = true }
+zstd.workspace = true
 
 [dev-dependencies]
 fs2.workspace = true

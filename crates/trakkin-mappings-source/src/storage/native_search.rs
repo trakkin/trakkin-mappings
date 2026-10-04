@@ -56,7 +56,7 @@ impl<'a> NativeSearch<'a> {
         limit: u32,
     ) -> QueryBuilder<Postgres> {
         let mut sql = QueryBuilder::new(
-            "SELECT p.document, p.source, p.key
+            "SELECT p.document, p.hash, p.source, p.key
              FROM ingestion.current_native p WHERE TRUE",
         );
         if let Some(after) = after {

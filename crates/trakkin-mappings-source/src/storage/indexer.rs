@@ -6,6 +6,7 @@ use sqlx::{Row as _, types::Json};
 
 use super::{
     Record,
+    documents::Encoder,
     postgres::ingestion_client,
     projected_record::{ProjectedRecord, materialize},
     records::Page,
@@ -171,20 +172,21 @@ fn project_through(
 }
 
 fn store_batch(transaction: &mut Transaction<'_>, source: &str, records: &[Record]) -> Result<()> {
+    let mut encoder = Encoder::new()?;
     let rows = records
         .iter()
-        .map(|record| materialize(source, record))
+        .map(|record| materialize(source, record, &mut encoder))
         .collect::<Result<Vec<_>>>()?;
     let documents = rows
         .iter()
-        .map(|row| row.document.to_string())
+        .map(|row| row.document.as_slice())
         .collect::<Vec<_>>();
     transaction.execute(
         r#"
 INSERT INTO ingestion.projections (
     source, key, revision, document, state, display_title, search_terms, fields
 )
-SELECT $1, i.key, i.revision, body.document::json, i.state,
+SELECT $1, i.key, i.revision, body.bytes, i.state,
        i.display_title, strip(to_tsvector('simple', i.search_text)), i.fields
 FROM ROWS FROM (
     jsonb_to_recordset($2) AS (
@@ -192,7 +194,7 @@ FROM ROWS FROM (
         search_text text, fields jsonb
     )
 ) WITH ORDINALITY AS i
-LEFT JOIN unnest($3::text[]) WITH ORDINALITY AS body(document, ordinality) USING (ordinality)
+LEFT JOIN unnest($3::bytea[]) WITH ORDINALITY AS body(bytes, ordinality) USING (ordinality)
 ON CONFLICT (source, key) DO UPDATE SET
     revision = excluded.revision,
     document = excluded.document, state = excluded.state, display_title = excluded.display_title,
@@ -257,11 +259,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        storage::{
-            Commit, PostgresStore, Update,
-            catalog::{Catalog, NativeDocument},
-            native_search::NativeSearch,
-        },
+        storage::{Commit, PostgresStore, Update, catalog::Catalog, native_search::NativeSearch},
         testing::{Database, publish},
     };
 
@@ -322,7 +320,7 @@ mod tests {
         let volumes = |client: &mut Session| {
             let row = client.query_one(
                 "SELECT (SELECT count(*) FROM ingestion.record_versions WHERE source=$1),
-                    coalesce(sum(octet_length(payload::text)),0)::bigint,
+                    coalesce(sum(octet_length(payload)),0)::bigint,
                     pg_total_relation_size('ingestion.record_history') + pg_total_relation_size('ingestion.records') + pg_total_relation_size('ingestion.payloads'),
                     pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0')::bigint
                  FROM ingestion.payloads WHERE source=$1", &[&source],
@@ -335,7 +333,7 @@ mod tests {
             )
         };
         let signature = |client: &mut Session| {
-            client.query_one("SELECT md5(string_agg(p.key||p.document::text||i.digest,',' ORDER BY p.key)) FROM ingestion.native_projection p JOIN ingestion.item i USING(source,key) WHERE p.source=$1",&[&source]).unwrap().get::<String,_>(0)
+            client.query_one("SELECT md5(string_agg(p.key||encode(p.document,'hex')||i.digest,',' ORDER BY p.key)) FROM ingestion.native_projection p JOIN ingestion.item i USING(source,key) WHERE p.source=$1",&[&source]).unwrap().get::<String,_>(0)
         };
         let keys = (1..=257).map(|n| format!("item:{n}")).collect::<Vec<_>>();
         let mut previous = volumes(&mut client);
@@ -548,17 +546,20 @@ mod tests {
         writer.finish().unwrap();
         index_native(url, source).unwrap();
         let mut client = ingestion_client(url).unwrap();
-        let missing = json!({"reference":"example.left://item/1","revision":1,"state":"present"});
+        let missing = br#"{"reference":"example.left://item/1","revision":1,"state":"present"}"#;
         client
             .execute(
                 "UPDATE ingestion.projections SET document=$2 WHERE source=$1",
-                &[&source, &missing],
+                &[&source, &missing.as_slice()],
             )
             .unwrap();
         let projection = |client: &mut Session| {
-            let query = "SELECT revision, document FROM ingestion.current_native WHERE source=$1";
+            let query =
+                "SELECT revision, document, hash FROM ingestion.current_native WHERE source=$1";
             let row = client.query_one(query, &[&source]).unwrap();
-            let document = row.get::<Json<NativeDocument>, _>(1).0;
+            let document = crate::storage::documents::Decoder::default()
+                .decode(row.get(1), row.get(2))
+                .unwrap();
             (row.get::<i64, _>(0), document.poster_url)
         };
 

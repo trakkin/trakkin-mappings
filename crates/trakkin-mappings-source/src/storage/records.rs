@@ -15,13 +15,13 @@ macro_rules! page_query {
         concat!(
             "WITH picked AS (", $records, " ORDER BY ", $order, " LIMIT $2::bigint + 1
              ), sized AS (
-                 SELECT p.key, p.revision, p.hash, p.deleted, p.metadata, v.payload,
+                 SELECT p.key, p.revision, p.hash, p.deleted, p.metadata, v.payload, v.raw_size, v.dictionary_id,
                         row_number() OVER page = 1 OR
-                        sum(octet_length(v.payload::text)::bigint + octet_length(p.metadata::text)) OVER page <= $3::bigint AS fits
+                        sum(v.raw_size::bigint + octet_length(p.metadata::text)) OVER page <= $3::bigint AS fits
                  FROM picked p JOIN ingestion.payloads v USING (source, hash)
                  WINDOW page AS (ORDER BY ", $order, ")
              )
-             SELECT key, revision, hash, deleted, fits,
+             SELECT key, revision, hash, deleted, raw_size, dictionary_id,
                     CASE WHEN fits THEN payload END AS payload,
                     CASE WHEN fits THEN metadata END AS metadata
              FROM sized ORDER BY ", $order
@@ -29,28 +29,19 @@ macro_rules! page_query {
     };
 }
 
-impl Record {
-    pub(super) fn read(row: &PgRow) -> Result<Self> {
-        Ok(Self {
-            key: row.try_get("key")?,
-            revision: row.try_get("revision")?,
-            hash: hex::encode(row.try_get::<&[u8], _>("hash")?),
-            deleted: row.try_get("deleted")?,
-            payload: row.try_get("payload")?,
-            metadata: row.try_get("metadata")?,
-        })
-    }
-}
-
 impl Page {
-    fn decode(rows: Vec<PgRow>, limit: usize) -> Result<Self> {
+    fn decode(
+        rows: Vec<PgRow>,
+        limit: usize,
+        mut decode: impl FnMut(PgRow) -> Result<Record>,
+    ) -> Result<Self> {
         let fetched = rows.len();
         let mut records = Vec::with_capacity(fetched.min(limit));
-        for row in rows.iter().take(limit) {
-            if !row.try_get::<bool, _>("fits")? {
+        for row in rows.into_iter().take(limit) {
+            if row.try_get::<Option<&[u8]>, _>("payload")?.is_none() {
                 break;
             }
-            records.push(Record::read(row)?);
+            records.push(decode(row)?);
         }
         Ok(Self {
             complete: records.len() == fetched,
@@ -70,32 +61,25 @@ impl Transaction<'_> {
     ) -> Result<Page> {
         let rows = self.query(
             page_query!(
-                "SELECT source, key, revision, hash, deleted, metadata FROM ingestion.records
+                "SELECT source, key, revision, hash, deleted, metadata FROM ingestion.current_records
                  WHERE source=$1 AND revision BETWEEN $4 AND $6
                    AND (revision>$4 OR ($5::text IS NOT NULL AND key>$5))",
                 "revision, key"
             ),
-            &[
-                &source,
-                &(limit as i64),
-                &PAGE_BYTES,
-                &after_revision,
-                &after_key,
-                &through,
-            ],
+            &[&source, &(limit as i64), &PAGE_BYTES, &after_revision, &after_key, &through],
         )?;
-        Page::decode(rows, limit)
+        Page::decode(rows, limit, |row| self.record(row))
     }
 }
 
 impl PostgresStore {
     pub fn get(&mut self, key: &str) -> Result<Option<Record>> {
-        let statement = "SELECT record.key,record.revision,record.hash,record.deleted,body.payload,record.metadata
-             FROM ingestion.records record JOIN ingestion.payloads body USING(source,hash)
+        let statement = "SELECT record.key,record.revision,record.hash,record.deleted,body.payload,record.metadata,body.raw_size,body.dictionary_id
+             FROM ingestion.current_records record JOIN ingestion.payloads body USING(source,hash)
              WHERE record.source=$1 AND record.key=$2 AND record.domain=ANY($3)";
         self.client
             .query_opt(statement, &[&self.source, &key, &self.domains])?
-            .map(|row| Record::read(&row))
+            .map(|row| self.client.record(row))
             .transpose()
     }
 
@@ -111,20 +95,13 @@ impl PostgresStore {
         );
         let rows = self.client.query(
             page_query!(
-                "SELECT source, key, revision, hash, deleted, metadata FROM ingestion.records
+                "SELECT source, key, revision, hash, deleted, metadata FROM ingestion.current_records
                  WHERE source=$1 AND domain=ANY($4) AND key>$5 AND ($6 OR NOT deleted)",
                 "key"
             ),
-            &[
-                &self.source,
-                &(limit as i64),
-                &PAGE_BYTES,
-                &self.domains,
-                &after,
-                &include_deleted,
-            ],
+            &[&self.source, &(limit as i64), &PAGE_BYTES, &self.domains, &after, &include_deleted],
         )?;
-        Ok(Page::decode(rows, limit)?.records)
+        Ok(Page::decode(rows, limit, |row| self.client.record(row))?.records)
     }
 
     pub fn changes(
@@ -152,8 +129,9 @@ impl PostgresStore {
         let rows = transaction.query(
             page_query!(
                 "SELECT source, key, revision, hash, deleted,
-                        metadata
-                 FROM ingestion.record_versions
+                        metadata || coalesce(c.fields, '{}'::jsonb) AS metadata
+                 FROM ingestion.record_versions v
+                 LEFT JOIN ingestion.record_contexts c ON c.id=v.context_id
                  WHERE source=$1 AND revision BETWEEN $4 AND $6
                    AND (revision>$4 OR ($5::text IS NOT NULL AND key>$5))
                    AND split_part(key,':',1)=ANY($7)",
@@ -169,7 +147,7 @@ impl PostgresStore {
                 &self.domains,
             ],
         )?;
-        let Page { records, complete } = Page::decode(rows, limit)?;
+        let Page { records, complete } = Page::decode(rows, limit, |row| transaction.record(row))?;
         let cursor = if complete {
             Cursor {
                 revision: through,
@@ -221,7 +199,7 @@ mod tests {
     use crate::testing::{Database, publish};
 
     #[test]
-    fn pages_resume_within_a_revision_at_the_byte_limit() {
+    fn compressed_pages_resume_within_a_revision_at_the_decoded_byte_limit() {
         let db = Database::start();
         let source = "test.pages";
         let mut store = PostgresStore::connect(db.url.as_str(), source, &["entry"]).unwrap();

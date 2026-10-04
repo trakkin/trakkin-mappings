@@ -10,6 +10,7 @@ use sqlx::{Row as _, postgres::PgRow};
 
 use super::{
     Record,
+    payloads::Decoders,
     session::{Parameter, Session},
 };
 
@@ -18,6 +19,7 @@ pub const OBSERVATION_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 pub struct ObservationReader<'a> {
     connection: &'a mut sqlx::PgConnection,
     runtime: &'a tokio::runtime::Runtime,
+    decoders: &'a mut Decoders,
     remaining: usize,
     remaining_bytes: i64,
     inputs: Option<Vec<super::Input>>,
@@ -104,8 +106,8 @@ fn read_snapshot<T>(
     read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
 ) -> Result<T> {
     let mut transaction = client.snapshot(true)?;
-    let (connection, runtime) = transaction.parts();
-    let mut reader = ObservationReader::new(connection, runtime);
+    let (connection, runtime, decoders) = transaction.parts();
+    let mut reader = ObservationReader::new(connection, runtime, decoders);
     let result = read(&mut reader)?;
     transaction.commit()?;
     Ok(result)
@@ -115,10 +117,12 @@ impl ObservationReader<'_> {
     fn new<'a>(
         connection: &'a mut sqlx::PgConnection,
         runtime: &'a tokio::runtime::Runtime,
+        decoders: &'a mut Decoders,
     ) -> ObservationReader<'a> {
         ObservationReader {
             connection,
             runtime,
+            decoders,
             remaining: 4096,
             remaining_bytes: 128 * 1024 * 1024,
             inputs: None,
@@ -219,13 +223,13 @@ impl ObservationReader<'_> {
         let remaining_bytes = self.remaining_bytes;
         let rows = self.query(
             "WITH picked AS (
-                SELECT r.key, r.revision, r.hash, r.deleted, v.payload, r.metadata,
-                    (sum(octet_length(v.payload::text)::bigint + octet_length(r.metadata::text)) OVER ())::bigint AS bytes
-                FROM ingestion.records r JOIN ingestion.payloads v USING (source, hash)
+                SELECT r.key, r.revision, r.hash, r.deleted, v.payload, r.metadata, v.raw_size, v.dictionary_id,
+                    (sum(v.raw_size::bigint + octet_length(r.metadata::text)) OVER ())::bigint AS bytes
+                FROM ingestion.current_records r JOIN ingestion.payloads v USING (source, hash)
                 WHERE r.source = $1 AND r.key = ANY($2)
              ) SELECT key, revision, hash, deleted,
                 CASE WHEN bytes <= $3 THEN payload END AS payload,
-                CASE WHEN bytes <= $3 THEN metadata END AS metadata, bytes
+                CASE WHEN bytes <= $3 THEN metadata END AS metadata, bytes, raw_size, dictionary_id
              FROM picked",
             &[&source, &keys, &remaining_bytes],
         )?;
@@ -237,7 +241,10 @@ impl ObservationReader<'_> {
             );
             self.remaining_bytes -= bytes;
         }
-        let records = rows.iter().map(Record::read).collect::<Result<Vec<_>>>()?;
+        let records = rows
+            .into_iter()
+            .map(|row| self.decoders.record(row, self.connection, self.runtime))
+            .collect::<Result<Vec<_>>>()?;
         if let Some(inputs) = &mut self.inputs {
             let found = records
                 .iter()
