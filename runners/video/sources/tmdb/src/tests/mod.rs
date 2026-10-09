@@ -550,7 +550,7 @@ fn parent_moves_survive_stale_address_absence_in_either_parent_order() {
 #[test]
 fn full_absence_reconciliation_tombstones_orphans_without_refetching_stale_addresses() {
     let database = Database::start();
-    let domains = ["tv", "season", "episode"];
+    let domains = ["tv", "season", "episode", "episode_group"];
     let mut store = seed(
         &database,
         &domains,
@@ -566,7 +566,10 @@ fn full_absence_reconciliation_tombstones_orphans_without_refetching_stale_addre
     let (endpoint, handle) = server(vec![
         export("tv_series_ids_01_02_1970", &[1]),
         export("adult_tv_series_ids_01_02_1970", &[1]),
-        reply("/tv/1?", json!({"id":1,"seasons":[]})),
+        reply(
+            "/tv/1?",
+            json!({"id":1,"seasons":[],"episode_groups":{"results":[]}}),
+        ),
     ]);
     let mut provider =
         Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
@@ -664,6 +667,32 @@ fn mismatched_listing_parentage_must_be_verified_by_native_identity() {
         }
         handle.join().unwrap();
     }
+}
+
+#[test]
+fn episode_groups_preserve_nested_native_ordering() {
+    let group = json!({"id":"group1","groups":[{"id":"season1","order":0,"episodes":[{"id":100,"order":0,"season_number":1,"episode_number":2}]}]});
+    let (endpoint, handle) = server(vec![reply("/tv/episode_group/group1", group.clone())]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &["episode_group"], &endpoint, &endpoint)
+            .unwrap();
+    let result = provider
+        .acquire(&[AcquisitionRequest::new(
+            "tv:1",
+            TaskRequest {
+                key: "episode_group:group1".into(),
+                descriptor: TaskDescriptor {
+                    parent: Some("tv:1".into()),
+                    ..TaskDescriptor::default()
+                },
+            },
+        )])
+        .unwrap()
+        .remove(0)
+        .unwrap();
+    assert_eq!(result.records[0].value, Some(group));
+    assert_eq!(result.records[0].descriptor.parent.as_deref(), Some("tv:1"));
+    handle.join().unwrap();
 }
 
 #[test]

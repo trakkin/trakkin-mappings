@@ -24,7 +24,10 @@ pub(super) fn finalize(
                 root: root.clone(),
                 generation,
             });
-            let mut retained = BTreeSet::new();
+            let mut retained: BTreeSet<_> = pieces
+                .iter()
+                .flat_map(|piece| piece.retained.iter().cloned())
+                .collect();
             let mut snapshots = BTreeMap::<String, Snapshot>::new();
             for snapshot in provider.assemble(root, &pieces, &mut retained)? {
                 if let Some(previous) = snapshots.get(&snapshot.key) {
@@ -119,6 +122,22 @@ pub(super) fn commit_snapshots(
         };
         for snapshot in chunk {
             let entry = entries.get(&snapshot.key);
+            if snapshot.descriptor.require_current_parent {
+                let parent = snapshot
+                    .descriptor
+                    .parent
+                    .as_deref()
+                    .context("Missing required snapshot parent")?;
+                ensure!(
+                    snapshot.value.is_some(),
+                    "A parent-guarded snapshot must be live"
+                );
+                if entry.is_none_or(|entry| {
+                    entry.deleted || entry.metadata["parent"].as_str() != Some(parent)
+                }) {
+                    continue;
+                }
+            }
             if snapshot.value.is_none()
                 && let Some(parent) = snapshot.descriptor.parent.as_deref()
                 && entry

@@ -20,6 +20,11 @@ fn source_pages_use_show_coordinates_for_children() {
             json!({"id":10,"season_number":2,"episode_number":3}),
             "tv/4/season/2/episode/3",
         ),
+        (
+            "episode_group:abc",
+            json!({"id":"abc"}),
+            "tv/4/episode_group/abc",
+        ),
     ] {
         let native = source.reference_for_key(key).unwrap();
         let mut raw = record(key, payload);

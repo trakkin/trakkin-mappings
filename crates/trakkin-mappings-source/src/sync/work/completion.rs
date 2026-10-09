@@ -1,6 +1,6 @@
 use super::Execution;
 use crate::{
-    Acquired, TaskDescriptor,
+    Acquired, AcquisitionRequest, TaskDescriptor, TaskRequest,
     storage::{Task, TaskCompletion},
     sync::*,
 };
@@ -33,6 +33,33 @@ pub(super) fn task_metadata(value: Value) -> TaskDescriptor {
         Value::Object(fields) => TaskDescriptor::from_metadata(fields),
         _ => TaskDescriptor::default(),
     }
+}
+
+pub(super) fn prepare_requests(
+    provider: &(impl Source + ?Sized),
+    storage: &mut PostgresStore,
+    tasks: &[Task],
+) -> Result<Vec<AcquisitionRequest>> {
+    let mut requests = Vec::with_capacity(tasks.len());
+    let mut scopes = Vec::new();
+    for (index, task) in tasks.iter().enumerate() {
+        let mut request = AcquisitionRequest::new(
+            task.root.clone(),
+            TaskRequest {
+                key: task.key.clone(),
+                descriptor: task.descriptor.clone(),
+            },
+        );
+        if let Some(scope) = provider.membership_scope(&request.task)? {
+            scopes.push((index, task.root.as_str(), scope));
+            request.members = Some(Vec::new());
+        }
+        requests.push(request);
+    }
+    for (index, child) in storage.child_memberships(&scopes)? {
+        requests[index].members.as_mut().unwrap().push(child);
+    }
+    Ok(requests)
 }
 
 pub(super) fn save_completions(

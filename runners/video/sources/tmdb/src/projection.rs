@@ -20,7 +20,11 @@ impl Projection for NativeProjection {
         kind: &'a str,
         id: &str,
     ) -> Result<()> {
-        obs.validate_id(id, payload["id"].as_u64())?;
+        if kind == "episode_group" {
+            obs.validate_id(id, payload["id"].as_str())?;
+        } else {
+            obs.validate_id(id, payload["id"].as_u64())?;
+        }
         obs.source_url = source_url(kind, obs, payload);
         obs.status = payload["status"].as_str();
         obs.poster_url = payload["poster_path"].as_str().and_then(poster_url);
@@ -71,7 +75,7 @@ impl Projection for NativeProjection {
     }
 
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
-        matches!(kind, "tv" | "movie").then(|| "video".parse().unwrap())
+        matches!(kind, "tv" | "movie" | "episode_group").then(|| "video".parse().unwrap())
     }
 
     fn date_meaning(&self, kind: &str) -> DateMeaning {
@@ -85,7 +89,7 @@ impl Projection for NativeProjection {
     fn targets(&self, kind: &str) -> &'static [&'static str] {
         match kind {
             "tv" => &["season", "episode"],
-            "season" => &["episode"],
+            "season" | "episode_group" => &["episode"],
             _ => &[],
         }
     }
@@ -95,6 +99,10 @@ impl Projection for NativeProjection {
             ("tv", "season") => &[("season", DimensionRole::Ordinal)],
             ("tv" | "season", "episode") => &[
                 ("season", DimensionRole::Segment),
+                ("episode", DimensionRole::Ordinal),
+            ],
+            ("episode_group", "episode") => &[
+                ("group", DimensionRole::Segment),
                 ("episode", DimensionRole::Ordinal),
             ],
             _ => return None,
@@ -139,6 +147,32 @@ impl Projection for NativeProjection {
                         )?;
                     } else {
                         complete = false;
+                    }
+                }
+            }
+            (Some("episode_group"), "episode") => {
+                complete = p["groups"].is_array();
+                for group in entries(&p["groups"]) {
+                    let Some(segment) = group["order"].as_number() else {
+                        complete = false;
+                        continue;
+                    };
+                    for row in entries(&group["episodes"]) {
+                        if let (Some(id), Some(episode)) =
+                            (row["id"].as_u64(), row["order"].as_i64())
+                        {
+                            add(
+                                "episode",
+                                id.to_string(),
+                                coords(&[
+                                    ("group", segment.to_string()),
+                                    ("episode", episode.to_string()),
+                                ]),
+                                row,
+                            )?;
+                        } else {
+                            complete = false;
+                        }
                     }
                 }
             }
@@ -249,6 +283,7 @@ impl Projection for NativeProjection {
                     .collect::<Vec<_>>(),
                 payload["episode_listing_disagreements"]
             ]),
+            "episode_group" => payload["groups"].clone(),
             "episode" => serde_json::json!([
                 payload["show_id"],
                 record.metadata["season_id"],
@@ -269,6 +304,11 @@ impl Projection for NativeProjection {
             (
                 "season:1",
                 serde_json::json!({"id":1,"season_number":0,"episodes":[{"id":4,"season_number":0,"episode_number":0}]}),
+                serde_json::json!({"parent":"tv:1"}),
+            ),
+            (
+                "episode_group:test",
+                serde_json::json!({"id":"test","groups":[{"order":0,"episodes":[{"id":4,"order":0}]}]}),
                 serde_json::json!({"parent":"tv:1"}),
             ),
             (
@@ -306,6 +346,7 @@ fn source_url(kind: &str, obs: &Observation<'_>, payload: &Value) -> Option<Stri
     }
     let season = payload["season_number"].as_u64();
     match kind {
+        "episode_group" => Some(format!("{SITE}/tv/{show}/episode_group/{id}")),
         "season" => Some(format!("{SITE}/tv/{show}/season/{}", season?)),
         "episode" => Some(format!(
             "{SITE}/tv/{show}/season/{}/episode/{}",

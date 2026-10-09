@@ -1,5 +1,6 @@
 mod acquisition;
 mod assembly;
+mod episode_groups;
 mod inventory;
 mod projection;
 
@@ -38,7 +39,16 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
             catalogue,
         )?))
     },
-    record_key: numeric_key,
+    record_key: |kind, id| {
+        if kind != "episode_group" {
+            return numeric_key(kind, id);
+        }
+        ensure!(
+            !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+            "invalid TMDB episode group ID"
+        );
+        Ok(format!("{kind}:{id}"))
+    },
     projection: &projection::NativeProjection,
     projection_id: "video",
     projection_revision: 1,
@@ -83,9 +93,10 @@ impl ChangesCursor {
 
 impl Tmdb {
     pub(crate) const NAMESPACE: &str = "org.themoviedb";
-    pub const DOMAINS: &[&str] = &["movie", "tv", "season", "episode"];
+    pub const DOMAINS: &[&str] = &["movie", "tv", "season", "episode", "episode_group"];
     pub const MOVIES: Catalogue = Catalogue::new("movie", &["movie"]);
-    pub const TELEVISION: Catalogue = Catalogue::new("tv", &["tv", "season", "episode"]);
+    pub const TELEVISION: Catalogue =
+        Catalogue::new("tv", &["tv", "season", "episode", "episode_group"]);
 
     fn crosses_catalogues(&self) -> bool {
         #[cfg(test)]
@@ -96,7 +107,7 @@ impl Tmdb {
     }
 
     fn hierarchy(&self) -> bool {
-        ["season", "episode"]
+        ["season", "episode", "episode_group"]
             .iter()
             .any(|domain| self.domains.contains(domain))
     }
@@ -300,6 +311,13 @@ impl Source for Tmdb {
         ))
     }
 
+    fn membership_scope(
+        &self,
+        task: &trakkin_mappings_source::TaskRequest,
+    ) -> Result<Option<serde_json::Map<String, Value>>> {
+        self.membership_scope_for(task)
+    }
+
     fn assemble(
         &self,
         root: &str,
@@ -324,7 +342,7 @@ impl Source for Tmdb {
     fn absence(&self, key: String) -> Discovered {
         if matches!(
             key.split_once(':').map(|(domain, _)| domain),
-            Some("movie" | "tv")
+            Some("movie" | "tv" | "episode_group")
         ) {
             Discovered::confirm_absent(key)
         } else {
@@ -369,6 +387,28 @@ impl Source for Tmdb {
 
 fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<Option<Value>> {
     let (kind, record_id) = key.split_once(':').context("Invalid TMDB key")?;
+    if kind == "episode_group" {
+        ensure!(
+            !record_id.is_empty() && record_id.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+            "Invalid TMDB episode group ID"
+        );
+        let Some(mut record) = http.json_optional(
+            "GET /tv/episode_group/{id}",
+            http.client
+                .get(format!("{endpoint}/tv/episode_group/{record_id}"))
+                .bearer_auth(token),
+        )?
+        else {
+            return Ok(None);
+        };
+        ensure!(
+            record["id"].as_str() == Some(record_id),
+            "TMDB returned a different episode group"
+        );
+        array(&record, "groups")?;
+        prune_payload(&mut record);
+        return Ok(Some(record));
+    }
     let parts = record_id
         .split('/')
         .map(str::parse::<u64>)

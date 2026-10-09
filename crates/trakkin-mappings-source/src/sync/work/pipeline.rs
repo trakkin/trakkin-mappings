@@ -4,14 +4,11 @@ use std::{
 };
 
 use super::{
-    completion::{COMPLETION_BATCH, Failures, Outcome, save_completions},
+    completion::{COMPLETION_BATCH, Failures, Outcome, prepare_requests, save_completions},
     finish::finalize,
     *,
 };
-use crate::{
-    AcquisitionRequest, TaskRequest,
-    acquisition::{Job, Queue},
-};
+use crate::acquisition::{Job, Queue};
 
 const SAVE_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -52,15 +49,9 @@ pub(super) fn drain(
                 .take(COMPLETION_BATCH)
                 .collect();
             exhausted = fresh.is_empty();
-            for task in fresh {
+            let requests = prepare_requests(provider, storage, &fresh)?;
+            for (task, request) in fresh.into_iter().zip(requests) {
                 reserved.insert(identity(&task));
-                let request = AcquisitionRequest::new(
-                    task.root.clone(),
-                    TaskRequest {
-                        key: task.key.clone(),
-                        descriptor: task.descriptor.clone(),
-                    },
-                );
                 tasks.insert(next_id, task);
                 ready.push_back(Job::new(next_id, request));
                 next_id += 1;

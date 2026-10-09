@@ -254,6 +254,35 @@ impl PostgresStore {
             .collect())
     }
 
+    pub(crate) fn child_memberships(
+        &mut self,
+        scopes: &[(usize, &str, serde_json::Map<String, Value>)],
+    ) -> Result<Vec<(usize, String)>> {
+        ensure!(scopes.len() <= 64, "Membership lookup exceeds 64 scopes");
+        if scopes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let document = Value::Array(
+            scopes
+                .iter()
+                .map(|(index, parent, metadata)| json!({"index":index,"parent":parent,"metadata":metadata}))
+                .collect(),
+        );
+        let statement = "SELECT wanted.index,record.key
+             FROM jsonb_to_recordset($3) wanted(index integer,parent text,metadata jsonb)
+             JOIN ingestion.parents record ON record.source=$1
+                AND record.parent=wanted.parent
+                AND record.metadata @> wanted.metadata
+             WHERE record.domain=ANY($2)
+             ORDER BY wanted.index,record.key";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &self.domains, &document])?
+            .into_iter()
+            .map(|row| (row.get::<i32, _>(0) as usize, row.get(1)))
+            .collect())
+    }
+
     pub fn unseen(&mut self, run_id: &str, after: &str) -> Result<Vec<String>> {
         let statement =
             "SELECT key FROM ingestion.records WHERE source=$1 AND domain=ANY($2) AND NOT deleted

@@ -8,6 +8,8 @@ pub struct TaskDescriptor {
     pub metadata: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub require_current_parent: bool,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub deletion: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
@@ -24,6 +26,7 @@ pub struct TaskRequest {
 pub struct AcquisitionRequest {
     pub task: TaskRequest,
     pub root: String,
+    pub members: Option<Vec<String>>,
 }
 
 impl TaskDescriptor {
@@ -61,6 +64,7 @@ impl TaskDescriptor {
     }
 
     pub(crate) fn apply_observation(&mut self, next: &Self) {
+        self.require_current_parent |= next.require_current_parent;
         self.apply_routing_hints(next);
         self.deletion.clone_from(&next.deletion);
         self.stage.clone_from(&next.stage);
@@ -77,6 +81,7 @@ impl TaskDescriptor {
 
     pub(crate) fn merge_pending(&mut self, next: &Self) {
         let conflict = self.conflicting_observation(next);
+        self.require_current_parent |= next.require_current_parent;
         self.apply_routing_hints(next);
         if conflict {
             self.require_current_observation();
@@ -95,6 +100,7 @@ impl AcquisitionRequest {
         Self {
             task,
             root: root.into(),
+            members: None,
         }
     }
 }

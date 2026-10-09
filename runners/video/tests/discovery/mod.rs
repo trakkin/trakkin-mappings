@@ -42,6 +42,7 @@ b = {}
 '(movie|episode)/[0-9]+' = {}
 'tv/[0-9]+' = { season = ["season"], episode = ["season", "episode"] }
 'season/[0-9]+' = { episode = ["season", "episode"] }
+'episode_group/[0-9A-Za-z]+' = { episode = ["group", "episode"] }
 
 [namespaces."net.anidb".references]
 'anime/[0-9]+' = { episode = ["episode"] }

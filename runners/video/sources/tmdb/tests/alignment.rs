@@ -9,12 +9,13 @@ use trakkin_mappings_source::{
 };
 
 #[test]
-fn season_structures_follow_routes_but_not_titles() {
+fn resolves_every_structural_view() {
     install(&[source_tmdb::DEFINITION]);
     let database = Database::start();
     let url = database.url.as_str();
     let source = "org.themoviedb";
-    let mut store = PostgresStore::connect(url, source, &["tv", "season", "episode"]).unwrap();
+    let mut store =
+        PostgresStore::connect(url, source, &["tv", "season", "episode", "episode_group"]).unwrap();
     store.begin().unwrap();
     let season = json!({"id":10,"season_number":1,"episodes":[
         {"id":20,"season_number":1,"episode_number":1,"name":"First listing"},
@@ -25,10 +26,20 @@ fn season_structures_follow_routes_but_not_titles() {
         &[
             (
                 "tv:1",
-                json!({"id":1,"seasons":[{"id":10,"season_number":1,"episode_count":2}]}),
+                json!({"id":1,"seasons":[{"id":10,"season_number":1,"episode_count":2}],"episode_groups":{"results":[{"id":"alternate","type":3}]}}),
                 json!({}),
             ),
             ("season:10", season.clone(), json!({"parent":"tv:1"})),
+            (
+                "episode_group:alternate",
+                json!({"id":"alternate","groups":[{"order":0,"episodes":[{"id":20,"order":0,"name":"Alternative listing"}]}]}),
+                json!({"parent":"tv:1"}),
+            ),
+            (
+                "episode_group:unlisted",
+                json!({"id":"unlisted","groups":[{"order":108.5,"episodes":[{"id":20,"order":3}]}]}),
+                json!({"parent":"tv:1"}),
+            ),
         ],
     );
     with_observations(url, |reader| {
@@ -40,6 +51,26 @@ fn season_structures_follow_routes_but_not_titles() {
             "org.themoviedb://episode/20"
         );
         assert_eq!(listed.units[0].details.titles, ["First listing"]);
+        let group = structure(
+            reader,
+            &"org.themoviedb://episode_group/alternate".parse()?,
+            &target,
+        )?;
+        assert_eq!(group.units[0].details.titles, ["Alternative listing"]);
+        let between = structure(
+            reader,
+            &"org.themoviedb://episode_group/unlisted".parse()?,
+            &target,
+        )?;
+        assert!(between.complete);
+        assert_eq!(
+            between
+                .units
+                .iter()
+                .map(|unit| (unit.at["group"].as_str(), unit.at["episode"].as_str()))
+                .collect::<Vec<_>>(),
+            [("108.5", "3")]
+        );
         Ok(())
     })
     .unwrap();
@@ -66,6 +97,31 @@ fn season_structures_follow_routes_but_not_titles() {
         structural_fingerprint(source, &before).unwrap(),
         structural_fingerprint(source, &moved).unwrap()
     );
+    publish(
+        &mut store,
+        &[(
+            "episode_group:unlisted",
+            json!({"id":"unlisted","groups":[]}),
+            json!({"parent":"tv:1"}),
+        )],
+    );
+    with_observations(url, |reader| {
+        let target = "episode".parse()?;
+        let alternate = structure(
+            reader,
+            &"org.themoviedb://episode_group/alternate".parse()?,
+            &target,
+        )?;
+        let emptied = structure(
+            reader,
+            &"org.themoviedb://episode_group/unlisted".parse()?,
+            &target,
+        )?;
+        assert_eq!(alternate.units.len(), 1);
+        assert!(emptied.units.is_empty());
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]

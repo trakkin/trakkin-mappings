@@ -86,6 +86,8 @@ pub struct Acquired {
     pub reconcile: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub retained: std::collections::BTreeSet<String>,
 }
 
 pub trait Source {
@@ -126,6 +128,13 @@ pub trait Source {
             .iter()
             .flat_map(|piece| piece.records.clone())
             .collect())
+    }
+
+    fn membership_scope(
+        &self,
+        _task: &TaskRequest,
+    ) -> Result<Option<serde_json::Map<String, Value>>> {
+        Ok(None)
     }
 
     fn resume(&self, mode: Mode) -> Resume {

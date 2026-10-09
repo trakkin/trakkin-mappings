@@ -1,6 +1,11 @@
+use serde_json::Map;
 use trakkin_mappings_source::{AcquisitionRequest, TaskDescriptor, TaskRequest};
 
-use crate::{assembly::Part, *};
+use crate::{
+    assembly::Part,
+    episode_groups::{GroupInventory, confirms_group_owner},
+    *,
+};
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case", deny_unknown_fields)]
@@ -20,6 +25,7 @@ enum TaskStage {
         id: u64,
         listed_parent_matches: bool,
     },
+    UnlistedGroup,
 }
 
 impl TaskStage {
@@ -36,6 +42,16 @@ impl TaskStage {
 }
 
 impl Tmdb {
+    pub(super) fn membership_scope_for(
+        &self,
+        task: &TaskRequest,
+    ) -> Result<Option<Map<String, Value>>> {
+        let lists_groups = matches!(TaskStage::decode(task)?, TaskStage::Record)
+            && task.key.starts_with("tv:")
+            && self.domains.contains("episode_group");
+        Ok(lists_groups.then(|| Map::from_iter([("domain".into(), json!("episode_group"))])))
+    }
+
     pub(super) fn acquire_task(&self, request: &AcquisitionRequest) -> Result<Acquired> {
         let task = &request.task;
         let stage = TaskStage::decode(task)?;
@@ -49,18 +65,22 @@ impl Tmdb {
             return Ok(acquired);
         }
         let root = request.root.as_str();
+        if let TaskStage::UnlistedGroup = stage {
+            return self.acquire_unlisted_group(task, root);
+        }
         if task.key.starts_with("tv:") {
             let show: u64 = task.key[3..].parse()?;
+            let mut append = vec!["external_ids", "alternative_titles", "translations"];
+            if self.domains.contains("episode_group") {
+                append.push("episode_groups");
+            }
             let mut record = self.http.json_optional(
                 "GET /tv/{id}",
                 self.http
                     .client
                     .get(format!("{}/tv/{show}", self.endpoint))
                     .bearer_auth(&self.token)
-                    .query(&[(
-                        "append_to_response",
-                        "external_ids,alternative_titles,translations",
-                    )]),
+                    .query(&[("append_to_response", append.join(","))]),
             )?;
             if let Some(record) = &mut record {
                 ensure!(
@@ -70,6 +90,32 @@ impl Tmdb {
                 crate::prune_payload(record);
             }
             acquired.reconcile = self.hierarchy();
+            if self.domains.contains("episode_group") {
+                let groups = record
+                    .as_ref()
+                    .map(|record| GroupInventory::read(show, record))
+                    .transpose()?
+                    .unwrap_or_default();
+                let (listed, unlisted) = groups.plan(request)?;
+                acquired.tasks.extend(
+                    listed
+                        .into_iter()
+                        .map(|key| (key, None))
+                        .chain(
+                            unlisted
+                                .into_iter()
+                                .map(|key| (key, Some(json!(TaskStage::UnlistedGroup)))),
+                        )
+                        .map(|(key, stage)| TaskRequest {
+                            key,
+                            descriptor: TaskDescriptor {
+                                parent: Some(root.into()),
+                                stage,
+                                ..TaskDescriptor::default()
+                            },
+                        }),
+                );
+            }
             if let Some(record) = &record
                 && (self.domains.contains("season") || self.domains.contains("episode"))
             {
@@ -97,6 +143,7 @@ impl Tmdb {
                 ..
             } => format!("episode:{show}/{season}/{number}"),
             TaskStage::Record => saved_address.unwrap_or(&task.key).to_owned(),
+            _ => anyhow::bail!("Invalid TMDB task kind"),
         };
         let record = fetch_address(&self.http, &self.token, &self.endpoint, &address)?;
         let mut key = task.key.clone();
@@ -186,6 +233,47 @@ impl Tmdb {
                 key,
                 value: record,
                 descriptor,
+            });
+        }
+        Ok(acquired)
+    }
+
+    fn acquire_unlisted_group(&self, task: &TaskRequest, root: &str) -> Result<Acquired> {
+        let mut acquired = Acquired::default();
+        let show = root
+            .strip_prefix("tv:")
+            .and_then(|id| id.parse::<u64>().ok())
+            .filter(|id| *id > 0)
+            .context("Invalid TMDB episode group parent")?;
+        ensure!(
+            task.key.starts_with("episode_group:")
+                && task.descriptor.parent.as_deref() == Some(root)
+                && self.domains.contains("episode_group"),
+            "Invalid TMDB episode group removal check"
+        );
+        if let Some(record) = fetch_address(&self.http, &self.token, &self.endpoint, &task.key)? {
+            if confirms_group_owner(&record, show) {
+                acquired.records.push(Snapshot {
+                    key: task.key.clone(),
+                    value: Some(record),
+                    descriptor: TaskDescriptor {
+                        parent: Some(root.into()),
+                        require_current_parent: true,
+                        ..TaskDescriptor::default()
+                    },
+                });
+            } else {
+                acquired.retained.insert(task.key.clone());
+            }
+        } else {
+            acquired.records.push(Snapshot {
+                key: task.key.clone(),
+                value: None,
+                descriptor: TaskDescriptor {
+                    parent: Some(root.into()),
+                    deletion: Some(json!({"reason":"not_found"})),
+                    ..TaskDescriptor::default()
+                },
             });
         }
         Ok(acquired)

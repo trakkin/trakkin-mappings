@@ -72,7 +72,10 @@ fn quiet_change_feeds_reconcile_inventory_without_reacquiring_old_roots() {
         export("/adult_movie_ids_04_03_1970.json.gz", &[1]),
         export("/tv_series_ids_04_03_1970.json.gz", &[2, 3]),
         export("/adult_tv_series_ids_04_03_1970.json.gz", &[2]),
-        reply("/tv/2?", json!({"id":2,"seasons":[]})),
+        reply(
+            "/tv/2?",
+            json!({"id":2,"seasons":[],"episode_groups":{"results":[]}}),
+        ),
     ]);
     let (endpoint, handle) = server(replies);
     let mut provider =

@@ -9,7 +9,7 @@ use trakkin_mappings_source::{
 
 use super::{commit, database};
 
-struct FollowupSource {
+struct ScopedSource {
     source: String,
 }
 
@@ -19,7 +19,7 @@ struct LifecycleSource {
     discovered: usize,
 }
 
-impl Source for FollowupSource {
+impl Source for ScopedSource {
     fn source(&self) -> &str {
         &self.source
     }
@@ -39,6 +39,15 @@ impl Source for FollowupSource {
         unreachable!("queued fixture acquires durable tasks")
     }
 
+    fn membership_scope(&self, task: &TaskRequest) -> Result<Option<Map<String, Value>>> {
+        Ok(task
+            .descriptor
+            .stage
+            .as_ref()
+            .and_then(|stage| stage["members"].as_object())
+            .cloned())
+    }
+
     fn acquisition(&self) -> Option<trakkin_mappings_source::Acquisition<'_>> {
         Some(trakkin_mappings_source::Acquisition::new(
             1,
@@ -46,13 +55,22 @@ impl Source for FollowupSource {
                 let task = &request.task;
                 match task.key.as_str() {
                     "media:1" => Ok(Acquired {
-                        tasks: vec![TaskRequest {
-                            key: "media:2".into(),
-                            descriptor: TaskDescriptor {
-                                metadata: Map::from_iter([("route".into(), json!("fresh"))]),
-                                ..TaskDescriptor::default()
+                        tasks: vec![
+                            TaskRequest {
+                                key: "media:2".into(),
+                                descriptor: TaskDescriptor {
+                                    metadata: Map::from_iter([("route".into(), json!("fresh"))]),
+                                    ..TaskDescriptor::default()
+                                },
                             },
-                        }],
+                            TaskRequest {
+                                key: "episode:10".into(),
+                                descriptor: TaskDescriptor {
+                                    stage: Some(json!({"members":{"segment":1}})),
+                                    ..TaskDescriptor::default()
+                                },
+                            },
+                        ],
                         ..Acquired::default()
                     }),
                     "media:2" => {
@@ -71,6 +89,10 @@ impl Source for FollowupSource {
                             }],
                             ..Acquired::default()
                         })
+                    }
+                    "episode:10" => {
+                        assert_eq!(request.members.as_deref().unwrap(), ["episode:1"]);
+                        Ok(Acquired::default())
                     }
                     _ => unreachable!(),
                 }
@@ -139,17 +161,35 @@ impl Source for LifecycleSource {
 }
 
 #[test]
-fn queued_followups_receive_saved_metadata() {
-    let (_database, source, mut store) = database("followups");
+fn queued_followups_receive_saved_metadata_and_only_matching_live_members() {
+    let (_database, source, mut store) = database("scoped_followups");
     store.begin().unwrap();
-    let updates = BTreeMap::from([(
+    let mut updates = BTreeMap::from([(
         "media:2".into(),
         Update::record(&json!({"id":2}), json!({"route":"previous"})).unwrap(),
     )]);
+    for (key, parent, segment, deleted) in [
+        ("episode:1", "media:1", 1, false),
+        ("episode:2", "media:1", 1, true),
+        ("episode:3", "media:1", 2, false),
+        ("episode:4", "media:9", 1, false),
+    ] {
+        let make = if deleted {
+            Update::deletion
+        } else {
+            Update::record
+        };
+        let update = make(
+            &json!({"id":key}),
+            json!({"parent":parent,"segment":segment}),
+        )
+        .unwrap();
+        updates.insert(key.into(), update);
+    }
     commit(&mut store, updates).unwrap();
     store.finish().unwrap();
     let run = trakkin_mappings_source::sync(
-        &mut FollowupSource { source },
+        &mut ScopedSource { source },
         &mut store,
         SyncOptions::default(),
         200,
@@ -157,11 +197,12 @@ fn queued_followups_receive_saved_metadata() {
     )
     .unwrap();
     assert!(run.report.complete);
-    assert_eq!(run.report.fetched, 2);
+    assert_eq!(run.report.fetched, 3);
     assert_eq!(
         store.get("media:2").unwrap().unwrap().payload["route"],
         "fresh"
     );
+    assert!(!store.get("episode:3").unwrap().unwrap().deleted);
 }
 
 #[test]
