@@ -123,6 +123,11 @@ export interface Entity {
   targets: string[];
 }
 
+/**
+ * @nullable
+ */
+export type ExploreCoverage = { [key: string]: string } | null;
+
 export interface Inspector {
   entity: null | Entity;
   mapping: null | Correspondence;
@@ -131,6 +136,7 @@ export interface Inspector {
 export interface Explore {
   back: string;
   context: Context;
+  coverage: ExploreCoverage;
   error: string | null;
   inspector: Inspector;
   next: string | null;

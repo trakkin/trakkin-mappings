@@ -58,6 +58,7 @@ CREATE TABLE corpus.native_reference (
     reference_hash TEXT NOT NULL,
     native_key_hash TEXT NOT NULL,
     native_leaf_hash TEXT NOT NULL,
+    whole BOOLEAN NOT NULL,
     id TEXT COLLATE "C" NOT NULL,
     PRIMARY KEY (generation, reference_hash, id),
     FOREIGN KEY (generation, id)
@@ -73,3 +74,6 @@ CREATE INDEX native_reference_key ON corpus.native_reference (
 CREATE INDEX native_reference_leaf ON corpus.native_reference (
     generation, native_leaf_hash, id
 );
+CREATE INDEX native_reference_coverage ON corpus.native_reference (
+    generation, reference_hash
+) WHERE whole;

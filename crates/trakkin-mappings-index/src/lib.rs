@@ -5,7 +5,7 @@ mod search;
 
 pub use compact::Projection;
 pub use error::{Error, Result};
-pub use read::{Browse, BrowsePage, BrowseRow, MappingCounts};
+pub use read::{Browse, BrowsePage, BrowseRow, MappingCounts, MappingCoverage};
 
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_corpus::{Commit, Evaluated, Location, indexed_references};
@@ -500,16 +500,19 @@ impl Index {
         );
         query.build().execute(&mut **transaction).await?;
         let mut references = Vec::new();
-        for (id, evaluated) in rows {
+        for ((id, evaluated), facets) in rows.iter().zip(&facets) {
             let id = id.to_string();
             let indexed = indexed_references(&evaluated.assertion.record);
-            references.extend(indexed.into_iter().map(|reference| (id.clone(), reference)));
+            references.extend(indexed.into_iter().map(|reference| {
+                let whole = facets.whole.contains(reference);
+                (id.clone(), reference, whole)
+            }));
         }
         for batch in references.chunks(1024) {
             let mut query = QueryBuilder::new(
-                "INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash) ",
+                "INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, whole) ",
             );
-            query.push_values(batch, |mut row, (id, reference)| {
+            query.push_values(batch, |mut row, (id, reference, whole)| {
                 row.push_bind(generation)
                     .push_bind(id)
                     .push_bind(reference.as_str())
@@ -525,7 +528,8 @@ impl Index {
                                 .as_bytes(),
                         )
                         .to_string(),
-                    );
+                    )
+                    .push_bind(whole);
             });
             query.build().execute(&mut **transaction).await?;
         }

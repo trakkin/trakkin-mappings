@@ -18,6 +18,10 @@ const entries = resolve("/?context=catalog");
 const base = $derived(catalog ? entries : mappings);
 const entity = $derived(view.inspector.entity);
 const mapping = $derived(view.inspector.mapping);
+
+function coverage(key: string) {
+  return view.coverage ? (view.coverage[key] ?? "None") : view.visible ? "Unavailable" : "Not indexed";
+}
 </script>
 
 <PageFrame
@@ -47,6 +51,7 @@ const mapping = $derived(view.inspector.mapping);
       back={view.back}
       next={view.next}
       {catalog}
+      coverage={catalog ? coverage : undefined}
       empty={!catalog && !view.visible ? "No indexed corpus" : "No results"}
     />
   {/if}

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -5,7 +7,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_corpus::Commit;
-use trakkin_mappings_index::Browse;
+use trakkin_mappings_index::{Browse, MappingCoverage};
 use trakkin_mappings_language::{Digest, Meaning, NativeRef};
 use trakkin_mappings_source::{
     registry::{Attribution, definition},
@@ -62,6 +64,8 @@ pub(crate) struct Explore {
     selected: String,
     inspector: Inspector,
     back: String,
+    #[schema(required = true)]
+    coverage: Option<BTreeMap<String, &'static str>>,
     #[schema(required = true)]
     next: Option<String>,
     #[schema(required = true)]
@@ -304,6 +308,37 @@ async fn page(app: WebState, mut search: Search, id: Option<Digest>) -> WebResul
     } = search
         .results(&app, visible.as_ref(), &sources, term, &params)
         .await?;
+    let coverage = match &visible {
+        Some(revision) if !mappings && !rows.is_empty() => {
+            let references = rows
+                .iter()
+                .map(|row| row.key.parse())
+                .collect::<Result<Vec<NativeRef>, _>>()?;
+            match app.index.mapping_coverage(revision, &references).await {
+                Ok(coverage) => Some(
+                    coverage
+                        .into_iter()
+                        .map(|(key, kind)| {
+                            (
+                                key,
+                                match kind {
+                                    MappingCoverage::Direct => "Direct",
+                                    MappingCoverage::Structural => "Structural only",
+                                    MappingCoverage::Review => "Needs review",
+                                },
+                            )
+                        })
+                        .collect(),
+                ),
+                Err(trakkin_mappings_index::Error::Conflict(_)) => None,
+                Err(cause) => {
+                    eprintln!("Mapping coverage unavailable: {cause:#}");
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
     let back = app.public_url.href("/", &params);
     let next = next.map(|cursor| {
         let mut params = params.clone();
@@ -344,6 +379,7 @@ async fn page(app: WebState, mut search: Search, id: Option<Digest>) -> WebResul
         selected,
         inspector,
         back,
+        coverage,
         next,
         visible: visible.map(|commit| commit.to_string()),
         error,
@@ -574,6 +610,7 @@ mod tests {
                 assert_eq!(catalog["total"], 2);
                 assert_eq!(catalog["rows"][0]["key"], "example.left://item/1");
                 assert_eq!(catalog["rows"][1]["key"], "example.right://item/1");
+                assert!(catalog["coverage"].is_null());
                 let term = "example.right://item/1";
                 let found = get(&app
                     .public_url

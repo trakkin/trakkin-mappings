@@ -3,7 +3,7 @@ import type { Row } from "$/lib/api/generated/client";
 import Result from "$/lib/components/catalog/Result.svelte";
 import PagedList from "$/lib/components/layout/PagedList.svelte";
 import { SearchX } from "@lucide/svelte";
-import { EmptyState } from "@trakkin/svelte";
+import { Chip, EmptyState } from "@trakkin/svelte";
 
 type Props = {
   rows: Row[];
@@ -12,10 +12,11 @@ type Props = {
   next: string | null;
   back: string;
   catalog?: boolean;
+  coverage?: (key: string) => string;
   empty?: string;
 };
 
-let { rows, total, selected, back, next, catalog = false, empty = "No results" }: Props = $props();
+let { rows, total, selected, back, next, catalog = false, coverage, empty = "No results" }: Props = $props();
 </script>
 
 <PagedList
@@ -47,11 +48,18 @@ let { rows, total, selected, back, next, catalog = false, empty = "No results" }
                 class="w-16 font-medium @max-xl:hidden">Year</th
               >
             {/if}
+            {#if coverage}
+              <th
+                scope="col"
+                class="w-28 font-medium @max-xl:hidden">Coverage</th
+              >
+            {/if}
           </tr>
         </thead>
         <tbody>
           {#each rows as row (row.key)}
             {@const entry = catalog && "entry" in row.content ? row.content.entry : null}
+            {@const status = coverage?.(row.key)}
             <tr
               data-page-row
               class={[
@@ -71,13 +79,22 @@ let { rows, total, selected, back, next, catalog = false, empty = "No results" }
                 />
                 {#if entry}
                   <p class="media-indent text-meta text-text-muted @xl:hidden">
-                    {[entry.kind, entry.year].filter(Boolean).join(" \u00b7 ")}
+                    {[entry.kind, entry.year, status].filter(Boolean).join(" \u00b7 ")}
                   </p>
                 {/if}
               </th>
               {#if catalog}
                 <td class="text-text-secondary @max-xl:hidden">{entry?.kind}</td>
                 <td class="text-text-secondary tabular-nums @max-xl:hidden">{entry?.year}</td>
+              {/if}
+              {#if status}
+                <td class="@max-xl:hidden">
+                  <Chip
+                    size="xs"
+                    tone={status === "Direct" ? "success" : status === "Needs review" ? "warning" : "neutral"}
+                    >{status}</Chip
+                  >
+                </td>
               {/if}
             </tr>
           {/each}

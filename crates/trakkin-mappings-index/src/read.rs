@@ -1,17 +1,28 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use trakkin_mappings_language::{Alignment, Composition, Digest, EVALUATION_REVISION, Expression};
+use sqlx::{Postgres, Transaction};
+use trakkin_mappings_language::{
+    Alignment, Composition, Digest, Domain, EVALUATION_REVISION, Expression, Meaning, NativeRef,
+    Polarity, resolve,
+};
 use trakkin_mappings_source::storage::catalog;
 
-use super::Index;
-use crate::{Commit, Evaluated, Result};
+use super::{Index, reference_hash};
+use crate::{Commit, Error, Evaluated, Result};
 
 #[derive(Default, sqlx::FromRow)]
 pub struct MappingCounts {
     pub total: i64,
     #[sqlx(json)]
     pub by_source: BTreeMap<String, i64>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MappingCoverage {
+    Direct,
+    Structural,
+    Review,
 }
 
 #[derive(Debug, Default)]
@@ -41,6 +52,7 @@ pub(super) struct Facets<'a> {
     pub left: Vec<&'a str>,
     pub right: Vec<&'a str>,
     pub shapes: Vec<&'static str>,
+    pub whole: BTreeSet<&'a NativeRef>,
 }
 
 impl Index {
@@ -52,6 +64,24 @@ impl Index {
         .bind(EVALUATION_REVISION)
         .fetch_optional(&self.pool)
         .await?)
+    }
+
+    pub async fn mapping_coverage(
+        &self,
+        expected: &Commit,
+        references: &[NativeRef],
+    ) -> Result<BTreeMap<String, MappingCoverage>> {
+        if references.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        if references.len() > 100 {
+            return Err(Error::Limit("mapping coverage lookup exceeds 100 entries"));
+        }
+        let mut tx = self.read_transaction().await?;
+        let (_, generation) = self.capture(&mut tx, Some(expected)).await?;
+        let mapped = coverage(&mut tx, generation, references).await?;
+        tx.commit().await?;
+        Ok(mapped)
     }
 
     pub async fn browse(&self, filter: &Browse<'_>, limit: u32) -> Result<BrowsePage> {
@@ -75,6 +105,124 @@ impl Index {
         tx.commit().await?;
         Ok(BrowsePage { rows, next })
     }
+}
+
+async fn coverage(
+    tx: &mut Transaction<'_, Postgres>,
+    generation: i64,
+    references: &[NativeRef],
+) -> Result<BTreeMap<String, MappingCoverage>> {
+    let mut result = BTreeMap::new();
+    let mut pending = vec![references];
+    while let Some(roots) = pending.pop() {
+        match resolve_coverage(tx, generation, roots).await {
+            Ok(rows) => result.extend(rows),
+            Err(Error::Limit(_)) if roots.len() > 1 => {
+                let (left, right) = roots.split_at(roots.len() / 2);
+                pending.extend([left, right]);
+            }
+            Err(Error::Limit(_)) if roots.len() == 1 => {
+                result.insert(roots[0].to_string(), MappingCoverage::Review);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(result)
+}
+
+async fn resolve_coverage(
+    tx: &mut Transaction<'_, Postgres>,
+    generation: i64,
+    references: &[NativeRef],
+) -> Result<BTreeMap<String, MappingCoverage>> {
+    let requested = references.iter().cloned().collect::<BTreeSet<_>>();
+    let mut seen = requested.clone();
+    let mut pending = requested.clone();
+    let mut claims = BTreeMap::new();
+    while !pending.is_empty() {
+        let refs = std::mem::take(&mut pending);
+        let keys = refs.iter().map(NativeRef::as_str).collect::<Vec<_>>();
+        let hashes = refs.iter().map(reference_hash).collect::<Vec<_>>();
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT DISTINCT a.id, a.payload
+            FROM unnest($2::text[], $3::text[]) v (reference, hash)
+            JOIN
+                corpus.native_reference r
+                ON
+                    r.generation = $1
+                    AND r.reference_hash = v.hash
+                    AND r.reference = v.reference
+            JOIN corpus.assertion a USING (generation, id) LIMIT 100001",
+        )
+        .bind(generation)
+        .bind(keys)
+        .bind(hashes)
+        .fetch_all(&mut **tx)
+        .await?;
+        for (id, payload) in rows {
+            if claims.contains_key(&id) {
+                continue;
+            }
+            if claims.len() >= 100_000 {
+                return Err(Error::Limit("mapping coverage component"));
+            }
+            let meaning = Meaning::from_canonical_json(&payload)
+                .ok_or(Error::Rebuild("invalid indexed meaning"))?;
+            for root in meaning
+                .left
+                .iter()
+                .chain(&meaning.right)
+                .map(|i| i.domain.root())
+            {
+                if seen.insert(root.clone()) {
+                    pending.insert(root.clone());
+                }
+            }
+            claims.insert(id, (0, meaning));
+        }
+    }
+    let resolved = resolve(claims.into_values(), 200_000)
+        .map_err(|_| Error::Limit("mapping coverage comparisons"))?;
+    let mut review = BTreeSet::new();
+    for &index in &resolved.disputed {
+        if let Some(denial) = &resolved.effective[index]
+            && denial.operator.polarity == Polarity::Reject
+        {
+            review.extend(
+                denial
+                    .left
+                    .iter()
+                    .chain(&denial.right)
+                    .map(|i| i.domain.root().clone()),
+            );
+        }
+    }
+    let mut mapped = BTreeMap::new();
+    for meaning in resolved
+        .effective
+        .into_iter()
+        .flatten()
+        .filter(|m| m.operator.polarity == Polarity::Assert)
+    {
+        let address = meaning.is_address_proof();
+        for interval in meaning.left.iter().chain(&meaning.right) {
+            let root = interval.domain.root();
+            if !requested.contains(root) {
+                continue;
+            }
+            if !address && matches!(interval.domain, Domain::Id(_)) {
+                mapped.insert(root.to_string(), MappingCoverage::Direct);
+            } else {
+                mapped
+                    .entry(root.to_string())
+                    .or_insert(MappingCoverage::Structural);
+            }
+        }
+    }
+    for root in requested.intersection(&review) {
+        mapped.insert(root.to_string(), MappingCoverage::Review);
+    }
+    Ok(mapped)
 }
 
 impl<'a> Facets<'a> {
@@ -113,6 +261,22 @@ impl<'a> Facets<'a> {
             left: sources(&statement.left),
             right: sources(&statement.right),
             shapes,
+            whole: meaning
+                .left
+                .iter()
+                .chain(&meaning.right)
+                .filter_map(|i| match &i.domain {
+                    Domain::Id(r)
+                        if i.lower.numer().bits() == 0
+                            && i.upper
+                                .as_ref()
+                                .is_some_and(|upper| upper.numer() == upper.denom()) =>
+                    {
+                        Some(r)
+                    }
+                    _ => None,
+                })
+                .collect(),
         }
     }
 }

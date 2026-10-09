@@ -4,7 +4,7 @@ use std::fs;
 
 use support::with_index;
 use trakkin_mappings_corpus::{Corpus, Error, testing::Repository};
-use trakkin_mappings_index::{Browse, Index};
+use trakkin_mappings_index::{Browse, Index, MappingCoverage};
 use trakkin_mappings_language::{Digest, contradicts, evaluate, parse};
 
 const A: &str = "a://1 <=> b://1\n";
@@ -23,7 +23,7 @@ fn shard(records: &[&str]) -> String {
 }
 
 #[test]
-fn mapping_counts_follow_the_published_revision() {
+fn coverage_classifies_each_endpoint_not_the_assertion_shape() {
     with_index(async |index, _| {
         let repo = Repository::example();
         repo.write(
@@ -54,6 +54,32 @@ fn mapping_counts_follow_the_published_revision() {
         let counts = index.mapping_counts().await.unwrap().unwrap();
         assert_eq!(counts.total, 6);
         assert_eq!(counts.by_source, [("a".into(), 5), ("b".into(), 5)].into());
+        let references = [
+            "a://9",
+            "b://9",
+            "a://8",
+            "b://8",
+            "a://missing",
+            "a://7",
+            "b://7",
+            "b://season",
+        ]
+        .map(|key| key.parse().unwrap());
+        let coverage = index
+            .mapping_coverage(&revision, &references)
+            .await
+            .unwrap();
+        assert_eq!(
+            coverage,
+            [
+                ("a://9".into(), MappingCoverage::Structural),
+                ("b://9".into(), MappingCoverage::Direct),
+                ("a://7".into(), MappingCoverage::Review),
+                ("b://7".into(), MappingCoverage::Review),
+                ("b://season".into(), MappingCoverage::Structural)
+            ]
+            .into()
+        );
 
         fs::remove_file(repo.path(SHARD)).unwrap();
         fs::remove_file(repo.path("mappings/b/12/3.trk")).unwrap();
@@ -226,6 +252,17 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
         let counts = restarted.mapping_counts().await.unwrap().unwrap();
         assert_eq!(counts.total, 1);
         assert_eq!(counts.by_source, [("a".into(), 1), ("b".into(), 1)].into());
+        let references =
+            ["a://1", "b://1", "a://2", "b://2", "a://missing"].map(|value| value.parse().unwrap());
+        assert_eq!(
+            restarted
+                .mapping_coverage(&second, &references)
+                .await
+                .unwrap(),
+            ["a://2", "b://2"]
+                .map(|key| (key.into(), MappingCoverage::Direct))
+                .into()
+        );
         assert!(
             restarted
                 .rebuild_step(&corpus, &third_plan, &staged)
@@ -253,6 +290,16 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
         let counts = restarted.mapping_counts().await.unwrap().unwrap();
         assert_eq!(counts.total, 2);
         assert_eq!(counts.by_source, [("a".into(), 2), ("b".into(), 2)].into());
+        assert_eq!(
+            restarted
+                .mapping_coverage(&third, &references)
+                .await
+                .unwrap(),
+            references[..4]
+                .iter()
+                .map(|key| (key.to_string(), MappingCoverage::Direct))
+                .collect()
+        );
         assert_eq!(restarted.retire().await.unwrap(), 1);
         assert_eq!(restarted.retire().await.unwrap(), 0);
         let cancelled = restarted
