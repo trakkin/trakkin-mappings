@@ -275,7 +275,7 @@ fn insert_inventory(
     let keys: Vec<_> = entries.iter().map(|entry| entry.key.as_str()).collect();
     let local: BTreeMap<String, Entry> = tx
         .query(
-            "SELECT key,encode(hash,'hex'),deleted,metadata,seen_run,revision FROM ingestion.current_records
+            "SELECT key,encode(hash,'hex'),deleted,metadata,seen_run,refresh_after,revision FROM ingestion.current_records
              WHERE source=$1 AND key=ANY($2)",
             &[&source, &keys],
         )?
@@ -288,7 +288,8 @@ fn insert_inventory(
                     deleted: row.try_get(2)?,
                     metadata: row.try_get(3)?,
                     seen_run: row.try_get(4)?,
-                    revision: row.try_get(5)?,
+                    refresh_after: row.try_get(5)?,
+                    revision: row.try_get(6)?,
                 },
             ))
         })

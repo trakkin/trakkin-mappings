@@ -206,7 +206,7 @@ impl PostgresStore {
         if keys.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let statement = "SELECT key,encode(hash,'hex'),deleted,metadata,seen_run,revision FROM ingestion.current_records WHERE source=$1 AND key=ANY($2) AND domain=ANY($3)";
+        let statement = "SELECT key,encode(hash,'hex'),deleted,metadata,seen_run,refresh_after,revision FROM ingestion.current_records WHERE source=$1 AND key=ANY($2) AND domain=ANY($3)";
         Ok(self
             .client
             .query(statement, &[&self.source, &keys, &self.domains])
@@ -220,7 +220,8 @@ impl PostgresStore {
                         deleted: row.get(2),
                         metadata: row.get(3),
                         seen_run: row.get(4),
-                        revision: row.get(5),
+                        refresh_after: row.get(5),
+                        revision: row.get(6),
                     },
                 )
             })
@@ -294,6 +295,39 @@ impl PostgresStore {
             .into_iter()
             .map(|row| row.get(0))
             .collect())
+    }
+
+    pub(crate) fn due_records(&mut self, cutoff: i64, limit: usize) -> Result<Vec<String>> {
+        let limit = i64::try_from(limit)?;
+        let statement = "SELECT due.key FROM unnest($2::text[]) selected(domain)
+            CROSS JOIN LATERAL (
+                SELECT key,refresh_after FROM ingestion.records
+                WHERE source=$1 AND domain=selected.domain AND NOT deleted AND refresh_after<=$3
+                ORDER BY refresh_after,key LIMIT $4
+            ) due ORDER BY due.refresh_after,due.key LIMIT $4";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &self.domains, &cutoff, &limit])
+            .context("Read due record observations")?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect())
+    }
+
+    pub(crate) fn overdue_record_refresh(
+        &mut self,
+        domains: &[String],
+        cutoff: i64,
+    ) -> Result<(u64, Option<i64>)> {
+        let row = self
+            .client
+            .query_one(
+                "SELECT count(*),min(refresh_after) FROM ingestion.records
+                WHERE source=$1 AND domain=ANY($2) AND NOT deleted AND refresh_after<=$3",
+                &[&self.source, &domains, &cutoff],
+            )
+            .context("Read overdue record refresh status")?;
+        Ok((row.try_get::<i64, _>(0)? as u64, row.try_get(1)?))
     }
 
     pub fn state(&mut self) -> Result<Value> {
@@ -385,12 +419,21 @@ impl PostgresStore {
     }
 
     pub fn commit(&mut self, commit: Commit<'_, impl Serialize>) -> Result<()> {
-        self.commit_batch(commit, None)
+        self.commit_with_refresh(commit, &BTreeMap::new())
+    }
+
+    pub fn commit_with_refresh(
+        &mut self,
+        commit: Commit<'_, impl Serialize>,
+        refresh: &BTreeMap<String, Option<i64>>,
+    ) -> Result<()> {
+        self.commit_batch(commit, refresh, None)
     }
 
     pub(crate) fn commit_batch(
         &mut self,
         commit: Commit<'_, impl Serialize>,
+        refresh: &BTreeMap<String, Option<i64>>,
         consumed: Option<(i64, u64)>,
     ) -> Result<()> {
         ensure!(
@@ -402,7 +445,20 @@ impl PostgresStore {
             commit.seen.len() <= 1000,
             "Observation batch exceeds 1000 records"
         );
-        for key in commit.batch.updates.keys().chain(commit.seen) {
+        ensure!(
+            refresh.len() <= 1000
+                && refresh
+                    .values()
+                    .all(|deadline| deadline.is_none_or(|value| value >= 0)),
+            "Invalid record refresh deadlines"
+        );
+        for key in commit
+            .batch
+            .updates
+            .keys()
+            .chain(commit.seen)
+            .chain(refresh.keys())
+        {
             let (domain, native) = key.split_once(':').context("Unqualified record key")?;
             ensure!(
                 self.domains.iter().any(|selected| selected == domain) && !native.is_empty(),
@@ -505,6 +561,23 @@ impl PostgresStore {
                         commit.seen.len()
                     )
                 })?;
+        }
+        if !refresh.is_empty() {
+            let deadlines = Value::Array(
+                refresh
+                    .iter()
+                    .map(|(key, deadline)| json!({"key":key,"deadline":deadline}))
+                    .collect(),
+            );
+            transaction
+                .execute(
+                    "UPDATE ingestion.records record SET refresh_after=input.deadline
+                 FROM jsonb_to_recordset($2) input(key text,deadline bigint)
+                 WHERE record.source=$1 AND record.key=input.key
+                    AND record.refresh_after IS DISTINCT FROM input.deadline",
+                    &[&self.source, &deadlines],
+                )
+                .context("Persist record refresh deadlines")?;
         }
         if let Some((through, expected)) = consumed {
             let deleted = transaction.execute(

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use trakkin_mappings_source::SyncOptions;
 
-use super::{Fixture, database};
+use super::{Fixture, TEST_REFRESH, database};
 
 #[test]
 fn acquisition_uses_fresh_descriptors_and_falls_back_to_stored_addresses() {
@@ -113,6 +113,9 @@ fn age_alone_never_schedules_work() {
     let mut fixture = Fixture::new(&source, &["media:1", "media:2"]);
     fixture.queued = true;
     fixture
+        .refresh_policies
+        .insert("media".into(), TEST_REFRESH);
+    fixture
         .sync(&mut store, SyncOptions::default(), 100)
         .unwrap();
     fixture.pages = vec![vec![]];
@@ -126,4 +129,5 @@ fn age_alone_never_schedules_work() {
     }
     let status = trakkin_mappings_source::status(&mut store).unwrap();
     assert!(status.ingestion_schema_bytes > 0);
+    assert_eq!(status.scopes[0].overdue_refresh_records, 0);
 }

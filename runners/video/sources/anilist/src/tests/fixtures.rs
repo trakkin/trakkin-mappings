@@ -8,6 +8,9 @@ use trakkin_mappings_source::{
 
 use crate::AniList;
 
+pub(super) const DAY: i64 = 86_400;
+pub(super) const BOOTSTRAP_AT: i64 = 1_800_000_000;
+
 pub(super) fn anime_provider(endpoint: &str) -> AniList {
     AniList::with_endpoint_and_interval(endpoint, Duration::ZERO).unwrap()
 }

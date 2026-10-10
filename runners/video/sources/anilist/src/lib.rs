@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    FetchRequest, Mode, Page, RequestCounter, Resume, Source,
+    FetchRequest, Mode, Page, RefreshPolicy, RequestCounter, Resume, Source,
     http::Http,
     registry::{Attribution, Catalogue, SourceDefinition, numeric_key},
 };
@@ -17,6 +17,9 @@ use trakkin_mappings_source::{
 const NAMESPACE: &str = "co.anilist";
 const CATALOGUE: Catalogue = Catalogue::new("media", &["media"]);
 const IDS_PER_PAGE: usize = 50;
+const DEFAULT_REFRESH_LIMIT: usize = 10 * IDS_PER_PAGE;
+const MAX_REFRESH_LIMIT: usize = 10_000;
+const REFRESH_LIMIT_ENV: &str = "TRAKKIN_MAPPINGS_SOURCE_ANILIST_REFRESH_LIMIT";
 
 pub const ANIME: SourceDefinition = SourceDefinition {
     namespace: NAMESPACE,
@@ -46,6 +49,7 @@ struct AniList {
     http: Http,
     endpoint: String,
     checkpoint: Checkpoint,
+    refresh_limit: usize,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -63,7 +67,27 @@ struct CatalogueCursor {
 
 impl AniList {
     fn new() -> Result<Self> {
-        Self::with_endpoint_and_interval("https://graphql.anilist.co", Duration::from_secs(2))
+        let provider =
+            Self::with_endpoint_and_interval("https://graphql.anilist.co", Duration::from_secs(2))?;
+        match std::env::var(REFRESH_LIMIT_ENV) {
+            Ok(value) => {
+                let limit = value
+                    .parse()
+                    .with_context(|| format!("Invalid {REFRESH_LIMIT_ENV}"))?;
+                provider.with_refresh_limit(limit)
+            }
+            Err(std::env::VarError::NotPresent) => Ok(provider),
+            Err(error) => Err(error).with_context(|| format!("Invalid {REFRESH_LIMIT_ENV}")),
+        }
+    }
+
+    fn with_refresh_limit(mut self, limit: usize) -> Result<Self> {
+        ensure!(
+            (1..=MAX_REFRESH_LIMIT).contains(&limit),
+            "{REFRESH_LIMIT_ENV} must be between 1 and {MAX_REFRESH_LIMIT} records per run"
+        );
+        self.refresh_limit = limit;
+        Ok(self)
     }
 
     fn with_endpoint_and_interval(endpoint: &str, interval: Duration) -> Result<Self> {
@@ -71,6 +95,7 @@ impl AniList {
             http: Http::new(interval)?,
             endpoint: endpoint.into(),
             checkpoint: Checkpoint::default(),
+            refresh_limit: DEFAULT_REFRESH_LIMIT,
         })
     }
 }
@@ -133,6 +158,14 @@ impl Source for AniList {
             );
         }
         self.catalogue_page(cursor)
+    }
+
+    fn flat_refresh_limit(&self) -> usize {
+        self.refresh_limit
+    }
+
+    fn record_refresh_policy(&self, _key: &str, payload: &Value) -> RefreshPolicy {
+        Self::refresh(payload)
     }
 
     fn fetch_batch_size(&self) -> usize {

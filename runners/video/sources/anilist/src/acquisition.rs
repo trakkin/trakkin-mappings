@@ -1,8 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use trakkin_mappings_source::{Discovered, FetchRequest, Page};
+use trakkin_mappings_source::{Discovered, FetchRequest, Page, RefreshPolicy};
 
 use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, media_id};
 
@@ -75,6 +78,18 @@ impl AniList {
             serde_json::from_value(cursor.clone()).context("Invalid AniList catalogue cursor")?
         };
         self.catalogue(&cursor)
+    }
+
+    pub(super) fn refresh(payload: &Value) -> RefreshPolicy {
+        let days = match payload["status"].as_str() {
+            Some("RELEASING") => 7,
+            Some("NOT_YET_RELEASED") => 14,
+            Some("HIATUS") => 30,
+            _ => return RefreshPolicy::OnChange,
+        };
+        RefreshPolicy::Rolling {
+            interval_seconds: NonZeroU32::new(days * 86_400).unwrap(),
+        }
     }
 
     pub(super) fn fetch_media(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {

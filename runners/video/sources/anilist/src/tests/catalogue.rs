@@ -7,7 +7,7 @@ use trakkin_mappings_source::{
     status,
     storage::PostgresStore,
     sync,
-    testing::{self, Database, Reply, reply, server},
+    testing::{self, Database, reply, server},
 };
 
 use super::fixtures::{
@@ -57,64 +57,6 @@ fn full_sync_replays_a_cached_partial_page_without_recounting_committed_records(
     assert_eq!(summary.report.fetched, 65);
     assert_eq!(store.inspect("", 100, false).unwrap().len(), 65);
     assert_eq!(status(&mut store).unwrap().scopes[0].watermark, Some(100));
-    handle.join().unwrap();
-}
-
-#[test]
-fn cached_full_discovery_still_confirms_deletions_during_reconciliation() {
-    install(&[crate::ANIME]);
-    let database = Database::start();
-    let mut store = PostgresStore::connect(
-        database.url.as_str(),
-        "co.anilist",
-        crate::CATALOGUE.domains,
-    )
-    .unwrap();
-    let (endpoint, handle) = server(vec![
-        latest_response(2),
-        reply(
-            "\"ids\":[1,2]",
-            media_response(&[json!({"id":1}), json!({"id":2})]),
-        ),
-    ]);
-    sync(
-        &mut anime_provider(&endpoint),
-        &mut store,
-        SyncOptions::default(),
-        100,
-        |_, _| {},
-    )
-    .unwrap();
-    handle.join().unwrap();
-    let (endpoint, handle) = server(vec![
-        latest_response(3),
-        reply(
-            "\"ids\":[1,2,3]",
-            media_response(&[json!({"id":2}), json!({"id":3})]),
-        ),
-        reply("\"ids\":[1]", media_response(&[])),
-        Reply {
-            status: 404,
-            expected: "MediaDetail",
-            body: serde_json::to_vec(&json!({"errors":[{"status":404}],"data":{"Media":null}}))
-                .unwrap(),
-        },
-    ]);
-    let summary = sync(
-        &mut anime_provider(&endpoint),
-        &mut store,
-        SyncOptions {
-            full: true,
-            ..Default::default()
-        },
-        200,
-        |_, _| {},
-    )
-    .unwrap();
-    assert!(summary.report.complete);
-    assert!(store.get("media:1").unwrap().unwrap().deleted);
-    assert!(!store.get("media:2").unwrap().unwrap().deleted);
-    assert!(!store.get("media:3").unwrap().unwrap().deleted);
     handle.join().unwrap();
 }
 

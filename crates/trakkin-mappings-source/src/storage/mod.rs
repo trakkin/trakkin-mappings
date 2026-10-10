@@ -42,6 +42,7 @@ pub struct Entry {
     pub deleted: bool,
     pub metadata: Value,
     pub seen_run: Option<String>,
+    pub refresh_after: Option<i64>,
 }
 
 #[derive(Clone, Debug)]

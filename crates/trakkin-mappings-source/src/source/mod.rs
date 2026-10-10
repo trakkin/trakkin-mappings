@@ -1,5 +1,7 @@
+mod refresh;
 mod task;
 
+pub use refresh::RefreshPolicy;
 pub use task::*;
 
 use anyhow::Result;
@@ -101,6 +103,21 @@ pub trait Source {
 
     fn is_fatal_error(&self, _error: &anyhow::Error) -> bool {
         false
+    }
+
+    fn refresh_policy(&self, _domain: &str) -> RefreshPolicy {
+        RefreshPolicy::OnChange
+    }
+
+    fn flat_refresh_limit(&self) -> usize {
+        0
+    }
+
+    fn record_refresh_policy(&self, key: &str, _payload: &Value) -> RefreshPolicy {
+        self.record_domain(key)
+            .map_or(RefreshPolicy::OnChange, |domain| {
+                self.refresh_policy(domain)
+            })
     }
 
     fn request_counter(&self) -> Option<crate::RequestCounter> {

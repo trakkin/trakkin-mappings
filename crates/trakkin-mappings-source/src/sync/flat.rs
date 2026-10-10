@@ -22,6 +22,7 @@ pub(super) fn sync_flat(
 ) -> Result<RunSummary> {
     let batch_size = provider.fetch_batch_size().min(BATCH_SIZE);
     ensure!(batch_size > 0, "Source fetch batch size must be positive");
+    let refresh_limit = provider.flat_refresh_limit();
     let requests = provider.request_counter();
     let mut report = Report::default();
     progress(Phase::Loading, &report);
@@ -81,6 +82,7 @@ pub(super) fn sync_flat(
     persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
     loop {
         let mut sweeping = false;
+        let mut refreshing = false;
         let mut consumed = None;
         let changes = match &active.progress {
             RunProgress::Acquire | RunProgress::Reconcile { .. } => {
@@ -175,12 +177,33 @@ pub(super) fn sync_flat(
                         active.progress = RunProgress::Absence {
                             after: String::new(),
                         };
+                    } else if refresh_limit > 0 {
+                        checkpoint.finish_feed(&mut report, started);
+                        active.report = report.clone();
+                        active.progress = RunProgress::Refresh {
+                            remaining: refresh_limit,
+                        };
                     } else {
                         break;
                     }
                     persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
                     continue;
                 }
+            }
+            RunProgress::Refresh { remaining } => {
+                ensure!(
+                    mode == Mode::Incremental,
+                    "Unexpected full-run refresh phase"
+                );
+                refreshing = true;
+                if *remaining == 0 {
+                    break;
+                }
+                let keys = storage.due_records(started, (*remaining).min(batch_size))?;
+                if keys.is_empty() {
+                    break;
+                }
+                keys.into_iter().map(Discovered::fetch).collect()
             }
             RunProgress::Absence { after } => {
                 sweeping = true;
@@ -229,6 +252,7 @@ pub(super) fn sync_flat(
                 Discovery::Acquire { .. } | Discovery::ConfirmAbsent => {
                     let reason = match &change.action {
                         Discovery::ConfirmAbsent => "confirm_absence",
+                        _ if refreshing => "scheduled_refresh",
                         _ if sweeping => "confirm_absence",
                         _ => change.reason.as_deref().unwrap_or("acquisition"),
                     };
@@ -269,6 +293,7 @@ pub(super) fn sync_flat(
         }
         progress(Phase::Preparing, &report);
         let mut batch = Batch::default();
+        let mut refresh = BTreeMap::new();
         let mut seen = Vec::new();
         for change in &changes {
             let key = &change.key;
@@ -293,6 +318,14 @@ pub(super) fn sync_flat(
             let supplied = record
                 .and_then(|payload| provider.record_metadata(key, payload))
                 .unwrap_or_else(|| descriptors[key].clone());
+            let deadline = record.and_then(|payload| {
+                provider
+                    .record_refresh_policy(key, payload)
+                    .deadline(key, now)
+            });
+            if deadline != entry.and_then(|entry| entry.refresh_after) {
+                refresh.insert(key.clone(), deadline);
+            }
             let content = Content::new(record.unwrap_or(&deletion), record.is_none())?;
             let changed = !entry.is_some_and(|entry| entry.matches(&content));
             let metadata =
@@ -308,11 +341,14 @@ pub(super) fn sync_flat(
                     },
                 );
             }
-            seen.push(key.clone());
-            if entry.is_none_or(|entry| entry.seen_run.as_deref() != Some(&active.id)) {
-                report.discovered += 1;
+            if !refreshing {
+                seen.push(key.clone());
+                if entry.is_none_or(|entry| entry.seen_run.as_deref() != Some(&active.id)) {
+                    report.discovered += 1;
+                }
             }
             if !sweeping
+                && !refreshing
                 && !matches!(
                     change.action,
                     Discovery::ConfirmAbsent | Discovery::Absent { .. }
@@ -327,6 +363,9 @@ pub(super) fn sync_flat(
                 after: keys.last().unwrap().clone(),
             };
         }
+        if let RunProgress::Refresh { remaining } = &mut active.progress {
+            *remaining -= keys.len();
+        }
         report.changed += batch.content_changes() as u64;
         active.report = report.clone();
         progress(Phase::Committing, &report);
@@ -337,6 +376,7 @@ pub(super) fn sync_flat(
                 seen: &seen,
                 run_id: &active.id,
             },
+            &refresh,
             consumed,
         )?;
         progress(Phase::Committed, &report);

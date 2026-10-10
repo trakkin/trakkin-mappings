@@ -72,6 +72,8 @@ pub struct ScopeStatus {
     pub last_run: Option<RunSummary>,
     pub captured_through: Option<i64>,
     pub pending_work: u64,
+    pub overdue_refresh_records: u64,
+    pub oldest_refresh_due_at: Option<i64>,
     pub errors: Vec<String>,
 }
 
@@ -145,6 +147,7 @@ struct ActiveRun {
 pub enum RunProgress {
     Discover { cursor: Value },
     Reconcile { cursor: Value },
+    Refresh { remaining: usize },
     Batch { next: Option<Value> },
     Acquire,
     Absence { after: String },
@@ -167,13 +170,17 @@ struct Observation<'a> {
 }
 
 pub fn status(storage: &mut PostgresStore) -> Result<Status> {
+    let now = chrono::Utc::now().timestamp();
     let scopes = storage
         .read_states::<Checkpoint>()?
         .into_iter()
         .map(|(scope, checkpoint)| {
             let (pending_work, errors) = storage.scope_progress(&scope)?;
+            let domains: Vec<_> = scope.split(',').map(str::to_owned).collect();
+            let (overdue_refresh_records, oldest_refresh_due_at) =
+                storage.overdue_record_refresh(&domains, now)?;
             Ok(ScopeStatus {
-                domains: scope.split(',').map(str::to_owned).collect(),
+                domains,
                 initialized: checkpoint.watermark.is_some(),
                 watermark: checkpoint.watermark,
                 active: checkpoint.run.map(|run| RunStatus {
@@ -186,6 +193,8 @@ pub fn status(storage: &mut PostgresStore) -> Result<Status> {
                 last_run: checkpoint.last_run,
                 captured_through: checkpoint.captured_through,
                 pending_work,
+                overdue_refresh_records,
+                oldest_refresh_due_at,
                 errors,
             })
         })

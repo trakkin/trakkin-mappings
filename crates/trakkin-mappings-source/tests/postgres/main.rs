@@ -10,6 +10,7 @@ mod work;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
     sync::Mutex,
 };
 
@@ -17,16 +18,21 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use trakkin_mappings_source::{
-    Acquired, Discovered, FetchRequest, Membership, Mode, Page, Report, Resume, Snapshot, Source,
-    SyncOptions, TaskDescriptor,
+    Acquired, Discovered, FetchRequest, Membership, Mode, Page, RefreshPolicy, Report, Resume,
+    Snapshot, Source, SyncOptions, TaskDescriptor,
     storage::{Batch, Commit, PostgresStore, Update},
     testing::Database,
+};
+
+const TEST_REFRESH: RefreshPolicy = RefreshPolicy::Rolling {
+    interval_seconds: NonZeroU32::new(3 * 86_400).unwrap(),
 };
 
 struct Fixture {
     source: String,
     batch_size: usize,
     queued: bool,
+    refresh_policies: BTreeMap<String, RefreshPolicy>,
     pages: Vec<Vec<String>>,
     records: BTreeMap<String, Value>,
     metadata: BTreeMap<String, Value>,
@@ -50,6 +56,7 @@ impl Fixture {
             source: source.to_owned(),
             batch_size: 1000,
             queued: false,
+            refresh_policies: BTreeMap::new(),
             pages: vec![keys.iter().map(|key| (*key).into()).collect()],
             records: keys
                 .iter()
@@ -84,6 +91,13 @@ impl Fixture {
 impl Source for Fixture {
     fn record_domain<'a>(&self, key: &'a str) -> Option<&'a str> {
         key.split_once(':').map(|(domain, _)| domain)
+    }
+
+    fn refresh_policy(&self, domain: &str) -> RefreshPolicy {
+        self.refresh_policies
+            .get(domain)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn fetch_batch_size(&self) -> usize {

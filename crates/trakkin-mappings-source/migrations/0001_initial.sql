@@ -41,6 +41,7 @@ CREATE TABLE ingestion.records (
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
     context_id bigint REFERENCES ingestion.record_contexts (id),
     seen_run text,
+    refresh_after bigint CHECK (refresh_after >= 0),
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (source, key),
     FOREIGN KEY (source, hash) REFERENCES ingestion.payloads (source, hash)
@@ -55,6 +56,10 @@ CREATE INDEX records_projection_cursor ON ingestion.records (
 
 CREATE INDEX records_reconciliation
 ON ingestion.records (source, domain, key) WHERE NOT deleted;
+
+CREATE INDEX records_refresh_due
+ON ingestion.records (source, domain, deleted, refresh_after, key)
+WHERE refresh_after IS NOT NULL;
 
 CREATE INDEX records_parent
 ON ingestion.records (source, (metadata ->> 'parent'), key)
@@ -93,6 +98,7 @@ SELECT
     r.hash,
     r.deleted,
     r.seen_run,
+    r.refresh_after,
     r.metadata || coalesce(c.fields, '{}'::jsonb) AS metadata
 FROM ingestion.records r
 LEFT JOIN ingestion.record_contexts c ON c.id = r.context_id;
