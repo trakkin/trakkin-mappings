@@ -42,6 +42,14 @@ fragment MediaFields on Media {
   isAdult
   siteUrl
   bannerImage
+  externalLinks {
+    id
+    site
+    siteId
+    url
+    type
+    language
+  }
   relations {
     edges {
       id

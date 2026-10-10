@@ -1,0 +1,10 @@
+[package]
+name = "source-imdb"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "IMDb source for Trakkin mappings"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true

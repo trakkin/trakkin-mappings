@@ -27,6 +27,14 @@ impl Projection for NativeProjection {
         }
         obs.source_url = source_url(kind, obs, payload);
         obs.status = payload["status"].as_str();
+        for (id, field) in [
+            (&payload["external_ids"]["imdb_id"], "external_ids.imdb_id"),
+            (&payload["imdb_id"], "imdb_id"),
+        ] {
+            if let Some(title) = id.as_str().and_then(source_imdb::title) {
+                obs.add_link(&title, field);
+            }
+        }
         obs.poster_url = payload["poster_path"].as_str().and_then(poster_url);
         obs.year = year(
             &payload[if kind == "movie" {

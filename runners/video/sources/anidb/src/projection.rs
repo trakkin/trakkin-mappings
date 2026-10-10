@@ -7,7 +7,7 @@ use trakkin_mappings_source::{
 };
 
 use crate::{
-    anime::{self, MYANIMELIST, TMDB},
+    anime::{self, IMDB, MYANIMELIST, TMDB},
     episode,
 };
 
@@ -193,6 +193,7 @@ fn unambiguous_link(kind: &str, entities: &Value) -> Option<String> {
     };
     match (kind, entity.as_array()?.as_slice()) {
         (MYANIMELIST, [id]) => Some(format!("net.myanimelist://anime/{}", numeric_external(id)?)),
+        (IMDB, [id]) => source_imdb::title(id.as_str()?),
         (TMDB, [id, domain]) => {
             let domain @ ("movie" | "tv") = domain.as_str()? else {
                 return None;

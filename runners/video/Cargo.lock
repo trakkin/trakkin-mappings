@@ -2252,6 +2252,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "source-imdb",
  "tempfile",
  "trakkin-mappings-language",
  "trakkin-mappings-source",
@@ -2267,9 +2268,15 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "source-imdb",
  "trakkin-mappings-language",
  "trakkin-mappings-source",
+ "url",
 ]
+
+[[package]]
+name = "source-imdb"
+version = "0.0.0"
 
 [[package]]
 name = "source-tmdb"
@@ -2280,6 +2287,7 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "source-imdb",
  "tempfile",
  "trakkin-mappings-language",
  "trakkin-mappings-source",

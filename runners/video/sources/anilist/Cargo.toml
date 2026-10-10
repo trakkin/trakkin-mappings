@@ -15,8 +15,10 @@ chrono.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+source-imdb.workspace = true
 trakkin-mappings-language.workspace = true
 trakkin-mappings-source.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 trakkin-mappings-source = { workspace = true, features = ["testing"] }

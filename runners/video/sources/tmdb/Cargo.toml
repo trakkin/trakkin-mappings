@@ -14,6 +14,7 @@ anyhow.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+source-imdb.workspace = true
 tempfile.workspace = true
 trakkin-mappings-language.workspace = true
 trakkin-mappings-source.workspace = true

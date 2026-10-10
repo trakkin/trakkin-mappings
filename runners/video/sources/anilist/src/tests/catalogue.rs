@@ -434,7 +434,7 @@ fn live_catalogue_returns_distinct_records_with_the_requested_fields() {
             let record = payload(&page, key);
             assert_eq!(key, format!("media:{}", record["id"].as_u64().unwrap()));
             assert_eq!(record["type"], "ANIME");
-            for field in ["title", "relations"] {
+            for field in ["title", "relations", "externalLinks"] {
                 assert!(record.get(field).is_some(), "{field}");
             }
             assert!(record.get("nextAiringEpisode").is_some());

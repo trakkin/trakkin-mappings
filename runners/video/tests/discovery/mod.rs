@@ -107,14 +107,14 @@ fn publish_catalogs(url: &str) {
                 "enddate": "2025-01-01",
                 "episodecount": 1,
                 "episodes": [{"id": 10, "episode_type": "regular", "number": 1}],
-                "resources": {"44": [["8", "movie"]]}
+                "resources": {"43": [["tt0000009"]]}
             }),
         ),
         (
             "org.themoviedb",
             "movie",
             "movie:8",
-            json!({"id": 8, "title": "Rivage lointain"}),
+            json!({"id": 8, "title": "Rivage lointain", "imdb_id": "tt0000009"}),
         ),
         (
             "org.themoviedb",

@@ -18,13 +18,14 @@ fn publication_continues_past_uncertain_entries() {
     let directory = fixture.root();
     initialize_collection(&fixture);
     for id in 1..=8 {
+        let imdb = format!("tt{id:07}");
         publish_source(
             url,
             "org.themoviedb",
             &["movie"],
             &[(
                 &format!("movie:{id}"),
-                json!({"id": id, "title": "Film"}),
+                json!({"id": id, "title": "Film", "imdb_id": imdb}),
                 json!({}),
             )],
         );
@@ -40,7 +41,7 @@ fn publication_continues_past_uncertain_entries() {
                     "enddate": "2025-01-01",
                     "episodecount": 1,
                     "episodes": [{"id": id, "episode_type": "regular", "number": 1}],
-                    "resources": {"44": [[id.to_string(), "movie"]]}
+                    "resources": {"43": [[imdb]]}
                 }),
                 json!({}),
             )],

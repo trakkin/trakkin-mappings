@@ -110,6 +110,7 @@ fn single_and_bulk_fetches_preserve_native_relationships() {
     let record = json!({
         "id":1, "type":"ANIME", "bannerImage":"https://example.org/banner.png",
         "nextAiringEpisode":{"id":123,"episode":2,"airingAt":1800000000},
+        "externalLinks":[{"id":124,"site":"Official Site","url":"https://example.org"}],
         "relations":{"edges":[{"id":10,"relationType":"ADAPTATION","node":{"id":2,"type":"MANGA"}}]},
     });
     let (endpoint, handle) = server(vec![

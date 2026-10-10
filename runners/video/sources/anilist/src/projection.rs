@@ -46,6 +46,26 @@ impl Projection for NativeProjection {
                 obs.add_link(&format!("net.myanimelist://anime/{id}"), "idMal");
             }
         }
+        for link in payload["externalLinks"].as_array().into_iter().flatten() {
+            let Some(url) = link["url"]
+                .as_str()
+                .and_then(|url| url::Url::parse(url).ok())
+            else {
+                continue;
+            };
+            if matches!(url.scheme(), "http" | "https")
+                && matches!(url.host_str(), Some("imdb.com" | "www.imdb.com"))
+                && url.username().is_empty()
+                && url.password().is_none()
+                && let Some(id) = url
+                    .path()
+                    .strip_prefix("/title/")
+                    .and_then(|path| path.split('/').next())
+                    .and_then(source_imdb::title)
+            {
+                obs.add_link(&id, "externalLinks");
+            }
+        }
         let title = &payload["title"];
         obs.title(
             "title_romaji",

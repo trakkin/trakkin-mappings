@@ -56,6 +56,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.151"
 source-anidb = { path = "sources/anidb" }
 source-anilist = { path = "sources/anilist" }
+source-imdb = { path = "sources/imdb" }
 source-tmdb = { path = "sources/tmdb" }
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
@@ -65,6 +66,7 @@ trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev 
 trakkin-mappings-discovery = { path = "../../crates/trakkin-mappings-discovery" }
 trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
+url = "2.5.8"
 
 [profile.dev]
 debug = "line-tables-only"

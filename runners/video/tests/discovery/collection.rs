@@ -113,7 +113,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert!(
         annotations
             .iter()
-            .any(|annotation| annotation == r#"#[discovered identifier "resources.44"]"#),
+            .any(|annotation| annotation == r#"#[discovered identifier "com.imdb"]"#),
         "{annotations:?}"
     );
     let (id, discovered) = applied

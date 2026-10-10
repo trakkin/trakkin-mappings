@@ -98,6 +98,28 @@ fn poster_paths_cannot_override_the_cdn_or_size() {
 }
 
 #[test]
+fn imdb_ids_in_either_field_become_title_links() {
+    install(&[source_tmdb::DEFINITION]);
+    let native = "org.themoviedb://movie/4".parse().unwrap();
+    for (source_field, payload) in [
+        ("imdb_id", json!({"id":4,"imdb_id":"tt0000123"})),
+        (
+            "external_ids.imdb_id",
+            json!({"id":4,"external_ids":{"imdb_id":"tt0000123"}}),
+        ),
+    ] {
+        let raw = record("movie:4", payload);
+        let observation = Observation::project(&native, &raw).unwrap();
+        assert_eq!(observation.links.len(), 1);
+        assert_eq!(
+            observation.links[0].reference.as_str(),
+            "com.imdb://title/tt0000123"
+        );
+        assert_eq!(observation.links[0].field, source_field);
+    }
+}
+
+#[test]
 fn known_genres_state_whether_a_work_is_animated() {
     install(&[source_tmdb::DEFINITION]);
     let native = "org.themoviedb://movie/4".parse().unwrap();
