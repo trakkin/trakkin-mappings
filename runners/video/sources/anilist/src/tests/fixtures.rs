@@ -30,6 +30,15 @@ pub(super) fn airing_response(has_next: bool, schedules: Vec<Value>) -> Value {
     json!({"data":{"Page":{"pageInfo":{"hasNextPage":has_next},"airingSchedules":schedules}}})
 }
 
+pub(super) fn airing_evidence(id: u64, more: bool, nodes: Vec<Value>) -> Reply {
+    reply(
+        "AiringEvidence",
+        json!({
+            "data":{"Page":{"media":[{"id":id,"airingSchedule":{"pageInfo":{"hasNextPage":more},"nodes":nodes}}]}}
+        }),
+    )
+}
+
 pub(super) fn dirty_keys(page: &Page) -> Vec<&str> {
     page.changes.iter().map(Discovered::key).collect()
 }

@@ -8,9 +8,9 @@ use super::{
     RunSummary, SyncOptions, descriptor, load_checkpoint, persist, saved, select_mode,
 };
 use crate::{
-    Content, Discovered, Discovery, FetchRequest, Mode, Resume, Source,
+    Content, Discovered, Discovery, FetchRequest, Mode, Resume, Source, SupplementalOutcome,
     inventory::InventoryDiscoveryRequest,
-    storage::{Batch, Commit, PostgresStore, Update},
+    storage::{Batch, Commit, Entry, PostgresStore, Record, Update},
 };
 
 pub(super) fn sync_flat(
@@ -307,28 +307,43 @@ pub(super) fn sync_flat(
             if skipped.contains(key) {
                 continue;
             }
-            let (record, deletion) = match &change.action {
+            let (record, supplied_evidence, deletion) = match &change.action {
                 Discovery::Observe { payload } => {
                     report.fetched += 1;
-                    (Some(payload), Value::Null)
+                    (Some(payload), change.record_metadata.as_ref(), Value::Null)
                 }
                 Discovery::Acquire { .. } | Discovery::ConfirmAbsent { .. } => {
                     let record = fetched
                         .get(key)
                         .context("Missing acquired record")?
                         .as_ref();
-                    (record, json!({"reason":"not_found"}))
+                    (
+                        record.map(|record| &record.payload),
+                        record.and_then(|record| record.metadata.as_ref()),
+                        json!({"reason":"not_found"}),
+                    )
                 }
-                Discovery::Absent { evidence } => (None, evidence.clone()),
+                Discovery::Absent { evidence } => (None, None, evidence.clone()),
             };
             let entry = entries.get(key);
-            let supplied = record
-                .and_then(|payload| provider.record_metadata(key, payload))
+            let mut supplied = supplied_evidence
+                .cloned()
+                .or_else(|| record.and_then(|payload| provider.record_metadata(key, payload)))
                 .unwrap_or_else(|| descriptors[key].clone());
+            let mut supplemental = SupplementalOutcome::None;
             let deadline = record.and_then(|payload| {
-                provider
-                    .record_refresh_policy(key, payload)
-                    .deadline(key, now)
+                let (policy, outcome) = provider.prepare_record_observation(
+                    key,
+                    payload,
+                    entry.filter(|entry| !entry.deleted),
+                    &mut supplied,
+                );
+                supplemental = outcome;
+                report.supplemental_failures +=
+                    u64::from(supplemental == SupplementalOutcome::Failed);
+                report.supplemental_recoveries +=
+                    u64::from(supplemental == SupplementalOutcome::Recovered);
+                policy.deadline(key, now)
             });
             if deadline != entry.and_then(|entry| entry.refresh_after) {
                 refresh.insert(key.clone(), deadline);
@@ -338,17 +353,40 @@ pub(super) fn sync_flat(
             let metadata =
                 observation.metadata(provider.record_domain(key), &supplied, entry, changed)?;
             let metadata_changed = entry.map(|entry| &entry.metadata) != Some(&metadata);
-            report.unchanged += u64::from(!changed);
+            let structure_changed = !changed
+                && metadata_changed
+                && record.zip(entry).is_some_and(|(payload, entry)| {
+                    metadata_structure_changed(provider.source(), key, payload, entry, &metadata)
+                });
+            let observation_changed = changed || structure_changed;
+            report.metadata_structure_changes += u64::from(structure_changed);
+            report.unchanged += u64::from(!observation_changed);
             if let Some(reason) = &change.reason {
                 let count = report
                     .acquisition_reasons
                     .entry(reason.clone())
                     .or_default();
                 count.observed += 1;
-                count.changed += u64::from(changed);
+                count.changed += u64::from(observation_changed);
             }
-            if change.verification && mode == Mode::Incremental {
-                report.verification_changes += u64::from(changed);
+            if change.verification && mode == Mode::Incremental && observation_changed {
+                let availability_only = if supplemental != SupplementalOutcome::None
+                    && let Some((payload, entry)) = record.zip(entry.filter(|entry| !entry.deleted))
+                    && let Some(previous) = storage.get(key)?
+                {
+                    provider.same_primary_payload(&previous.payload, payload)
+                        && !metadata_structure_changed(
+                            provider.source(),
+                            key,
+                            payload,
+                            entry,
+                            &metadata,
+                        )
+                } else {
+                    false
+                };
+                report.verification_availability_changes += u64::from(availability_only);
+                report.verification_changes += u64::from(!availability_only);
             }
             if changed || metadata_changed {
                 batch.updates.insert(
@@ -423,4 +461,27 @@ pub(super) fn shared_reason<'a>(mut reasons: impl Iterator<Item = &'a str>) -> &
     } else {
         "mixed"
     }
+}
+
+pub(super) fn metadata_structure_changed(
+    source: &str,
+    key: &str,
+    payload: &Value,
+    entry: &Entry,
+    metadata: &Value,
+) -> bool {
+    use crate::projection::structural_fingerprint;
+    let mut record = Record {
+        key: key.into(),
+        revision: 0,
+        hash: entry.hash.clone(),
+        deleted: false,
+        payload: payload.clone(),
+        metadata: entry.metadata.clone(),
+    };
+    let Ok(previous) = structural_fingerprint(source, &record) else {
+        return false;
+    };
+    record.metadata.clone_from(metadata);
+    structural_fingerprint(source, &record).is_ok_and(|current| current != previous)
 }

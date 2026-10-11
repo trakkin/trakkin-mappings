@@ -6,6 +6,10 @@ use trakkin_mappings_source::http::{array, id};
 
 use crate::{AniList, IDS_PER_PAGE};
 
+#[derive(Debug, thiserror::Error)]
+#[error("AniList query complexity limit")]
+pub(super) struct QueryComplexity;
+
 impl AniList {
     pub(super) fn query(
         &mut self,
@@ -19,10 +23,26 @@ impl AniList {
             .client
             .post(&self.endpoint)
             .json(&json!({"operationName":operation,"query":query,"variables":variables}));
-        let (status, result) = self
-            .http
-            .json_response(&format!("POST GraphQL {operation}"), request)?;
+        let (status, result) =
+            self.http
+                .json_response(&format!("POST GraphQL {operation}"), request, &[400])?;
         let status = reqwest::StatusCode::from_u16(status)?;
+        if (status.is_success() || status.as_u16() == 400)
+            && result["errors"].as_array().is_some_and(|errors| {
+                !errors.is_empty()
+                    && errors.iter().all(|error| {
+                        error["message"].as_str().is_some_and(|message| {
+                            let message = message.to_ascii_lowercase();
+                            message.contains("query is too complex")
+                                || message.contains("max query complexity")
+                                || (message.contains("query complexity")
+                                    && message.contains("exceed"))
+                        })
+                    })
+            })
+        {
+            return Err(QueryComplexity.into());
+        }
         if missing_media
             && status.as_u16() == 404
             && result["data"].get("Media").is_some_and(Value::is_null)

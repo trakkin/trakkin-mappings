@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, num::NonZeroU64};
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,8 @@ pub struct Observation<'a> {
     pub status: Option<&'a str>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<&'static str, u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub released: Option<Released>,
     pub parent: Option<NativeRef>,
     pub relations: Vec<Relation<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -42,6 +44,20 @@ pub struct Observation<'a> {
     pub facts: Map<String, Value>,
     #[serde(skip)]
     pub fields: Map<String, Value>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Released {
+    Observed {
+        units: NonZeroU64,
+        revision: i64,
+    },
+    Historical {
+        units: NonZeroU64,
+        revision: Option<i64>,
+    },
+    Unavailable,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Deserialize, Serialize)]
@@ -97,6 +113,7 @@ impl<'a> Observation<'a> {
             year: None,
             status: None,
             counts: BTreeMap::new(),
+            released: None,
             parent: None,
             relations: Vec::new(),
             links: Vec::new(),
@@ -230,6 +247,15 @@ impl<'a> Observation<'a> {
                 normalized,
                 reference,
             });
+        }
+    }
+}
+
+impl Released {
+    pub fn units(self) -> Option<u64> {
+        match self {
+            Self::Observed { units, .. } | Self::Historical { units, .. } => Some(units.get()),
+            Self::Unavailable => None,
         }
     }
 }

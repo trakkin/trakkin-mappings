@@ -5,8 +5,8 @@ use trakkin_mappings_language::Identifier;
 use crate::{
     Source,
     projection::{
-        DateMeaning, DimensionRole, MediaClass, Observation, Projection, TargetDescriptor,
-        TitleKind, Unit, UnitDetails, coords, sequence, text_fields,
+        DateMeaning, DimensionRole, MediaClass, Observation, Projection, Released,
+        TargetDescriptor, TitleKind, Unit, UnitDetails, coords, sequence, text_fields,
     },
     registry::{Catalogue, SourceDefinition, numeric_key},
     storage::{ObservationReader, Record},
@@ -74,6 +74,15 @@ impl Projection for Fixture {
         if let Some(tags) = payload.get("tags") {
             observation.fact("tags", tags.clone());
         }
+        if let Some(units) = observation.metadata["released"]
+            .as_u64()
+            .and_then(std::num::NonZeroU64::new)
+        {
+            observation.released = Some(Released::Observed {
+                units,
+                revision: observation.revision,
+            });
+        }
         Ok(())
     }
 
@@ -130,11 +139,14 @@ impl Projection for Fixture {
         target: &Identifier,
     ) -> Result<(bool, Vec<Unit>)> {
         if observation.kind != Some("series") {
-            let count = observation
-                .counts
-                .get(target.as_str())
-                .copied()
-                .unwrap_or(0);
+            let count = match observation.released {
+                Some(Released::Observed { units, .. }) => units.get(),
+                _ => observation
+                    .counts
+                    .get(target.as_str())
+                    .copied()
+                    .unwrap_or(0),
+            };
             return Ok((true, sequence(target, count)?));
         }
         let namespace = observation.reference.namespace();

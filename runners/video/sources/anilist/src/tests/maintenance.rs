@@ -11,7 +11,8 @@ use trakkin_mappings_source::{
 };
 
 use super::fixtures::{
-    BOOTSTRAP_AT, DAY, airing_response, anime_provider, latest_response, media_response,
+    BOOTSTRAP_AT, DAY, airing_evidence, airing_response, anime_provider, latest_response,
+    media_response,
 };
 use crate::AniList;
 
@@ -332,6 +333,10 @@ fn maintenance_rechecks_active_records_and_skips_records_observed_by_the_airing_
                 json!({"id":5,"status":"HIATUS"}),
             ]),
         ),
+        reply(
+            "AiringEvidence",
+            json!({"data":{"Page":{"media":([1, 2].map(|id| json!({"id":id,"airingSchedule":{"pageInfo":{"hasNextPage":false},"nodes":[]}})))}}}),
+        ),
     ]);
     sync(
         &mut anime_provider(&endpoint),
@@ -353,7 +358,9 @@ fn maintenance_rechecks_active_records_and_skips_records_observed_by_the_airing_
             airing_response(false, vec![json!({"mediaId":2,"airingAt":now})]),
         ),
         reply("\"ids\":[2]", media_response(&[anime])),
+        airing_evidence(2, false, vec![]),
         reply("\"ids\":[1]", media_response(&[active])),
+        airing_evidence(1, false, vec![]),
     ]);
     let summary = sync(
         &mut anime_provider(&endpoint),
@@ -364,7 +371,11 @@ fn maintenance_rechecks_active_records_and_skips_records_observed_by_the_airing_
     )
     .unwrap();
     handle.join().unwrap();
-    assert_eq!(summary.report.requests, 4);
+    assert_eq!(summary.report.requests, 6);
+    assert_eq!(
+        summary.report.request_endpoints["POST GraphQL AiringEvidence"],
+        2
+    );
     assert_eq!(summary.report.discovered, 1);
     assert_eq!(summary.report.fetched, 2);
     assert_eq!(summary.report.changed, 1);

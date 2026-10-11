@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use trakkin_mappings_source::{
-    Acquired, Acquisition, Discovered, FetchRequest, Mode, Page, RequestCounter, Resume, Snapshot,
-    Source, TaskDescriptor,
+    Acquired, Acquisition, Discovered, FetchRequest, Mode, ObservedRecord, Page, RequestCounter,
+    Resume, Snapshot, Source, TaskDescriptor,
     http::{self, Http, array, id},
     inventory::InventoryDiscovery,
     parallel_map,
@@ -380,8 +380,10 @@ impl Source for Tmdb {
         Some(self)
     }
 
-    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
-        parallel_map(requests, 16, |request| self.fetch_record(request))
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>> {
+        parallel_map(requests, 16, |request| {
+            Ok(self.fetch_record(request)?.map(Into::into))
+        })
     }
 }
 

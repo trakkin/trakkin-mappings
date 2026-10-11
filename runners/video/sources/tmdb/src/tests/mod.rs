@@ -11,7 +11,7 @@ use trakkin_mappings_source::{
     status,
     storage::{Batch, Commit, PostgresStore, Update},
     sync,
-    testing::{self, Database, Reply, reply, server},
+    testing::{self, Database, FetchPayloads, Reply, reply, server},
 };
 
 use crate::Tmdb;
@@ -704,7 +704,7 @@ fn saved_child_addresses_cannot_overwrite_another_native_identity() {
     let mut provider =
         Tmdb::with_fixture_endpoints("fixture".into(), &["episode"], &endpoint, &endpoint).unwrap();
     let error = provider
-        .fetch(&[FetchRequest {
+        .fetch_payloads(&[FetchRequest {
             key: "episode:100".into(),
             descriptor: json!({"address":"episode:1/1/1"}),
         }])
@@ -800,7 +800,7 @@ fn interrupted_detail_bodies_are_retried_before_returning_records() {
         Tmdb::with_fixture_endpoints("fixture".into(), &["episode"], &endpoint, &endpoint).unwrap();
     assert_eq!(
         provider
-            .fetch(&[FetchRequest {
+            .fetch_payloads(&[FetchRequest {
                 key: "episode:100".into(),
                 descriptor: json!({"address":"episode:1/0/0"})
             }])
@@ -848,7 +848,7 @@ fn compact_season_and_episode_details_preserve_native_mapping_fields() {
         )
         .unwrap();
         let fetched = provider
-            .fetch(&[FetchRequest {
+            .fetch_payloads(&[FetchRequest {
                 key: key.into(),
                 descriptor: json!({"address":address}),
             }])

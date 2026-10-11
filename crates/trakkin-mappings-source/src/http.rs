@@ -257,13 +257,21 @@ impl Http {
             .context("Discovery endpoint not found")
     }
 
-    pub fn json_response(&self, route: &str, request: RequestBuilder) -> Result<(u16, Value)> {
-        let (status, body) =
-            self.runtime
-                .block_on(self.send_and_read(route, request, &[], async |response| {
-                    let status = response.status().as_u16();
-                    Ok((status, read_body(response).await?))
-                }))?;
+    pub fn json_response(
+        &self,
+        route: &str,
+        request: RequestBuilder,
+        accepted: &[u16],
+    ) -> Result<(u16, Value)> {
+        let (status, body) = self.runtime.block_on(self.send_and_read(
+            route,
+            request,
+            accepted,
+            async |response| {
+                let status = response.status().as_u16();
+                Ok((status, read_body(response).await?))
+            },
+        ))?;
         Ok((
             status,
             serde_json::from_slice(&body).context("Decode upstream JSON")?,

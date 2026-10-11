@@ -1,0 +1,17 @@
+query AiringEvidence($ids: [Int!]!, $page: Int!, $size: Int!, $batch: Int!) {
+  Page(page: 1, perPage: $batch) {
+    media(id_in: $ids, type: ANIME, status: RELEASING, sort: ID) {
+      id
+      airingSchedule(notYetAired: false, page: $page, perPage: $size) {
+        pageInfo {
+          hasNextPage
+        }
+        nodes {
+          id
+          episode
+          airingAt
+        }
+      }
+    }
+  }
+}

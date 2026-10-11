@@ -10,8 +10,8 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use trakkin_mappings_source::{
-    Acquired, Acquisition, Discovered, FetchRequest, Mode, Page, Phase, Snapshot, Source,
-    SyncOptions, TaskDescriptor, storage::PostgresStore, sync, testing::Database,
+    Acquired, Acquisition, Discovered, FetchRequest, Mode, ObservedRecord, Page, Phase, Snapshot,
+    Source, SyncOptions, TaskDescriptor, storage::PostgresStore, sync, testing::Database,
 };
 
 #[derive(Default)]
@@ -68,7 +68,7 @@ impl Source for Fixture {
         })
     }
 
-    fn fetch(&mut self, _: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+    fn fetch(&mut self, _: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>> {
         unreachable!("fixture uses queued acquisition")
     }
 

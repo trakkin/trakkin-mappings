@@ -48,7 +48,15 @@ pub struct Report {
     #[serde(default)]
     pub unchanged: u64,
     #[serde(default)]
+    pub metadata_structure_changes: u64,
+    #[serde(default)]
+    pub supplemental_failures: u64,
+    #[serde(default)]
+    pub supplemental_recoveries: u64,
+    #[serde(default)]
     pub verification_changes: u64,
+    #[serde(default)]
+    pub verification_availability_changes: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub acquisition_reasons: BTreeMap<String, ObservationCount>,
 }

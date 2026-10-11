@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use anyhow::Result;
 use serde_json::Value;
 use trakkin_mappings_language::Identifier;
@@ -41,6 +43,23 @@ impl Projection for NativeProjection {
             obs.number("episode_duration_minutes", &payload["duration"]);
             obs.source_url = Some(format!("https://anilist.co/anime/{id}"));
             obs.add_count("episode", payload["episodes"].as_u64());
+            if obs.status == Some("RELEASING") {
+                let prefix = obs.metadata["airing_prefix"]
+                    .as_u64()
+                    .and_then(NonZeroU64::new);
+                obs.released = match (prefix, obs.metadata["airing_evidence"].as_str()) {
+                    (Some(units), Some("historical")) => Some(Released::Historical {
+                        units,
+                        revision: obs.metadata["airing_evidence_revision"].as_i64(),
+                    }),
+                    (Some(units), _) => Some(Released::Observed {
+                        units,
+                        revision: obs.revision,
+                    }),
+                    (None, Some("unavailable")) => Some(Released::Unavailable),
+                    (None, _) => None,
+                };
+            }
             obs.fact("tags", vec!["animation"]);
             if let Some(id) = payload["idMal"].as_u64().filter(|&id| id > 0) {
                 obs.add_link(&format!("net.myanimelist://anime/{id}"), "idMal");
@@ -124,9 +143,12 @@ impl Projection for NativeProjection {
 
     fn observed_count(&self, obs: &Observation<'_>, record: &Record, target: &str) -> Option<u64> {
         if obs.status == Some("RELEASING") {
-            let count = record.payload["nextAiringEpisode"]["episode"]
-                .as_u64()?
-                .checked_sub(1)?;
+            let count = match obs.released.and_then(Released::units) {
+                Some(units) => units,
+                None => record.payload["nextAiringEpisode"]["episode"]
+                    .as_u64()?
+                    .checked_sub(1)?,
+            };
             Some(
                 obs.counts
                     .get(target)
@@ -159,13 +181,29 @@ impl Projection for NativeProjection {
         for unit in &mut units {
             unit.details.duration_seconds = duration;
         }
+        for episode in payload["airingSchedule"]["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(unit) = episode["episode"]
+                .as_u64()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|n| units.get_mut(n as usize))
+            {
+                unit.details.date = episode["airingAt"]
+                    .as_i64()
+                    .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+                    .map(|date| date.date_naive().to_string());
+            }
+        }
         Ok((complete, units))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         vec![(
             "media:1",
-            serde_json::json!({"id":1,"type":"ANIME","status":"RELEASING","episodes":12,"nextAiringEpisode":{"episode":5},"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":2}}]}}),
+            serde_json::json!({"id":1,"type":"ANIME","status":"RELEASING","episodes":12,"nextAiringEpisode":{"episode":5},"airingSchedule":{"nodes":[{"id":4,"episode":4,"airingAt":12345678}]},"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":2}}]}}),
             Value::Null,
         )]
     }

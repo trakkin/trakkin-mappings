@@ -103,6 +103,7 @@ fn structure_hash(
         "state": observation.state, "parent": observation.parent,
         "routes": projection.structural_routes(observation.kind.unwrap_or_default(), record),
         "counts": observation.counts, "status": observation.status,
+        "released": observation.released.and_then(Released::units),
     }))
 }
 

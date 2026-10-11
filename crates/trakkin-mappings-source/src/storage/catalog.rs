@@ -7,7 +7,7 @@ use trakkin_mappings_language::NativeRef;
 
 use super::native_search::{NativeSearch, SearchCursor};
 use crate::{
-    projection::{Link, State, domains, observation_key, public_https_url},
+    projection::{Link, Released, State, domains, observation_key, public_https_url},
     registry::{definition, registered},
 };
 
@@ -59,6 +59,8 @@ pub struct NativeDocument {
     pub year: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub released: Option<Released>,
     pub parent: Option<NativeRef>,
     #[serde(default)]
     pub relations: Vec<NativeRelation>,

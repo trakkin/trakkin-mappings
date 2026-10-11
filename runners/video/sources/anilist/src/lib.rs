@@ -9,9 +9,11 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    FetchRequest, Mode, Page, RefreshPolicy, RequestCounter, Resume, Source,
+    FetchRequest, Mode, ObservedRecord, Page, RefreshPolicy, RequestCounter, Resume, Source,
+    SupplementalOutcome,
     http::Http,
     registry::{Attribution, Catalogue, SourceDefinition, numeric_key},
+    storage::Entry,
 };
 
 const NAMESPACE: &str = "co.anilist";
@@ -48,6 +50,7 @@ pub const ANIME: SourceDefinition = SourceDefinition {
 };
 
 struct AniList {
+    clock: fn() -> i64,
     http: Http,
     endpoint: String,
     checkpoint: Checkpoint,
@@ -132,12 +135,19 @@ impl AniList {
 
     fn with_endpoint_and_interval(endpoint: &str, interval: Duration) -> Result<Self> {
         Ok(Self {
+            clock: || chrono::Utc::now().timestamp(),
             http: Http::new(interval)?,
             endpoint: endpoint.into(),
             checkpoint: Checkpoint::default(),
             refresh_limit: DEFAULT_REFRESH_LIMIT,
             reconciliation_days: DEFAULT_RECONCILIATION_DAYS,
         })
+    }
+
+    #[cfg(test)]
+    fn with_clock(mut self, clock: fn() -> i64) -> Self {
+        self.clock = clock;
+        self
     }
 }
 
@@ -220,11 +230,38 @@ impl Source for AniList {
         Self::refresh(payload)
     }
 
+    fn prepare_record_observation(
+        &self,
+        key: &str,
+        payload: &Value,
+        previous: Option<&Entry>,
+        metadata: &mut Value,
+    ) -> (RefreshPolicy, SupplementalOutcome) {
+        let refresh = self.record_refresh_policy(key, payload);
+        if payload["status"] == "RELEASING" && payload["type"] == "ANIME" {
+            return airing::prepare(refresh, payload, previous, metadata);
+        }
+        (refresh, SupplementalOutcome::None)
+    }
+
+    fn same_primary_payload(&self, previous: &Value, current: &Value) -> bool {
+        let (Some(previous), Some(current)) = (previous.as_object(), current.as_object()) else {
+            return false;
+        };
+        let primary_size = |record: &serde_json::Map<String, Value>| {
+            record.len() - usize::from(record.contains_key("airingSchedule"))
+        };
+        primary_size(previous) == primary_size(current)
+            && previous
+                .iter()
+                .all(|(key, value)| key == "airingSchedule" || current.get(key) == Some(value))
+    }
+
     fn fetch_batch_size(&self) -> usize {
         IDS_PER_PAGE
     }
 
-    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>> {
         self.fetch_media(requests)
     }
 }

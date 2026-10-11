@@ -16,6 +16,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 source-imdb.workspace = true
+thiserror.workspace = true
 trakkin-mappings-language.workspace = true
 trakkin-mappings-source.workspace = true
 url.workspace = true

@@ -18,8 +18,8 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use trakkin_mappings_source::{
-    Acquired, Discovered, FetchRequest, Membership, Mode, Page, RefreshPolicy, Report, Resume,
-    Snapshot, Source, SyncOptions, TaskDescriptor,
+    Acquired, Discovered, FetchRequest, Membership, Mode, ObservedRecord, Page, RefreshPolicy,
+    Report, Resume, Snapshot, Source, SyncOptions, TaskDescriptor,
     storage::{Batch, Commit, PostgresStore, Update},
     testing::Database,
 };
@@ -198,7 +198,7 @@ impl Source for Fixture {
         })
     }
 
-    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>> {
         self.requests.get_mut().unwrap().extend_from_slice(requests);
         let mut records = requests
             .iter()
@@ -207,7 +207,7 @@ impl Source for Fixture {
                     bail!("Interrupted fetch");
                 }
                 self.fetched.get_mut().unwrap().push(request.key.clone());
-                Ok(self.records.get(&request.key).cloned())
+                Ok(self.records.get(&request.key).cloned().map(Into::into))
             })
             .collect::<Result<Vec<_>>>()?;
         if self.incomplete {

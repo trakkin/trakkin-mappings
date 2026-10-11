@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use trakkin_mappings_source::{Discovered, FetchRequest, Page, RefreshPolicy};
+use trakkin_mappings_source::{Discovered, FetchRequest, ObservedRecord, Page, RefreshPolicy};
 
 use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, RollingCursor, RollingState, media_id};
 
@@ -65,9 +65,10 @@ impl AniList {
             end
         };
         self.checkpoint.after = self.checkpoint.after.max(after);
-        let changes = records
+        let changes = self
+            .observe_media(records)
             .into_iter()
-            .map(|(id, payload)| Discovered::observe(format!("media:{id}"), payload))
+            .map(|(id, record)| Discovered::observed(format!("media:{id}"), record))
             .collect();
         let next = (after < cursor.through).then_some(CatalogueCursor {
             after,
@@ -116,13 +117,14 @@ impl AniList {
         );
         let after = (cursor.after + IDS_PER_PAGE as u64).min(cursor.through);
         let ids: Vec<_> = (cursor.after + 1..=after).collect();
-        let mut records = self.media_page(&ids)?;
+        let records = self.media_page(&ids)?;
+        let mut records = self.observe_media(records);
         let changes = ids
             .into_iter()
             .map(|id| {
                 let key = format!("media:{id}");
                 let mut change = match records.remove(&id) {
-                    Some(payload) => Discovered::observe(key, payload),
+                    Some(record) => Discovered::observed(key, record),
                     None => Discovered::confirm_absent(key, true),
                 };
                 change.reason = Some("catalogue_reconciliation".into());
@@ -173,7 +175,10 @@ impl AniList {
         }
     }
 
-    pub(super) fn fetch_media(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+    pub(super) fn fetch_media(
+        &mut self,
+        requests: &[FetchRequest],
+    ) -> Result<Vec<Option<ObservedRecord>>> {
         let ids = requests
             .iter()
             .map(|request| media_id(&request.key))
@@ -196,6 +201,7 @@ impl AniList {
                 }
             }
         }
-        Ok(ids.into_iter().map(|id| fetched.remove(&id)).collect())
+        let mut records = self.observe_media(fetched);
+        Ok(ids.into_iter().map(|id| records.remove(&id)).collect())
     }
 }

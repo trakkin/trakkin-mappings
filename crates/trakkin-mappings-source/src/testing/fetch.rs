@@ -5,6 +5,18 @@ use serde_json::Value;
 
 use crate::{AcquisitionRequest, FetchRequest, Source, TaskRequest};
 
+pub trait FetchPayloads: Source {
+    fn fetch_payloads(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+        Ok(self
+            .fetch(requests)?
+            .into_iter()
+            .map(|record| record.map(|record| record.payload))
+            .collect())
+    }
+}
+
+impl<T: Source> FetchPayloads for T {}
+
 pub fn fetch(provider: &mut impl Source, key: &str) -> Result<Option<Value>> {
     if provider.acquisition().is_some() {
         let mut tasks = vec![TaskRequest {
@@ -41,7 +53,7 @@ pub fn fetch_many(
             descriptor: serde_json::json!({}),
         })
         .collect();
-    let records = provider.fetch(&requests)?;
+    let records = provider.fetch_payloads(&requests)?;
     ensure!(records.len() == keys.len(), "Incomplete provider response");
     Ok(keys.iter().cloned().zip(records).collect())
 }

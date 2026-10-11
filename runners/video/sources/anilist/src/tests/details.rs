@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use trakkin_mappings_source::{
     Source,
     registry::install,
-    testing::{self, Reply, reply, server},
+    testing::{self, FetchPayloads, Reply, reply, server},
 };
 
 use super::fixtures::{
@@ -76,7 +76,7 @@ fn mixed_fetches_preserve_request_order_after_failure() {
         .collect();
     assert!(provider.fetch(&requests).is_err());
     assert_eq!(
-        provider.fetch(&requests).unwrap(),
+        provider.fetch_payloads(&requests).unwrap(),
         vec![Some(json!({"id":2})), Some(json!({"id":1}))]
     );
     handle.join().unwrap();
@@ -178,6 +178,26 @@ fn pages_reject_errors_unexpected_ids_duplicates_and_missing_data() {
         assert!(testing::fetch_many(&mut provider, &["media:1".into()]).is_err());
         handle.join().unwrap();
     }
+}
+
+#[test]
+fn complexity_rejection_fails_without_retry() {
+    install(&[crate::ANIME]);
+    let (endpoint, handle) = server(vec![Reply {
+        status: 400,
+        expected: "MediaBatch",
+        body: serde_json::to_vec(
+            &json!({"errors":[{"message":"Max query complexity exceeded"}],"data":null}),
+        )
+        .unwrap(),
+    }]);
+    let mut provider = anime_provider(&endpoint);
+    let keys: Vec<_> = (1..=51)
+        .map(|media_id| format!("media:{media_id}"))
+        .collect();
+    let error = testing::fetch_many(&mut provider, &keys).unwrap_err();
+    assert!(error.is::<crate::client::QueryComplexity>());
+    handle.join().unwrap();
 }
 
 #[test]

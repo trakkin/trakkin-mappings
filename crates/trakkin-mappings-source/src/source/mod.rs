@@ -19,6 +19,8 @@ pub struct Discovered {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub verification: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_metadata: Option<Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -55,6 +57,12 @@ pub enum Resume {
 pub struct Membership {
     pub parent: String,
     pub members: std::collections::BTreeSet<String>,
+}
+
+#[derive(Debug)]
+pub struct ObservedRecord {
+    pub payload: Value,
+    pub metadata: Option<Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -94,6 +102,13 @@ pub struct Acquired {
     pub retained: std::collections::BTreeSet<String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SupplementalOutcome {
+    None,
+    Failed,
+    Recovered,
+}
+
 pub trait Source {
     fn source(&self) -> &str;
 
@@ -120,6 +135,23 @@ pub trait Source {
             .map_or(RefreshPolicy::OnChange, |domain| {
                 self.refresh_policy(domain)
             })
+    }
+
+    fn prepare_record_observation(
+        &self,
+        key: &str,
+        payload: &Value,
+        _previous: Option<&crate::storage::Entry>,
+        _metadata: &mut Value,
+    ) -> (RefreshPolicy, SupplementalOutcome) {
+        (
+            self.record_refresh_policy(key, payload),
+            SupplementalOutcome::None,
+        )
+    }
+
+    fn same_primary_payload(&self, previous: &Value, current: &Value) -> bool {
+        previous == current
     }
 
     fn request_counter(&self) -> Option<crate::RequestCounter> {
@@ -203,7 +235,7 @@ pub trait Source {
         None
     }
 
-    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<Value>>>;
+    fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>>;
 
     fn fetch_batch_size(&self) -> usize {
         1000
@@ -223,6 +255,7 @@ impl Discovered {
             },
             reason: None,
             verification: false,
+            record_metadata: None,
         }
     }
 
@@ -236,6 +269,14 @@ impl Discovered {
             action: Discovery::Observe { payload },
             reason: None,
             verification: false,
+            record_metadata: None,
+        }
+    }
+
+    pub fn observed(key: String, record: ObservedRecord) -> Self {
+        Self {
+            record_metadata: record.metadata,
+            ..Self::observe(key, record.payload)
         }
     }
 
@@ -245,6 +286,7 @@ impl Discovered {
             action: Discovery::ConfirmAbsent { stored_only },
             reason: None,
             verification: false,
+            record_metadata: None,
         }
     }
 
@@ -254,6 +296,7 @@ impl Discovered {
             action: Discovery::Absent { evidence },
             reason: None,
             verification: false,
+            record_metadata: None,
         }
     }
 
@@ -270,6 +313,15 @@ impl Mode {
         match self {
             Self::Incremental => "incremental",
             Self::Full => "full",
+        }
+    }
+}
+
+impl From<Value> for ObservedRecord {
+    fn from(payload: Value) -> Self {
+        Self {
+            payload,
+            metadata: None,
         }
     }
 }

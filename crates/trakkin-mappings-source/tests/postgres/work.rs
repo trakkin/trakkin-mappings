@@ -3,8 +3,8 @@ use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 use trakkin_mappings_source::{
-    Acquired, Discovered, FetchRequest, Mode, Page, Snapshot, Source, SyncOptions, TaskDescriptor,
-    TaskRequest, storage::Update,
+    Acquired, Discovered, FetchRequest, Mode, ObservedRecord, Page, Snapshot, Source, SyncOptions,
+    TaskDescriptor, TaskRequest, storage::Update,
 };
 
 use super::{commit, database};
@@ -35,7 +35,7 @@ impl Source for ScopedSource {
         })
     }
 
-    fn fetch(&mut self, _: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+    fn fetch(&mut self, _: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>> {
         unreachable!("queued fixture acquires durable tasks")
     }
 
@@ -127,7 +127,7 @@ impl Source for LifecycleSource {
         })
     }
 
-    fn fetch(&mut self, _: &[FetchRequest]) -> Result<Vec<Option<Value>>> {
+    fn fetch(&mut self, _: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>> {
         unreachable!("queued fixture acquires durable tasks")
     }
 
