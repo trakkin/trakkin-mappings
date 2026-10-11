@@ -2280,6 +2280,21 @@ name = "source-imdb"
 version = "0.0.0"
 
 [[package]]
+name = "source-myanimelist"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "trakkin-mappings-language",
+ "trakkin-mappings-source",
+]
+
+[[package]]
 name = "source-tmdb"
 version = "0.0.0"
 dependencies = [
@@ -2997,6 +3012,7 @@ dependencies = [
  "serde_json",
  "source-anidb",
  "source-anilist",
+ "source-myanimelist",
  "source-tmdb",
  "sqlx",
  "tempfile",

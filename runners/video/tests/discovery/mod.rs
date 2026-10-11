@@ -38,6 +38,9 @@ b = {}
 [namespaces."co.anilist".references]
 'media/[0-9]+' = { episode = ["episode"] }
 
+[namespaces."net.myanimelist".references]
+'anime/[0-9]+' = { episode = ["episode"] }
+
 [namespaces."org.themoviedb".references]
 '(movie|episode)/[0-9]+' = {}
 'tv/[0-9]+' = { season = ["season"], episode = ["season", "episode"] }
@@ -69,19 +72,14 @@ fn publish_catalogs(url: &str) {
             }),
         ),
         (
-            "net.anidb",
+            "net.myanimelist",
             "anime",
             "anime:2",
             json!({
-                "id": 2,
-                "title": "Different spelling",
-                "enddate": "2025-01-08",
-                "episodecount": 2,
-                "episodes": [
-                    {"id": 1, "episode_type": "regular", "number": 1},
-                    {"id": 2, "episode_type": "regular", "number": 2}
-                ],
-                "resources": {"2": [["2"]]}
+                "mal_id": 2,
+                "episodes": 2,
+                "status": "Finished Airing",
+                "title": "Different spelling"
             }),
         ),
         (

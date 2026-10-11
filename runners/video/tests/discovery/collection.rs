@@ -123,7 +123,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
                 .metadata()
                 .annotation(DISCOVERED)
                 .is_some_and(|annotation| {
-                    annotation.to_string() == r#"#[discovered identifier "net.myanimelist"]"#
+                    annotation.to_string() == "#[discovered identifier idMal]"
                 })
         })
         .unwrap();
@@ -162,7 +162,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         "{rejected}"
     );
     assert_eq!(
-        rejected["accepted"]["identifier co.anilist \u{2194} net.anidb"]["count"],
+        rejected["accepted"]["identifier co.anilist \u{2194} net.myanimelist"]["count"],
         1
     );
     let rerun = commit();

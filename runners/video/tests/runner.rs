@@ -1,6 +1,7 @@
 mod discovery;
 
 use trakkin_mappings_cli::testing::Runner;
+use trakkin_mappings_source::testing::Database;
 
 const RUNNER: Runner = Runner {
     directory: env!("CARGO_MANIFEST_DIR"),
@@ -23,6 +24,7 @@ fn invalid_domains_and_keys_fail_before_connecting() {
     for (source, invalid) in [
         ("net.anidb", "episode"),
         ("co.anilist", "episode"),
+        ("net.myanimelist", "episodes"),
         ("org.themoviedb", "season"),
     ] {
         let output = RUNNER
@@ -46,4 +48,20 @@ fn invalid_domains_and_keys_fail_before_connecting() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn myanimelist_requires_a_server_key_to_sync_anime() {
+    let database = Database::start();
+    let output = RUNNER
+        .source()
+        .env("TRAKKIN_MAPPINGS_DATABASE_URL", database.url.as_str())
+        .args(["sync", "net.myanimelist", "--catalogue", "anime"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("TRAKKIN_MAPPINGS_SOURCE_TENRAI_SERVER_KEY")
+    );
 }

@@ -23,6 +23,7 @@ pub type InventoryClassifier<'a> =
 
 pub enum MissingRecords<'a> {
     Ignore,
+    Verify,
     Reconcile(&'a dyn Fn(&str, usize, usize) -> Result<()>),
 }
 

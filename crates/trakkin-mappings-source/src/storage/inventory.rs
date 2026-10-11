@@ -114,7 +114,7 @@ impl DurableInventory for RunInventory<'_> {
             )?;
         }
         for &domain in domains {
-            if let MissingRecords::Reconcile(validate) = missing {
+            if !matches!(missing, MissingRecords::Ignore) {
                 let absent = tx.execute(
                     "INSERT INTO ingestion.discovery_inventory(source,scope,run,domain,key,dirty,reason)
                      SELECT $1,$2,$3,$4,r.key,true,'inventory_absent' FROM ingestion.records r
@@ -123,7 +123,9 @@ impl DurableInventory for RunInventory<'_> {
                            WHERE i.source=$1 AND i.scope=$2 AND i.run=$3 AND i.domain=$4 AND i.key=r.key)",
                     &[&self.source, &self.scope, &self.run, &domain],
                 )?;
-                if absent > 0 {
+                if absent > 0
+                    && let MissingRecords::Reconcile(validate) = missing
+                {
                     let live: i64 = tx.query_one(
                         "SELECT count(*) FROM ingestion.records WHERE source=$1 AND domain=$2 AND NOT deleted",
                         &[&self.source, &domain],

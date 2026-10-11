@@ -2,6 +2,7 @@ use std::{
     fmt,
     fs::File,
     io::{self, Read, Seek, Write},
+    ops::Deref,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
@@ -26,7 +27,7 @@ const RETRY_BUDGET: Duration = Duration::from_secs(240);
 const USER_AGENT: &str = "trakkin-mappings-source/1";
 
 #[derive(Debug)]
-struct BodyLimit(&'static str);
+pub struct BodyLimit(&'static str);
 
 #[derive(Debug)]
 pub enum FileExport {
@@ -42,10 +43,8 @@ pub struct HttpStatusError(reqwest::StatusCode);
 
 #[derive(Clone)]
 pub struct Http {
-    pub client: Client,
-    pub requests: crate::RequestCounter,
     runtime: Arc<Runtime>,
-    pacing: Arc<Pacing>,
+    transport: AsyncHttp,
 }
 
 struct Pacing {
@@ -56,6 +55,13 @@ struct Pacing {
 struct RetryBudget {
     deadline: Instant,
     delay: Duration,
+}
+
+#[derive(Clone)]
+pub struct AsyncHttp {
+    pub client: Client,
+    pub requests: crate::RequestCounter,
+    pacing: Arc<Pacing>,
 }
 
 impl fmt::Display for BodyLimit {
@@ -119,6 +125,14 @@ pub fn is_fatal(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<HttpStatusError>()
         .is_some_and(|error| matches!(error.0.as_u16(), 401 | 403))
+}
+
+impl Deref for Http {
+    type Target = AsyncHttp;
+
+    fn deref(&self) -> &AsyncHttp {
+        &self.transport
+    }
 }
 
 impl Pacing {
@@ -235,26 +249,18 @@ fn retryable(status: reqwest::StatusCode) -> bool {
 impl Http {
     pub fn new(interval: Duration) -> Result<Self> {
         Ok(Self {
-            client: Client::builder()
-                .timeout(REQUEST_TIMEOUT)
-                .connect_timeout(CONNECT_TIMEOUT)
-                .redirect(reqwest::redirect::Policy::none())
-                .user_agent(USER_AGENT)
-                .build()?,
-            requests: crate::RequestCounter::default(),
             runtime: Arc::new(
                 tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(1)
                     .enable_all()
                     .build()?,
             ),
-            pacing: Arc::new(Pacing::new(interval)),
+            transport: AsyncHttp::new(interval)?,
         })
     }
 
     pub fn json(&self, route: &str, request: RequestBuilder) -> Result<Value> {
-        self.json_optional(route, request)?
-            .context("Discovery endpoint not found")
+        self.runtime.block_on(self.transport.json(route, request))
     }
 
     pub fn json_response(
@@ -263,32 +269,13 @@ impl Http {
         request: RequestBuilder,
         accepted: &[u16],
     ) -> Result<(u16, Value)> {
-        let (status, body) = self.runtime.block_on(self.send_and_read(
-            route,
-            request,
-            accepted,
-            async |response| {
-                let status = response.status().as_u16();
-                Ok((status, read_body(response).await?))
-            },
-        ))?;
-        Ok((
-            status,
-            serde_json::from_slice(&body).context("Decode upstream JSON")?,
-        ))
+        self.runtime
+            .block_on(self.transport.json_response(route, request, accepted))
     }
 
     pub fn json_optional(&self, route: &str, request: RequestBuilder) -> Result<Option<Value>> {
         self.runtime
-            .block_on(self.send_and_read(route, request, &[], async |response| {
-                if response.status() == reqwest::StatusCode::NOT_FOUND {
-                    Ok(None)
-                } else {
-                    read_body(response).await.map(Some)
-                }
-            }))?
-            .map(|body| serde_json::from_slice(&body).context("Decode upstream JSON"))
-            .transpose()
+            .block_on(self.transport.json_optional(route, request))
     }
 
     pub fn file_export(
@@ -302,8 +289,11 @@ impl Http {
             Some(tag) => request.header(reqwest::header::IF_NONE_MATCH, tag),
             None => request,
         };
-        self.runtime.block_on(
-            self.send_and_read(route, request, &[304], async |response| {
+        self.runtime.block_on(self.transport.send_and_read(
+            route,
+            request,
+            &[304],
+            async |response| {
                 match response.status() {
                     reqwest::StatusCode::NOT_MODIFIED if etag.is_some() => {
                         return Ok(FileExport::NotModified);
@@ -325,28 +315,83 @@ impl Http {
                 })
                 .await?;
                 Ok(FileExport::Downloaded { file, etag })
-            }),
-        )
+            },
+        ))
     }
 
     pub fn gzip_export(&self, route: &str, request: RequestBuilder) -> Result<NamedTempFile> {
         self.runtime
-            .block_on(self.send_and_read(route, request, &[], async |response| {
-                if response.status() == reqwest::StatusCode::NOT_FOUND {
-                    return Ok(None);
-                }
-                save_export(response, |input, output| {
-                    copy_gzip_export(input, output, COMPRESSED_EXPORT_BYTES, EXPORT_BYTES)
-                })
-                .await
-                .map(Some)
-            }))?
+            .block_on(
+                self.transport
+                    .send_and_read(route, request, &[], async |response| {
+                        if response.status() == reqwest::StatusCode::NOT_FOUND {
+                            return Ok(None);
+                        }
+                        save_export(response, |input, output| {
+                            copy_gzip_export(input, output, COMPRESSED_EXPORT_BYTES, EXPORT_BYTES)
+                        })
+                        .await
+                        .map(Some)
+                    }),
+            )?
             .context("Upstream gzip export not found")
     }
 
     #[cfg(test)]
     fn wait_for_slot(&self, deadline: Instant) -> Result<Instant> {
         self.runtime.block_on(self.pacing.wait_for_slot(deadline))
+    }
+}
+
+impl AsyncHttp {
+    pub fn new(interval: Duration) -> Result<Self> {
+        Ok(Self {
+            requests: crate::RequestCounter::default(),
+            client: Client::builder()
+                .timeout(REQUEST_TIMEOUT)
+                .connect_timeout(CONNECT_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(USER_AGENT)
+                .build()?,
+            pacing: Arc::new(Pacing::new(interval)),
+        })
+    }
+
+    pub async fn json(&self, route: &str, request: RequestBuilder) -> Result<Value> {
+        self.json_optional(route, request)
+            .await?
+            .context("Discovery endpoint not found")
+    }
+
+    pub async fn json_response(
+        &self,
+        route: &str,
+        request: RequestBuilder,
+        accepted: &[u16],
+    ) -> Result<(u16, Value)> {
+        let (status, body) = self
+            .send_and_read(route, request, accepted, async |response| {
+                let status = response.status().as_u16();
+                Ok((status, Self::read_body(response).await?))
+            })
+            .await?;
+        Ok((
+            status,
+            serde_json::from_slice(&body).context("Decode upstream JSON")?,
+        ))
+    }
+
+    async fn json_optional(&self, route: &str, request: RequestBuilder) -> Result<Option<Value>> {
+        self.send_and_read(route, request, &[], async |response| {
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                Ok(None)
+            } else {
+                Self::read_body(response).await.map(Some)
+            }
+        })
+        .await?
+        .map(|body| serde_json::from_slice(&body).context("Decode upstream JSON"))
+        .transpose()
     }
 
     async fn send_and_read<T>(
@@ -400,17 +445,17 @@ impl Http {
         }
         bail!("Upstream retry budget exhausted")
     }
-}
 
-async fn read_body(mut response: Response) -> Result<Vec<u8>> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        if chunk.len() as u64 > JSON_BYTES - body.len() as u64 {
-            return Err(BodyLimit("JSON response").into());
+    async fn read_body(mut response: reqwest::Response) -> Result<Vec<u8>> {
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if chunk.len() as u64 > JSON_BYTES - body.len() as u64 {
+                return Err(BodyLimit("JSON response").into());
+            }
+            body.extend_from_slice(&chunk);
         }
-        body.extend_from_slice(&chunk);
+        Ok(body)
     }
-    Ok(body)
 }
 
 pub fn id(record: &Value, field: &str) -> Result<u64> {

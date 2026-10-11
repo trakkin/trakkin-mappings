@@ -17,6 +17,7 @@ fn publication_continues_past_uncertain_entries() {
     let fixture = Repository::init();
     let directory = fixture.root();
     initialize_collection(&fixture);
+    publish_source(url, "net.myanimelist", &["anime"], &[]);
     for id in 1..=8 {
         let imdb = format!("tt{id:07}");
         publish_source(

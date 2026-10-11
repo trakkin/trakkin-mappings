@@ -1,4 +1,9 @@
 [[examples]]
+rule = "identifier"
+expect = "match"
+pair = ["co.anilist://media/16498", "net.myanimelist://anime/16498"]
+
+[[examples]]
 rule = "match"
 expect = "match"
 pair = ["co.anilist://media/16498", "org.themoviedb://tv/1429"]
