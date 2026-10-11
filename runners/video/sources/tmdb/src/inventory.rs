@@ -120,7 +120,7 @@ impl InventoryDiscovery for Tmdb {
                 .into_iter()
                 .map(|row| {
                     if row.reason.as_deref() == Some("inventory_absent") {
-                        Discovered::confirm_absent(row.key)
+                        Discovered::confirm_absent(row.key, false)
                     } else {
                         Discovered::fetch(row.key)
                     }

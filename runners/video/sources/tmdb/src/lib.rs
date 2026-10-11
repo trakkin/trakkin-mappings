@@ -344,7 +344,7 @@ impl Source for Tmdb {
             key.split_once(':').map(|(domain, _)| domain),
             Some("movie" | "tv" | "episode_group")
         ) {
-            Discovered::confirm_absent(key)
+            Discovered::confirm_absent(key, false)
         } else {
             Discovered::absent(key, json!({"reason":"catalogue_absent"}))
         }

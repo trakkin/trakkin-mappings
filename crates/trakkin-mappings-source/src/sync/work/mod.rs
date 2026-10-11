@@ -186,7 +186,7 @@ pub(super) fn sync(
                                 deletion: Some(evidence.clone()),
                                 ..TaskDescriptor::default()
                             },
-                            Discovery::ConfirmAbsent => TaskDescriptor::default(),
+                            Discovery::ConfirmAbsent { .. } => TaskDescriptor::default(),
                             Discovery::Observe { .. } => anyhow::bail!(
                                 "Unexpected inline observation for hierarchical acquisition"
                             ),

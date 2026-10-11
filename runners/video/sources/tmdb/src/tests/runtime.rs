@@ -92,6 +92,7 @@ fn quiet_change_feeds_reconcile_inventory_without_reacquiring_old_roots() {
     handle.join().unwrap();
     assert!(result.report.complete);
     assert_eq!(result.report.requests, 21);
+    assert_eq!(result.report.verification_changes, 0);
     assert_eq!(store.get("tv:2").unwrap().unwrap().payload["id"], 2);
     for (key, before) in [
         ("movie:1", json!({"id":1,"title":"Previous title"})),

@@ -17,6 +17,8 @@ use trakkin_mappings_source::{
 const NAMESPACE: &str = "co.anilist";
 const CATALOGUE: Catalogue = Catalogue::new("media", &["media"]);
 const IDS_PER_PAGE: usize = 50;
+const DEFAULT_RECONCILIATION_DAYS: u64 = 180;
+const RECONCILIATION_DAYS_ENV: &str = "TRAKKIN_MAPPINGS_SOURCE_ANILIST_RECONCILIATION_DAYS";
 const DEFAULT_REFRESH_LIMIT: usize = 10 * IDS_PER_PAGE;
 const MAX_REFRESH_LIMIT: usize = 10_000;
 const REFRESH_LIMIT_ENV: &str = "TRAKKIN_MAPPINGS_SOURCE_ANILIST_REFRESH_LIMIT";
@@ -50,12 +52,28 @@ struct AniList {
     endpoint: String,
     checkpoint: Checkpoint,
     refresh_limit: usize,
+    reconciliation_days: u64,
 }
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Checkpoint {
     after: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rolling: Option<RollingState>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RollingState {
+    after: u64,
+    completed_at: i64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RollingCursor {
+    rolling: CatalogueCursor,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -67,8 +85,21 @@ struct CatalogueCursor {
 
 impl AniList {
     fn new() -> Result<Self> {
-        let provider =
+        let mut provider =
             Self::with_endpoint_and_interval("https://graphql.anilist.co", Duration::from_secs(2))?;
+        match std::env::var(RECONCILIATION_DAYS_ENV) {
+            Ok(value) => {
+                provider = provider.with_reconciliation_days(
+                    value
+                        .parse()
+                        .with_context(|| format!("Invalid {RECONCILIATION_DAYS_ENV}"))?,
+                )?;
+            }
+            Err(std::env::VarError::NotPresent) => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("Invalid {RECONCILIATION_DAYS_ENV}"));
+            }
+        }
         match std::env::var(REFRESH_LIMIT_ENV) {
             Ok(value) => {
                 let limit = value
@@ -79,6 +110,15 @@ impl AniList {
             Err(std::env::VarError::NotPresent) => Ok(provider),
             Err(error) => Err(error).with_context(|| format!("Invalid {REFRESH_LIMIT_ENV}")),
         }
+    }
+
+    fn with_reconciliation_days(mut self, days: u64) -> Result<Self> {
+        ensure!(
+            (1..=3650).contains(&days),
+            "{RECONCILIATION_DAYS_ENV} must be between 1 and 3650 days"
+        );
+        self.reconciliation_days = days;
+        Ok(self)
     }
 
     fn with_refresh_limit(mut self, limit: usize) -> Result<Self> {
@@ -96,6 +136,7 @@ impl AniList {
             endpoint: endpoint.into(),
             checkpoint: Checkpoint::default(),
             refresh_limit: DEFAULT_REFRESH_LIMIT,
+            reconciliation_days: DEFAULT_RECONCILIATION_DAYS,
         })
     }
 }
@@ -132,7 +173,11 @@ impl Source for AniList {
             serde_json::from_value(checkpoint.clone()).context("Invalid AniList checkpoint")?
         };
         ensure!(
-            checkpoint.after <= i32::MAX as u64,
+            checkpoint.after <= i32::MAX as u64
+                && checkpoint
+                    .rolling
+                    .as_ref()
+                    .is_none_or(|state| state.after <= checkpoint.after && state.completed_at >= 0),
             "Invalid AniList checkpoint"
         );
         self.checkpoint = checkpoint;
@@ -157,7 +202,14 @@ impl Source for AniList {
                 until,
             );
         }
-        self.catalogue_page(cursor)
+        let page = self.catalogue_page(cursor)?;
+        if page.next.is_none() {
+            self.checkpoint.rolling = Some(RollingState {
+                after: 0,
+                completed_at: until,
+            });
+        }
+        Ok(page)
     }
 
     fn flat_refresh_limit(&self) -> usize {

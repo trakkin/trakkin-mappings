@@ -249,9 +249,16 @@ pub(super) fn sync_flat(
                 {
                     skipped.insert(key);
                 }
-                Discovery::Acquire { .. } | Discovery::ConfirmAbsent => {
+                Discovery::ConfirmAbsent { stored_only: true }
+                    if entry.is_none_or(|entry| entry.deleted) =>
+                {
+                    skipped.insert(key);
+                }
+                Discovery::Acquire { .. } | Discovery::ConfirmAbsent { .. } => {
                     let reason = match &change.action {
-                        Discovery::ConfirmAbsent => "confirm_absence",
+                        Discovery::ConfirmAbsent { .. } => {
+                            change.reason.as_deref().unwrap_or("confirm_absence")
+                        }
                         _ if refreshing => "scheduled_refresh",
                         _ if sweeping => "confirm_absence",
                         _ => change.reason.as_deref().unwrap_or("acquisition"),
@@ -305,7 +312,7 @@ pub(super) fn sync_flat(
                     report.fetched += 1;
                     (Some(payload), Value::Null)
                 }
-                Discovery::Acquire { .. } | Discovery::ConfirmAbsent => {
+                Discovery::Acquire { .. } | Discovery::ConfirmAbsent { .. } => {
                     let record = fetched
                         .get(key)
                         .context("Missing acquired record")?
@@ -332,6 +339,17 @@ pub(super) fn sync_flat(
                 observation.metadata(provider.record_domain(key), &supplied, entry, changed)?;
             let metadata_changed = entry.map(|entry| &entry.metadata) != Some(&metadata);
             report.unchanged += u64::from(!changed);
+            if let Some(reason) = &change.reason {
+                let count = report
+                    .acquisition_reasons
+                    .entry(reason.clone())
+                    .or_default();
+                count.observed += 1;
+                count.changed += u64::from(changed);
+            }
+            if change.verification && mode == Mode::Incremental {
+                report.verification_changes += u64::from(changed);
+            }
             if changed || metadata_changed {
                 batch.updates.insert(
                     key.clone(),
@@ -351,7 +369,7 @@ pub(super) fn sync_flat(
                 && !refreshing
                 && !matches!(
                     change.action,
-                    Discovery::ConfirmAbsent | Discovery::Absent { .. }
+                    Discovery::ConfirmAbsent { .. } | Discovery::Absent { .. }
                 )
                 && let Some(domain) = provider.record_domain(key)
             {

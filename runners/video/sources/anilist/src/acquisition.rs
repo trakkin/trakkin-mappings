@@ -4,12 +4,14 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use serde_json::Value;
+use serde_json::{Value, json};
 use trakkin_mappings_source::{Discovered, FetchRequest, Page, RefreshPolicy};
 
-use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, media_id};
+use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, RollingCursor, RollingState, media_id};
 
 const CATALOGUE_ID_WINDOW: u64 = 5_000;
+const MAX_ROLLING_IDS_PER_DAY: u64 = 50_000;
+const ROLLING_INTERVAL: i64 = 86_400;
 
 impl AniList {
     pub(super) fn changes(&mut self, watermark: i64, cursor: &Value, until: i64) -> Result<Page> {
@@ -18,9 +20,18 @@ impl AniList {
             "Invalid AniList sync time window"
         );
         if !cursor.is_null() {
+            if cursor.get("rolling").is_some() {
+                let cursor: RollingCursor = serde_json::from_value(cursor.clone())
+                    .context("Invalid AniList rolling cursor")?;
+                return self.rolling_page(cursor.rolling, until);
+            }
             let cursor = serde_json::from_value(cursor.clone())
                 .context("Invalid AniList catalogue cursor")?;
-            return self.catalogue(&cursor);
+            let mut page = self.catalogue(&cursor)?;
+            if page.next.is_none() {
+                page.next = self.begin_rolling(watermark, until);
+            }
+            return Ok(page);
         }
         let cursor = CatalogueCursor {
             after: self.checkpoint.after,
@@ -29,9 +40,11 @@ impl AniList {
         let changes = self.airing_changes(watermark, until, cursor.after)?;
         Ok(Page {
             changes,
-            next: (cursor.after < cursor.through)
-                .then(|| serde_json::to_value(cursor))
-                .transpose()?,
+            next: if cursor.after < cursor.through {
+                Some(serde_json::to_value(cursor)?)
+            } else {
+                self.begin_rolling(watermark, until)
+            },
             ..Page::default()
         })
     }
@@ -63,6 +76,74 @@ impl AniList {
         Ok(Page {
             changes,
             next: next.map(serde_json::to_value).transpose()?,
+            ..Page::default()
+        })
+    }
+
+    fn begin_rolling(&self, watermark: i64, until: i64) -> Option<Value> {
+        let (after, completed_at) = self
+            .checkpoint
+            .rolling
+            .as_ref()
+            .map_or((0, watermark), |state| (state.after, state.completed_at));
+        let after = if after >= self.checkpoint.after {
+            0
+        } else {
+            after
+        };
+        let page = IDS_PER_PAGE as u64;
+        let daily = (self
+            .checkpoint
+            .after
+            .div_ceil(self.reconciliation_days)
+            .div_ceil(page)
+            * page)
+            .clamp(page, MAX_ROLLING_IDS_PER_DAY);
+        let through = (after + daily).min(self.checkpoint.after);
+        (through > after && until.saturating_sub(completed_at) >= ROLLING_INTERVAL).then(|| {
+            json!(RollingCursor {
+                rolling: CatalogueCursor { after, through }
+            })
+        })
+    }
+
+    fn rolling_page(&mut self, cursor: CatalogueCursor, until: i64) -> Result<Page> {
+        ensure!(
+            cursor.after < cursor.through
+                && cursor.through <= self.checkpoint.after
+                && cursor.through - cursor.after <= MAX_ROLLING_IDS_PER_DAY,
+            "Invalid AniList rolling cursor"
+        );
+        let after = (cursor.after + IDS_PER_PAGE as u64).min(cursor.through);
+        let ids: Vec<_> = (cursor.after + 1..=after).collect();
+        let mut records = self.media_page(&ids)?;
+        let changes = ids
+            .into_iter()
+            .map(|id| {
+                let key = format!("media:{id}");
+                let mut change = match records.remove(&id) {
+                    Some(payload) => Discovered::observe(key, payload),
+                    None => Discovered::confirm_absent(key, true),
+                };
+                change.reason = Some("catalogue_reconciliation".into());
+                change.verification = true;
+                change
+            })
+            .collect();
+        let next = if after < cursor.through {
+            Some(json!(RollingCursor {
+                rolling: CatalogueCursor { after, ..cursor }
+            }))
+        } else {
+            self.checkpoint.rolling = Some(RollingState {
+                after,
+                completed_at: until,
+            });
+            None
+        };
+        Ok(Page {
+            changes,
+            next,
             ..Page::default()
         })
     }

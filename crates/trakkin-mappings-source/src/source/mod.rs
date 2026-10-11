@@ -17,6 +17,8 @@ pub struct Discovered {
     pub action: Discovery,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub verification: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -24,7 +26,7 @@ pub struct Discovered {
 pub enum Discovery {
     Observe { payload: Value },
     Acquire { task: Box<TaskDescriptor> },
-    ConfirmAbsent,
+    ConfirmAbsent { stored_only: bool },
     Absent { evidence: Value },
 }
 
@@ -170,7 +172,7 @@ pub trait Source {
     }
 
     fn absence(&self, key: String) -> Discovered {
-        Discovered::confirm_absent(key)
+        Discovered::confirm_absent(key, false)
     }
 
     fn required_catalogue_domains(&self) -> Vec<&str> {
@@ -220,6 +222,7 @@ impl Discovered {
                 task: Box::new(task),
             },
             reason: None,
+            verification: false,
         }
     }
 
@@ -232,14 +235,16 @@ impl Discovered {
             key,
             action: Discovery::Observe { payload },
             reason: None,
+            verification: false,
         }
     }
 
-    pub fn confirm_absent(key: String) -> Self {
+    pub fn confirm_absent(key: String, stored_only: bool) -> Self {
         Self {
             key,
-            action: Discovery::ConfirmAbsent,
+            action: Discovery::ConfirmAbsent { stored_only },
             reason: None,
+            verification: false,
         }
     }
 
@@ -248,6 +253,7 @@ impl Discovered {
             key,
             action: Discovery::Absent { evidence },
             reason: None,
+            verification: false,
         }
     }
 

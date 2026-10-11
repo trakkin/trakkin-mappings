@@ -1,9 +1,11 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    RunProgress, Source, SyncOptions,
+    Mode, Phase, RunProgress, Source, SyncOptions,
     registry::install,
     status,
-    storage::PostgresStore,
+    storage::{Batch, Commit, PostgresStore},
     sync,
     testing::{Database, Reply, reply, server},
 };
@@ -56,6 +58,7 @@ fn refresh_budget_is_configurable_and_status_reports_overdue_deadlines() {
     assert_eq!(scope.overdue_refresh_records, 2);
     assert_eq!(scope.oldest_refresh_due_at, Some(deadline(&provider, due)));
 
+    postpone_rolling(&mut store, 100 + 7 * DAY);
     let (endpoint, handle) = server(vec![
         latest_response(2),
         reply("AiringSchedules", airing_response(false, vec![])),
@@ -74,6 +77,235 @@ fn refresh_budget_is_configurable_and_status_reports_overdue_deadlines() {
     .report;
     handle.join().unwrap();
     assert_eq!(report.fetched, 1);
+}
+
+#[test]
+fn incremental_maintenance_restores_old_ids() {
+    install(&[crate::ANIME]);
+    let database = Database::start();
+    let mut store = PostgresStore::connect(
+        database.url.as_str(),
+        "co.anilist",
+        crate::CATALOGUE.domains,
+    )
+    .unwrap();
+    let restored = json!({"id":1,"type":"ANIME","status":"FINISHED"});
+    let (endpoint, handle) = server(vec![
+        latest_response(1),
+        reply(
+            "MediaBatch",
+            media_response(std::slice::from_ref(&restored)),
+        ),
+    ]);
+    sync(
+        &mut anime_provider(&endpoint),
+        &mut store,
+        SyncOptions::default(),
+        100,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+
+    let (endpoint, handle) = server(vec![
+        latest_response(0),
+        reply(
+            "AiringSchedules",
+            airing_response(false, vec![json!({"mediaId":1,"airingAt":101})]),
+        ),
+        reply("MediaBatch", media_response(&[])),
+        Reply {
+            expected: "MediaDetail",
+            status: 404,
+            body: br#"{"data":{"Media":null},"errors":[{"status":404}]}"#.to_vec(),
+        },
+    ]);
+    let provider = &mut anime_provider(&endpoint);
+    sync(provider, &mut store, SyncOptions::default(), 101, |_, _| {}).unwrap();
+    handle.join().unwrap();
+    assert!(store.get("media:1").unwrap().unwrap().deleted);
+
+    let (endpoint, handle) = server(vec![
+        latest_response(1),
+        reply("AiringSchedules", airing_response(false, vec![])),
+        reply(
+            "\"ids\":[1]",
+            media_response(std::slice::from_ref(&restored)),
+        ),
+    ]);
+    let now = 100 + DAY;
+    let report = sync(
+        &mut anime_provider(&endpoint),
+        &mut store,
+        SyncOptions::default(),
+        now,
+        |_, _| {},
+    )
+    .unwrap()
+    .report;
+    handle.join().unwrap();
+    assert_eq!(report.fetched, 1);
+    let record = store.get("media:1").unwrap().unwrap();
+    assert!(!record.deleted);
+    assert_eq!(record.payload, restored);
+    assert_eq!(store.state().unwrap()["provider"]["after"], 1);
+}
+
+fn postpone_rolling(store: &mut PostgresStore, completed_at: i64) {
+    let mut state = store.state().unwrap();
+    state["provider"]["rolling"]["completed_at"] = json!(completed_at);
+    store.begin().unwrap();
+    store
+        .commit(Commit {
+            state: &state,
+            batch: &Batch::default(),
+            seen: &[],
+            run_id: "",
+        })
+        .unwrap();
+    store.finish().unwrap();
+}
+
+#[test]
+fn rolling_daily_budget_scales_with_high_water_mark_and_reconciliation_interval() {
+    install(&[crate::ANIME]);
+    for (days, expected) in [(180, 1700), (90, 3350)] {
+        let (endpoint, handle) = server(vec![
+            latest_response(300_000),
+            reply("AiringSchedules", airing_response(false, vec![])),
+        ]);
+        let mut provider = anime_provider(&endpoint)
+            .with_reconciliation_days(days)
+            .unwrap();
+        provider
+            .restore(&json!({"after":300000,"rolling":{"after":1000,"completed_at":100}}))
+            .unwrap();
+        let page = provider
+            .discover(Mode::Incremental, Some(100), &Value::Null, 100 + DAY)
+            .unwrap();
+        assert_eq!(
+            page.next.unwrap()["rolling"],
+            json!({"after":1000,"through":1000 + expected})
+        );
+        handle.join().unwrap();
+    }
+    assert!(
+        anime_provider("http://127.0.0.1:1")
+            .with_reconciliation_days(0)
+            .is_err()
+    );
+}
+
+#[test]
+fn rolling_window_persists_an_old_id_observation_before_materialization() {
+    install(&[crate::ANIME]);
+
+    let database = Database::start();
+    let mut store = PostgresStore::connect(
+        database.url.as_str(),
+        "co.anilist",
+        crate::CATALOGUE.domains,
+    )
+    .unwrap();
+    let options = SyncOptions::default();
+    let latest = json!({"id":3,"status":"FINISHED"});
+    let older = json!({"id":1,"status":"FINISHED","description":"Native\u{0}description","title":{"romaji":"Earlier release"}});
+    let (endpoint, handle) = server(vec![
+        latest_response(3),
+        reply(
+            "\"ids\":[1,2,3]",
+            media_response(std::slice::from_ref(&latest)),
+        ),
+    ]);
+    sync(
+        &mut anime_provider(&endpoint),
+        &mut store,
+        options,
+        100,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(store.get("media:1").unwrap().is_none());
+    let (endpoint, handle) = server(vec![
+        latest_response(3),
+        reply("AiringSchedules", airing_response(false, vec![])),
+    ]);
+    sync(
+        &mut anime_provider(&endpoint),
+        &mut store,
+        options,
+        100 + DAY / 2,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+
+    let (endpoint, handle) = server(vec![
+        latest_response(3),
+        reply("AiringSchedules", airing_response(false, vec![])),
+        reply("\"ids\":[1,2,3]", media_response(&[older.clone(), latest])),
+    ]);
+    let now = 100 + DAY;
+    let interrupted = catch_unwind(AssertUnwindSafe(|| {
+        sync(
+            &mut anime_provider(&endpoint),
+            &mut store,
+            options,
+            now,
+            |phase, report| {
+                if phase == Phase::Fetching && report.requests == 3 {
+                    panic!("fixture interruption");
+                }
+            },
+        )
+    }));
+    assert!(interrupted.is_err());
+    handle.join().unwrap();
+    assert!(store.get("media:1").unwrap().is_none());
+    assert!(store.state().unwrap()["run"].get("batch").is_none());
+    assert!(matches!(
+        status(&mut store).unwrap().scopes[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .progress,
+        RunProgress::Batch { .. }
+    ));
+    let resumed = sync(
+        &mut anime_provider("http://127.0.0.1:1"),
+        &mut store,
+        options,
+        now + DAY,
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(resumed.report.requests, 3);
+    assert_eq!(resumed.report.request_endpoints["POST GraphQL LatestId"], 1);
+    assert_eq!(
+        resumed.report.request_endpoints["POST GraphQL AiringSchedules"],
+        1
+    );
+    assert_eq!(
+        resumed.report.request_endpoints["POST GraphQL MediaBatch"],
+        1
+    );
+    assert_eq!(
+        resumed.report.request_reasons["catalogue_reconciliation"],
+        1
+    );
+    assert_eq!(resumed.report.verification_changes, 1);
+    assert_eq!(
+        resumed.report.acquisition_reasons["catalogue_reconciliation"].changed,
+        1
+    );
+    assert_eq!(store.get("media:1").unwrap().unwrap().payload, older);
+    assert!(store.get("media:2").unwrap().is_none());
+    let state = store.state().unwrap();
+    assert_eq!(
+        state["provider"],
+        json!({"after":3,"rolling":{"after":3,"completed_at":now}})
+    );
 }
 
 #[test]
@@ -112,6 +344,7 @@ fn maintenance_rechecks_active_records_and_skips_records_observed_by_the_airing_
     handle.join().unwrap();
 
     let now = BOOTSTRAP_AT + 7 * DAY;
+    postpone_rolling(&mut store, now);
     active["episodes"] = json!(10);
     let (endpoint, handle) = server(vec![
         latest_response(5),
@@ -188,6 +421,7 @@ fn bounded_maintenance_resumes_after_a_failed_batch_without_replaying_discovery(
     };
 
     let now = BOOTSTRAP_AT + 7 * DAY;
+    postpone_rolling(&mut store, now);
     let (endpoint, handle) = server(vec![
         latest_response(501),
         reply("AiringSchedules", airing_response(false, vec![])),
@@ -359,6 +593,7 @@ fn maintenance_rechecks_only_records_whose_refresh_is_due() {
     handle.join().unwrap();
 
     let now = BOOTSTRAP_AT + 7 * DAY;
+    postpone_rolling(&mut store, now);
     anime["episodes"] = json!(10);
     let (endpoint, handle) = server(vec![
         latest_response(5),

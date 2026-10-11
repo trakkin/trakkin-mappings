@@ -20,7 +20,7 @@ pub use source::{
     RefreshPolicy, Resume, Snapshot, Source, TaskDescriptor, TaskRequest, WorkRequest,
 };
 pub use sync::{
-    Phase, Report, RunProgress, RunStatus, RunSummary, ScopeStatus, Status, SyncOptions, status,
-    sync,
+    ObservationCount, Phase, Report, RunProgress, RunStatus, RunSummary, ScopeStatus, Status,
+    SyncOptions, status, sync,
 };
 pub use workers::parallel_map;

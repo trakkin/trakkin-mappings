@@ -47,6 +47,16 @@ pub struct Report {
     pub request_reasons: BTreeMap<String, u64>,
     #[serde(default)]
     pub unchanged: u64,
+    #[serde(default)]
+    pub verification_changes: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub acquisition_reasons: BTreeMap<String, ObservationCount>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct ObservationCount {
+    pub observed: u64,
+    pub changed: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
