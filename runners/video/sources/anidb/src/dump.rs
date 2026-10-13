@@ -70,7 +70,7 @@ impl Snapshot {
         let mut records = BufWriter::new(tempfile::tempfile()?);
         for index in 0..archive.len() {
             let file = archive.by_index(index)?;
-            let name = file.name().to_owned();
+            let name = file.name()?.into_owned();
             let id = name
                 .strip_suffix(".xml")
                 .context("Expected an AniDB XML file")?;

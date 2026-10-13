@@ -17,23 +17,23 @@
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
-    "@lucide/svelte": "1.47.0",
-    "@trakkin/brand": "github:trakkin/trakkin-design#987bd69cad3c3db22d819d5331b2f17bfe37ce29&path:/packages/brand",
-    "@trakkin/svelte": "github:trakkin/trakkin-design#987bd69cad3c3db22d819d5331b2f17bfe37ce29&path:/packages/svelte",
-    "@trakkin/tokens": "github:trakkin/trakkin-design#987bd69cad3c3db22d819d5331b2f17bfe37ce29&path:/packages/tokens"
+    "@lucide/svelte": "1.49.0",
+    "@trakkin/brand": "github:trakkin/trakkin-design#c0cee8d16fd9e9ef91d8d7ce43b0add10607f5ea&path:/packages/brand",
+    "@trakkin/svelte": "github:trakkin/trakkin-design#c0cee8d16fd9e9ef91d8d7ce43b0add10607f5ea&path:/packages/svelte",
+    "@trakkin/tokens": "github:trakkin/trakkin-design#c0cee8d16fd9e9ef91d8d7ce43b0add10607f5ea&path:/packages/tokens"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "3.0.10",
     "@sveltejs/kit": "2.70.3",
-    "@sveltejs/vite-plugin-svelte": "7.3.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tailwindcss/vite": "4.3.3",
-    "@types/node": "26.6.2",
-    "orval": "8.34.0",
+    "@types/node": "26.6.5",
+    "orval": "8.41.0",
     "svelte": "5.57.1",
     "svelte-check": "4.7.6",
     "tailwindcss": "4.3.3",
-    "tsx": "4.23.13",
+    "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vite": "8.3.0"
+    "vite": "8.3.3"
   }
 }

@@ -129,8 +129,8 @@ export interface Entity {
 export type ExploreCoverage = { [key: string]: string } | null;
 
 export interface Inspector {
-  entity: null | Entity;
-  mapping: null | Correspondence;
+  entity: Entity | null;
+  mapping: Correspondence | null;
 }
 
 export interface Explore {
@@ -151,7 +151,7 @@ export interface Problem {
 }
 
 export interface SourceSummary {
-  attribution: null | Attribution;
+  attribution: Attribution | null;
   icon_url: string | null;
   items: number;
   mappings: number;
