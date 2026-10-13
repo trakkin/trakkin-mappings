@@ -3,6 +3,9 @@ monorepo_root = true
 [monorepo]
 config_roots = ["crates", "frontend", "runners/*"]
 
+[monorepo.path_aliases]
+video = "runners/video"
+
 [settings]
 lockfile = true
 minimum_release_age = "3d"

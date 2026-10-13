@@ -6,7 +6,7 @@ use trakkin_mappings_source::{
 
 use super::fixtures::{
     batch, detail_request, episode_page, missing_detail, missing_in_batch, provider, record,
-    requests,
+    requests, server,
 };
 use crate::MyAnimeList;
 
@@ -18,7 +18,7 @@ fn authentication_route_errors_and_partial_details_never_become_deletions() {
         (404, json!({"type":"NotFoundException"})),
         (200, json!({"data":{"mal_id":1,"title":"Partial"}})),
     ] {
-        let (endpoint, handle) = testing::server(vec![Reply {
+        let (endpoint, handle) = server(vec![Reply {
             status,
             body: serde_json::to_vec(&body).unwrap(),
             expected: "/anime/bulk?ids=1&",

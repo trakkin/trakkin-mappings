@@ -253,12 +253,20 @@ pub(super) fn bulk_records(
     Ok(records)
 }
 
-fn native_record(mut record: Value, identifier: u64) -> Result<Value> {
+fn native_record(record: Value, identifier: u64) -> Result<Value> {
     ensure!(
         record["relations"].is_array(),
         "Missing Tenrai full-detail relations"
     );
     let status = CatalogueStatus::from_approval(&record)?;
+    native_metadata(record, identifier, status)
+}
+
+pub(super) fn native_metadata(
+    mut record: Value,
+    identifier: u64,
+    status: CatalogueStatus,
+) -> Result<Value> {
     ensure!(
         id(&record, "mal_id")? == identifier,
         "Tenrai returned a different record"
@@ -270,10 +278,23 @@ fn native_record(mut record: Value, identifier: u64) -> Result<Value> {
         "Missing Tenrai title"
     );
     ensure!(
+        record.get("approved").is_none_or(Value::is_boolean),
+        "Invalid Tenrai approval state"
+    );
+    ensure!(
+        record.get("relations").is_none_or(Value::is_array),
+        "Invalid Tenrai relations"
+    );
+    ensure!(
         record.get("external").is_none_or(Value::is_array),
         "Invalid Tenrai external links"
     );
-    for relation in record["relations"].as_array_mut().into_iter().flatten() {
+    for relation in record
+        .get_mut("relations")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
         ensure!(
             relation["relation"]
                 .as_str()

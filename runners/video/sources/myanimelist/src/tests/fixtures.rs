@@ -5,7 +5,7 @@ use trakkin_mappings_source::{
     Mode, Page,
     inventory::{InventoryDiscovery, InventoryDiscoveryRequest},
     storage::PostgresStore,
-    testing::{Database, Reply},
+    testing::{self, Database, Reply, reply},
 };
 
 use crate::MyAnimeList;
@@ -142,4 +142,31 @@ pub(super) fn requests(keys: &[&str]) -> Vec<trakkin_mappings_source::FetchReque
             descriptor: json!({}),
         })
         .collect()
+}
+
+pub(super) fn archive(data: Value, page: u64, total: u64, more: bool) -> Value {
+    json!({"data":data,"pagination":{"current_page":page,"has_next_page":more,"items":{"total":total}}})
+}
+
+pub(super) fn catalogue_replies(replies: Vec<Reply>) -> Vec<Reply> {
+    let mut expanded = Vec::new();
+    for response in replies {
+        let paths = match response.expected {
+            ANIME_IDS => [
+                "/anime/denied?page=1&limit=100",
+                "/anime/deleted?page=1&limit=100",
+            ]
+            .as_slice(),
+            _ => &[],
+        };
+        expanded.push(response);
+        for &path in paths {
+            expanded.push(reply(path, archive(json!([]), 1, 0, false)));
+        }
+    }
+    expanded
+}
+
+pub(super) fn server(replies: Vec<Reply>) -> (String, std::thread::JoinHandle<()>) {
+    testing::server(catalogue_replies(replies))
 }

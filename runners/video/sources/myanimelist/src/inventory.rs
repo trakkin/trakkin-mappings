@@ -4,29 +4,33 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use trakkin_mappings_source::{
-    Discovered, Mode, Page,
-    http::id,
+    Discovered, Mode, Page, content_hash,
+    http::{array, id},
     inventory::{
         DurableInventory, InventoryDiscovery, InventoryDiscoveryRequest, InventoryEntry,
         InventoryPageRequest, InventoryStage, MissingRecords,
     },
 };
 
-use crate::{CATALOGUE, MyAnimeList, parse_key};
+use crate::{CATALOGUE, MyAnimeList, details::native_metadata, parse_key};
 
 const UPDATE_OVERLAP_SECONDS: i64 = 7 * 86_400;
 const PAGE_SIZE: usize = 500;
+const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Clone, Copy, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum CatalogueStatus {
     Active,
     Unapproved,
+    Denied,
+    Deleted,
 }
 
 struct InventorySnapshot {
     live: BTreeMap<u64, CatalogueStatus>,
     updated: BTreeSet<u64>,
+    archives: BTreeMap<u64, Value>,
 }
 
 impl CatalogueStatus {
@@ -42,6 +46,8 @@ impl CatalogueStatus {
         match self {
             Self::Active => "active",
             Self::Unapproved => "unapproved",
+            Self::Denied => "denied",
+            Self::Deleted => "deleted",
         }
     }
 }
@@ -54,15 +60,33 @@ impl InventorySnapshot {
         mode: Mode,
         until: i64,
     ) -> Result<()> {
-        let Self { live, updated } = self;
-        let keys: BTreeSet<_> = live.keys().chain(&updated).copied().collect();
+        let Self {
+            live,
+            updated,
+            mut archives,
+        } = self;
+        let keys: BTreeSet<_> = live
+            .keys()
+            .chain(&updated)
+            .chain(archives.keys())
+            .copied()
+            .collect();
+        let conflicts: BTreeSet<_> = archives
+            .keys()
+            .filter(|id| live.contains_key(id) || updated.contains(id))
+            .copied()
+            .collect();
         inventory.stage(InventoryStage {
             domains: &[domain],
             entries: &mut keys.into_iter().map(|id| {
                 Ok(InventoryEntry {
                     key: format!("{domain}:{id}"),
                     reason: None,
-                    inline_payload: None,
+                    inline_payload: if conflicts.contains(&id) {
+                        None
+                    } else {
+                        archives.remove(&id)
+                    },
                 })
             }),
             should_acquire: &|entry, local| {
@@ -73,8 +97,18 @@ impl InventorySnapshot {
                 let Some(local) = local.filter(|entry| !entry.deleted) else {
                     return Ok(Some("new_record"));
                 };
+                if conflicts.contains(&identifier) {
+                    return Ok(Some("archive_conflict"));
+                }
                 if updated.contains(&identifier) {
                     return Ok(Some("updated_id"));
+                }
+                if let Some(archive) = &entry.inline_payload {
+                    return Ok(
+                        (local.metadata["catalogue_status"] != archive["catalogue_status"]
+                            || local.hash != content_hash(archive)?)
+                        .then_some("archive_changed"),
+                    );
                 }
                 let status = live
                     .get(&identifier)
@@ -155,6 +189,71 @@ impl MyAnimeList {
         Ok(identifiers)
     }
 
+    async fn archives(&self, domain: &str) -> Result<BTreeMap<u64, Value>> {
+        let mut records = BTreeMap::new();
+        let mut remaining = MAX_ARCHIVE_BYTES;
+        for status in [CatalogueStatus::Denied, CatalogueStatus::Deleted] {
+            let mut count = 0;
+            let mut total = None;
+            for page in 1..=20_000 {
+                let response = self
+                    .http
+                    .json(
+                        &format!("GET /{domain}/{}", status.as_str()),
+                        self.http
+                            .client
+                            .get(
+                                self.endpoint
+                                    .join(&format!("{domain}/{}", status.as_str()))?,
+                            )
+                            .header("X-Server-Key", self.server_key.clone())
+                            .query(&[("page", page), ("limit", 100)]),
+                    )
+                    .await?;
+                let pagination = &response["pagination"];
+                let declared = pagination["items"]["total"]
+                    .as_u64()
+                    .context("Missing Tenrai archive total")?;
+                ensure!(
+                    total.is_none_or(|total| total == declared),
+                    "Tenrai archive changed while paging"
+                );
+                total = Some(declared);
+                ensure!(
+                    pagination["current_page"].as_u64() == Some(page),
+                    "Invalid Tenrai archive page"
+                );
+                let entries = array(&response, "data")?;
+                ensure!(entries.len() <= 100, "Invalid Tenrai archive page size");
+                let more = pagination["has_next_page"]
+                    .as_bool()
+                    .context("Missing Tenrai archive pagination")?;
+                for entry in entries {
+                    let identifier = id(entry, "mal_id")?;
+                    let record = native_metadata(entry.clone(), identifier, status)?;
+                    remaining = remaining
+                        .checked_sub(record.to_string().len())
+                        .context("Tenrai archive exceeds the aggregate byte limit")?;
+                    ensure!(
+                        records.insert(identifier, record).is_none(),
+                        "Conflicting or duplicate Tenrai archive ID"
+                    );
+                }
+                count += entries.len() as u64;
+                ensure!(count <= declared, "Invalid Tenrai archive total");
+                if !more {
+                    ensure!(count == declared, "Incomplete Tenrai archive");
+                    break;
+                }
+                ensure!(
+                    !entries.is_empty() && page < 20_000,
+                    "Incomplete Tenrai archive pagination"
+                );
+            }
+        }
+        Ok(records)
+    }
+
     async fn inventory_contents(
         &self,
         domain: &str,
@@ -162,6 +261,7 @@ impl MyAnimeList {
         watermark: Option<i64>,
     ) -> Result<InventorySnapshot> {
         let live = self.live_inventory(domain).await?;
+        let archives = self.archives(domain).await?;
         let updated = if mode == Mode::Incremental {
             let changed_since = watermark
                 .unwrap_or(0)
@@ -171,7 +271,11 @@ impl MyAnimeList {
         } else {
             BTreeSet::new()
         };
-        Ok(InventorySnapshot { live, updated })
+        Ok(InventorySnapshot {
+            live,
+            updated,
+            archives,
+        })
     }
 }
 
@@ -213,8 +317,15 @@ impl InventoryDiscovery for MyAnimeList {
         })?;
         let mut changes = Vec::new();
         let more = rows.len() > PAGE_SIZE;
-        for InventoryEntry { key, reason, .. } in rows.into_iter().take(PAGE_SIZE) {
-            let mut change = if reason.as_deref() == Some("inventory_absent") {
+        for InventoryEntry {
+            key,
+            inline_payload,
+            reason,
+        } in rows.into_iter().take(PAGE_SIZE)
+        {
+            let mut change = if let Some(record) = inline_payload {
+                Discovered::observe(key, record)
+            } else if reason.as_deref() == Some("inventory_absent") {
                 Discovered::confirm_absent(key, false)
             } else {
                 Discovered::fetch(key)
@@ -238,7 +349,7 @@ impl InventoryDiscovery for MyAnimeList {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use trakkin_mappings_source::Source;
+    use trakkin_mappings_source::{Discovery, Source};
 
     use super::*;
     use crate::details::bulk_records;
@@ -266,7 +377,7 @@ mod tests {
             Ok(vec![InventoryEntry {
                 reason: None,
                 key: format!("{DOMAIN}:2"),
-                inline_payload: None,
+                inline_payload: Some(json!({"catalogue_status":"denied","title":"saved"})),
             }])
         }
     }
@@ -335,7 +446,14 @@ mod tests {
         assert_eq!(page.changes.len(), 1);
         assert_eq!(page.changes[0].key(), format!("{DOMAIN}:2"));
         assert!(page.next.is_none());
-        assert!(page.changes[0].task().is_some());
+        let Discovery::Observe { payload } = &page.changes[0].action else {
+            panic!("Expected archived observation")
+        };
+        let descriptor = provider
+            .record_metadata(&format!("{DOMAIN}:2"), payload)
+            .unwrap();
+        assert_eq!(descriptor["catalogue_status"], "denied");
+        assert_eq!(payload["title"], "saved");
         assert_eq!(provider.request_counter().unwrap().used(), 0);
     }
 
