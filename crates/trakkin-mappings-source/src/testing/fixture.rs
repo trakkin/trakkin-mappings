@@ -88,7 +88,7 @@ impl Projection for Fixture {
 
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
         match kind {
-            "film" | "show" | "series" => "video".parse().ok(),
+            "film" | "show" | "series" | "programme" => "video".parse().ok(),
             "book" => "print".parse().ok(),
             _ => None,
         }
@@ -104,25 +104,38 @@ impl Projection for Fixture {
 
     fn targets(&self, kind: &str) -> &'static [&'static str] {
         match kind {
-            "show" | "series" => &["episode"],
+            "show" | "series" | "programme" => &["episode"],
             "book" => &["chapter"],
             _ => &[],
         }
     }
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
-        let dimensions: &'static [(&str, DimensionRole)] = match (kind, target) {
-            ("show", "episode") => &[("episode", DimensionRole::Ordinal)],
-            ("book", "chapter") => &[("chapter", DimensionRole::Ordinal)],
-            ("series", "episode") => &[
-                ("season", DimensionRole::Segment),
-                ("episode", DimensionRole::Ordinal),
-            ],
-            _ => return None,
-        };
+        let (dimensions, views): (&'static [(&str, DimensionRole)], &'static [&str]) =
+            match (kind, target) {
+                ("show", "episode") => (&[("episode", DimensionRole::Ordinal)], &[]),
+                ("book", "chapter") => (&[("chapter", DimensionRole::Ordinal)], &[]),
+                ("series", "episode") => (
+                    &[
+                        ("order", DimensionRole::View),
+                        ("season", DimensionRole::Segment),
+                        ("episode", DimensionRole::Ordinal),
+                    ],
+                    &["official", "absolute"],
+                ),
+                ("programme", "episode") => (
+                    &[
+                        ("season", DimensionRole::Segment),
+                        ("episode", DimensionRole::Ordinal),
+                    ],
+                    &[],
+                ),
+                _ => return None,
+            };
         Some(TargetDescriptor {
             dimensions,
             comparable: true,
+            views,
             extras: &[("season", "0")],
         })
     }
@@ -138,7 +151,8 @@ impl Projection for Fixture {
         record: &Record,
         target: &Identifier,
     ) -> Result<(bool, Vec<Unit>)> {
-        if observation.kind != Some("series") {
+        let ordered = observation.kind == Some("series");
+        if !ordered && observation.kind != Some("programme") {
             let count = match observation.released {
                 Some(Released::Observed { units, .. }) => units.get(),
                 _ => observation
@@ -162,13 +176,16 @@ impl Projection for Fixture {
         for part in reader.get_many(namespace, &keys)? {
             let season = part.payload["number"].as_u64().unwrap_or(0).to_string();
             for episode in part.payload["episodes"].as_array().into_iter().flatten() {
-                let at = [
+                let mut at = vec![
                     ("season", season.clone()),
                     (
                         "episode",
                         episode["number"].as_u64().unwrap_or(0).to_string(),
                     ),
                 ];
+                if ordered {
+                    at.push(("order", "official".to_owned()));
+                }
                 let mut unit = Unit::new(coords(&at));
                 unit.details = UnitDetails {
                     titles: text_fields(episode, &["title"])

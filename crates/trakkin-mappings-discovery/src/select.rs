@@ -475,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_placements_are_accepted_together() {
+    fn placements_and_their_translations_are_accepted_together() {
         let catalog = Catalog::new(vec![
             item("a://show/1", Shape::Run, Some(2)),
             item("a://show/2", Shape::Run, Some(2)),
@@ -509,54 +509,56 @@ mod tests {
             }
         };
         let show = |n: usize| format!("\"a://show/{n}\" :: episode(episode=1..2)");
-        let series = |target: &str, season: &str| {
-            format!("\"b://series/1\" :: {target}({target}=1..2, season=\"{season}\")")
+        let series = |order: &str, season: &str| {
+            format!(
+                "\"b://series/1\" :: episode(episode=1..2, order=\"{order}\", season=\"{season}\")"
+            )
         };
         let mut selection = Selection::default();
         let mut admission = Admission::default();
         admission.admit(
             &mut selection,
             &catalog,
-            vec![mapping("match", 1, &show(2), &series("special", "1"))],
+            vec![mapping("match", 1, &show(2), &series("dvd", "1"))],
         );
         let key = |key: &str| Some(Arc::<str>::from(key));
         let mut offer = |key, member| admission.offer(&mut selection, &catalog, key, member);
         offer(
             key("blocked"),
-            Ok(mapping("structure", 0, &show(1), &series("episode", "1"))),
+            Ok(mapping("structure", 0, &show(1), &series("official", "1"))),
         );
         offer(
             key("blocked"),
-            Ok(mapping("structure", 0, &show(1), &series("special", "1"))),
+            Ok(mapping("structure", 0, &show(1), &series("dvd", "1"))),
         );
         offer(
             key("vetoed"),
-            Ok(mapping("structure", 0, &show(1), &series("episode", "3"))),
+            Ok(mapping("structure", 0, &show(1), &series("official", "3"))),
         );
         offer(key("vetoed"), Err(Excluded::Conflict));
         offer(
             key("revived"),
-            Ok(mapping("structure", 3, &show(3), &series("episode", "3"))),
+            Ok(mapping("structure", 3, &show(3), &series("official", "3"))),
         );
         offer(
             None,
-            Ok(mapping("structure", 3, &show(3), &series("episode", "3"))),
+            Ok(mapping("structure", 3, &show(3), &series("official", "3"))),
         );
         offer(
             key("accepted"),
-            Ok(mapping("structure", 0, &show(1), &series("episode", "2"))),
+            Ok(mapping("structure", 0, &show(1), &series("official", "2"))),
         );
         offer(key("accepted"), Err(Excluded::Duplicate));
         offer(
             key("accepted"),
-            Ok(mapping("structure", 0, &show(1), &series("special", "2"))),
+            Ok(mapping("structure", 0, &show(1), &series("dvd", "2"))),
         );
         admission.flush(&mut selection, &catalog);
         assert_eq!(
             selection
                 .mappings
                 .iter()
-                .map(|mapping| (mapping.tier, mapping.text.contains("special")))
+                .map(|mapping| (mapping.tier, mapping.text.contains("dvd")))
                 .collect::<Vec<_>>(),
             [
                 (Tier::Commit, true),
@@ -578,8 +580,8 @@ mod tests {
                     &mut tied,
                     &catalog,
                     vec![
-                        mapping("structure", n - 1, &show(n), &series("episode", "1")),
-                        mapping("structure", n - 1, &show(n), &series("special", "1")),
+                        mapping("structure", n - 1, &show(n), &series("official", "1")),
+                        mapping("structure", n - 1, &show(n), &series("dvd", "1")),
                     ],
                 );
             }
@@ -590,7 +592,7 @@ mod tests {
         }
         let lead = Claim {
             extent: Extent::Contained,
-            ..mapping("match", 0, &show(1), &series("episode", "1")).claim
+            ..mapping("match", 0, &show(1), &series("official", "1")).claim
         };
         assert_eq!((lead.tier, lead.published()), (Tier::Commit, Tier::Propose));
     }
@@ -629,9 +631,10 @@ mod tests {
                 meaning,
             }
         };
-        let season = |n: u32| format!("\"b://series/1\" :: season(season={n})");
-        let episodes =
-            |n: u32| format!("\"b://series/1\" :: episode(season=\"{n}\", episode=1..2)");
+        let season = |n: u32| format!("\"b://series/1\" :: season(order=\"official\", season={n})");
+        let episodes = |n: u32| {
+            format!("\"b://series/1\" :: episode(order=\"official\", season=\"{n}\", episode=1..2)")
+        };
         let mut selection = Selection::default();
         let mut admission = Admission::default();
         let human = Occupancy::sides(
@@ -693,12 +696,12 @@ mod tests {
             [
                 ("a://show/1 <=> b://film/1".to_owned(), Tier::Commit),
                 (
-                    "a://show/1 :: episode(episode=1..2) <=> b://series/1 :: episode(episode=1..2, season=1)".to_owned(),
+                    "a://show/1 :: episode(episode=1..2) <=> b://series/1 :: episode(episode=1..2, order=official, season=1)".to_owned(),
                     Tier::Commit
                 ),
-                ("a://show/1 <=> b://series/1 :: season(season=1)".to_owned(), Tier::Commit),
+                ("a://show/1 <=> b://series/1 :: season(order=official, season=1)".to_owned(), Tier::Commit),
                 (
-                    "a://show/2 :: episode(episode=1..2) <=> b://series/1 :: episode(episode=1..2, season=3)".to_owned(),
+                    "a://show/2 :: episode(episode=1..2) <=> b://series/1 :: episode(episode=1..2, order=official, season=3)".to_owned(),
                     Tier::Commit
                 ),
             ]

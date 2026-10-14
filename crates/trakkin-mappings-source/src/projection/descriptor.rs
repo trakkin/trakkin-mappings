@@ -20,6 +20,7 @@ pub enum RelationKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum DimensionRole {
+    View,
     Segment,
     Ordinal,
 }
@@ -28,6 +29,7 @@ pub enum DimensionRole {
 pub struct TargetDescriptor {
     pub dimensions: &'static [(&'static str, DimensionRole)],
     pub comparable: bool,
+    pub views: &'static [&'static str],
     pub extras: &'static [(&'static str, &'static str)],
 }
 
@@ -44,6 +46,13 @@ pub struct KindDescriptor {
 }
 
 impl TargetDescriptor {
+    pub fn view_rank(&self, view: &str) -> usize {
+        self.views
+            .iter()
+            .position(|preferred| *preferred == view)
+            .unwrap_or(self.views.len())
+    }
+
     pub fn extra(&self, at: &Coordinates) -> bool {
         self.extras
             .iter()

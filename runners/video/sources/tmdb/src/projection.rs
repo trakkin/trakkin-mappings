@@ -118,6 +118,7 @@ impl Projection for NativeProjection {
         Some(TargetDescriptor {
             dimensions,
             comparable: target == "episode",
+            views: &[],
             extras: &[("season", "0")],
         })
     }

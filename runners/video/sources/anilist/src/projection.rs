@@ -137,6 +137,7 @@ impl Projection for NativeProjection {
         matches!((kind, target), ("ANIME" | "media", "episode")).then_some(TargetDescriptor {
             dimensions: &[("episode", DimensionRole::Ordinal)],
             comparable: true,
+            views: &[],
             extras: &[],
         })
     }

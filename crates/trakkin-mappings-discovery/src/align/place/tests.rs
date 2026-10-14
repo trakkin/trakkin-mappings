@@ -3,9 +3,10 @@ use trakkin_mappings_source::projection::{
 };
 
 use super::{
-    fit::align,
+    fit::{Ranked, align, choose},
     runs::place_runs,
     segments::{fit_segment, place_segments},
+    spread::pieces,
     *,
 };
 use crate::{
@@ -13,6 +14,82 @@ use crate::{
     catalog::Catalog,
     testing::item,
 };
+
+#[test]
+fn identical_orders_resolve_to_the_preferred_view() {
+    let unit = |order: &str, season: u32, episode: u32, date: &str| Unit {
+        at: [
+            ("order", order),
+            ("season", &season.to_string()),
+            ("episode", &episode.to_string()),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.parse().unwrap(), value.to_owned()))
+        .collect(),
+        reference: None,
+        native_id: None,
+        details: UnitDetails {
+            titles: vec![],
+            date: Some(date.into()),
+            duration_seconds: None,
+        },
+    };
+    let official = [
+        unit("official", 1, 1, "2025-01-01"),
+        unit("official", 1, 2, "2025-01-08"),
+    ];
+    let dvd = [
+        unit("dvd", 1, 1, "2025-01-01"),
+        unit("dvd", 1, 2, "2025-01-08"),
+    ];
+    let regrouped = [
+        unit("alternate", 2, 1, "2025-01-01"),
+        unit("alternate", 2, 2, "2025-01-08"),
+    ];
+    let (official, dvd, regrouped) = (
+        official.iter().collect::<Vec<_>>(),
+        dvd.iter().collect::<Vec<_>>(),
+        regrouped.iter().collect::<Vec<_>>(),
+    );
+    let option = |confidence, rank, units| Ranked {
+        confidence,
+        distance: 0,
+        close: false,
+        rank,
+        units,
+        windows: vec![0..1, 1..2],
+    };
+    let views = ["order".parse().unwrap()];
+    let chosen = choose(vec![option(1, 1, &dvd), option(1, 0, &official)], &views).unwrap();
+    assert_eq!(chosen.units[0].at["order"], "official");
+    assert_eq!(
+        choose(
+            vec![option(1, 0, &official), option(1, 3, &regrouped)],
+            &views
+        )
+        .err(),
+        Some(Outcome::Ambiguous)
+    );
+    let chosen = choose(
+        vec![option(1, 0, &official), option(2, 3, &regrouped)],
+        &views,
+    )
+    .unwrap();
+    assert_eq!(chosen.units[0].at["order"], "alternate");
+    let near = choose(
+        vec![
+            Ranked {
+                distance: 7,
+                ..option(1, 0, &official)
+            },
+            option(1, 3, &regrouped),
+        ],
+        &views,
+    )
+    .unwrap();
+    assert_eq!(near.units[0].at["order"], "alternate");
+    assert_eq!(choose(vec![], &views).err(), Some(Outcome::Unaligned));
+}
 
 #[test]
 fn alignment_prefers_regular_units_and_uses_unit_evidence() {
@@ -60,11 +137,12 @@ fn alignment_prefers_regular_units_and_uses_unit_evidence() {
     let descriptor = |extras: &'static [(&'static str, &'static str)]| TargetDescriptor {
         dimensions: &[],
         comparable: true,
+        views: &[],
         extras,
     };
     let units = timeline.iter().collect::<Vec<_>>();
-    let view = View::new(units.clone(), &descriptor(&[("season", "0")]));
-    let plain = View::new(units, &descriptor(&[]));
+    let view = View::new(units.clone(), &descriptor(&[("season", "0")]), 0);
+    let plain = View::new(units, &descriptor(&[]), 0);
     let anchor = chrono::NaiveDate::from_ymd_opt(2025, 1, 1);
     let evidence = |runtime, dated, anchor| {
         let units = run(runtime, dated);
@@ -98,6 +176,7 @@ fn alignment_prefers_regular_units_and_uses_unit_evidence() {
     );
     let late = align(&[late], &view, false, 7, false).unwrap();
     assert!(!late.close);
+    assert_eq!((fit.distance, late.distance), (0, 2));
     assert_eq!(fit.windows.first(), Some(&(0..1)));
 }
 
@@ -126,9 +205,10 @@ fn segments_fit_runs_whose_first_dates_disagree() {
     let descriptor = TargetDescriptor {
         dimensions: &[],
         comparable: true,
+        views: &[],
         extras: &[("season", "0")],
     };
-    let view = View::new(timeline.iter().collect(), &descriptor);
+    let view = View::new(timeline.iter().collect(), &descriptor, 0);
     let segments = ["season".parse().unwrap()];
     let run = |episodes: usize, anchor: Option<(i32, u32, u32)>| {
         let units = (1..=episodes)
@@ -189,6 +269,7 @@ fn equivalent_containers_with_matching_layouts_fit_segment_by_segment() {
                 (1..=count).map(move |episode| {
                     unit(
                         &[
+                            ("order", "official"),
                             ("season", &(season + 1).to_string()),
                             ("episode", &episode.to_string()),
                         ],
@@ -215,7 +296,7 @@ fn equivalent_containers_with_matching_layouts_fit_segment_by_segment() {
     let mut left = item("example.left://item/1", Shape::Container, Some(3));
     left.kind = "series".into();
     let mut right = item("example.right://item/1", Shape::Container, Some(4));
-    right.kind = "series".into();
+    right.kind = "programme".into();
     let catalog = Catalog::new(vec![left, right]);
     let job = Job {
         work: Work::Segments { left: 0 },
@@ -225,7 +306,7 @@ fn equivalent_containers_with_matching_layouts_fit_segment_by_segment() {
         origin: 0,
         related: false,
     };
-    let descriptor = target_descriptor(&catalog.rows[1].reference, "series", "episode").unwrap();
+    let descriptor = target_descriptor(&catalog.rows[1].reference, "programme", "episode").unwrap();
     let fitted = place_segments(
         &job,
         &descriptor,
@@ -244,7 +325,8 @@ fn equivalent_containers_with_matching_layouts_fit_segment_by_segment() {
             .map(|segment| (segment.left.clone().unwrap(), segment.right.clone()))
             .collect::<Vec<_>>(),
         [(
-            "\"example.left://item/1\" :: episode(episode=1..3, season=\"1\")".to_owned(),
+            "\"example.left://item/1\" :: episode(episode=1..3, order=\"official\", season=\"1\")"
+                .to_owned(),
             "\"example.right://item/1\" :: episode(episode=1..3, season=\"1\")".to_owned()
         )]
     );
@@ -289,9 +371,10 @@ fn runs_spanning_a_day_of_releases_start_at_its_first_unit() {
     let descriptor = TargetDescriptor {
         dimensions: &[],
         comparable: true,
+        views: &[],
         extras: &[],
     };
-    let view = View::new(timeline.iter().collect(), &descriptor);
+    let view = View::new(timeline.iter().collect(), &descriptor, 0);
     let run = |episodes: usize, anchor: &str| {
         let units = (1..=episodes)
             .map(|episode| unit(episode, None))
@@ -307,6 +390,154 @@ fn runs_spanning_a_day_of_releases_start_at_its_first_unit() {
     assert_eq!(window(1, "2025-01-22"), Some(5..6));
     assert_eq!(window(1, "2025-01-01"), None);
     assert_eq!(window(1, "2025-01-08"), None);
+}
+
+#[test]
+fn placements_translate_into_every_order_holding_their_units() {
+    trakkin_mappings_source::testing::fixture::install();
+    let unit = |at: &[(&str, &str)], date: Option<&str>, reference: Option<&str>| Unit {
+        at: at
+            .iter()
+            .map(|(name, value)| (name.parse().unwrap(), (*value).to_owned()))
+            .collect(),
+        reference: reference.map(|reference| reference.parse().unwrap()),
+        native_id: None,
+        details: UnitDetails {
+            titles: Vec::new(),
+            date: date.map(str::to_owned),
+            duration_seconds: None,
+        },
+    };
+    let dates = ["2025-01-01", "2025-01-08", "2025-01-15", "2025-01-22"];
+    let series = |absolute: &[usize]| Structure {
+        root: "example.left://item/1".parse().unwrap(),
+        target: "episode".parse().unwrap(),
+        complete: true,
+        units: (0..4)
+            .map(|index| {
+                unit(
+                    &[
+                        ("order", "official"),
+                        ("season", "1"),
+                        ("episode", &(index + 1).to_string()),
+                    ],
+                    Some(dates[index]),
+                    Some(&format!("example.left://episode/{index}")),
+                )
+            })
+            .chain(absolute.iter().enumerate().map(|(position, &index)| {
+                unit(
+                    &[
+                        ("order", "absolute"),
+                        ("season", "1"),
+                        ("episode", &(position + 1).to_string()),
+                    ],
+                    Some(dates[index]),
+                    Some(&format!("example.left://episode/{index}")),
+                )
+            }))
+            .collect(),
+    };
+    let mut container = item("example.left://item/1", Shape::Container, Some(4));
+    container.kind = "series".into();
+    let descriptor = target_descriptor(&container.reference, "series", "episode").unwrap();
+    let show = item("a://show/1", Shape::Run, Some(4));
+    let run = |complete| Structure {
+        root: show.reference.clone(),
+        target: "episode".parse().unwrap(),
+        complete,
+        units: (1..=4)
+            .map(|episode| unit(&[("episode", &episode.to_string())], None, None))
+            .collect(),
+    };
+    let job = Job {
+        work: Work::Run {
+            run: 0,
+            pooled: Vec::new(),
+        },
+        container: 1,
+        target: "episode".parse().unwrap(),
+        tolerance: 7,
+        origin: 0,
+        related: false,
+    };
+    let translations = |placement: Placement| {
+        let [segment] = placement.segments.as_slice() else {
+            panic!("one segment");
+        };
+        segment
+            .translations
+            .iter()
+            .map(|translation| format!("{} <=> {}", translation.left, translation.right))
+            .collect::<Vec<_>>()
+    };
+    let place = |absolute: &[usize], complete| {
+        place_runs(
+            &job,
+            &descriptor,
+            &series(absolute),
+            &[run(complete)],
+            &[Vec::new()],
+            &[&show],
+            &Levels::default(),
+        )
+    };
+    assert_eq!(
+        translations(place(&[0, 1, 3], true)),
+        [
+            "\"a://show/1\" :: episode(episode=1..2) <=> \"example.left://item/1\" :: episode(episode=1..2, order=\"absolute\", season=\"1\")",
+            "\"a://show/1\" :: episode(episode=4) <=> \"example.left://item/1\" :: episode(episode=3, order=\"absolute\", season=\"1\")",
+        ]
+    );
+    assert_eq!(
+        translations(place(&[0, 1, 2, 3], false)),
+        [
+            "\"a://show/1\" :: episode(episode=1..) <=> \"example.left://item/1\" :: episode(episode=1.., order=\"absolute\", season=\"1\")",
+        ]
+    );
+    let tv = Structure {
+        root: "example.right://item/1".parse().unwrap(),
+        target: "episode".parse().unwrap(),
+        complete: true,
+        units: (0..4)
+            .map(|index| {
+                unit(
+                    &[("season", "1"), ("episode", &(index + 1).to_string())],
+                    Some(dates[index]),
+                    Some(&format!("example.right://episode/{index}")),
+                )
+            })
+            .collect(),
+    };
+    let mut right = item("example.right://item/1", Shape::Container, Some(4));
+    right.kind = "programme".into();
+    let catalog = Catalog::new(vec![container, right]);
+    let job = Job {
+        work: Work::Segments { left: 0 },
+        container: 1,
+        target: "episode".parse().unwrap(),
+        tolerance: 1,
+        origin: 0,
+        related: false,
+    };
+    let descriptor = target_descriptor(&catalog.rows[1].reference, "programme", "episode").unwrap();
+    let placement = place_segments(
+        &job,
+        &descriptor,
+        &tv,
+        &series(&[3, 0]),
+        &catalog,
+        0,
+        &Levels::default(),
+    );
+    assert_eq!(placement.outcome, Outcome::Aligned);
+    assert_eq!(
+        translations(placement),
+        [
+            "\"example.left://item/1\" :: episode(episode=2, order=\"absolute\", season=\"1\") <=> \"example.right://item/1\" :: episode(episode=1, season=\"1\")",
+            "\"example.left://item/1\" :: episode(episode=1, order=\"absolute\", season=\"1\") <=> \"example.right://item/1\" :: episode(episode=4, season=\"1\")",
+        ]
+    );
 }
 
 #[test]
@@ -340,11 +571,29 @@ fn placements_state_each_thing_whose_regular_units_they_account_for() {
     };
     let root = "example.left://item/1";
     let series = |first: bool| {
-        let units = episodes(first)
-            .into_iter()
-            .map(|(season, episode, date, id)| {
+        let episodes = episodes(first);
+        let official = episodes.iter().map(|(season, episode, date, id)| {
+            unit(
+                &[
+                    ("order", "official"),
+                    ("season", season),
+                    ("episode", episode),
+                ],
+                Some(date),
+                Some(format!("example.left://episode/{id}")),
+            )
+        });
+        let absolute = episodes
+            .iter()
+            .filter(|(season, ..)| *season != "0")
+            .enumerate()
+            .map(|(position, (_, _, date, id))| {
                 unit(
-                    &[("season", season), ("episode", episode)],
+                    &[
+                        ("order", "absolute"),
+                        ("season", "1"),
+                        ("episode", &(position + 1).to_string()),
+                    ],
                     Some(date),
                     Some(format!("example.left://episode/{id}")),
                 )
@@ -353,7 +602,7 @@ fn placements_state_each_thing_whose_regular_units_they_account_for() {
             root: root.parse().unwrap(),
             target: "episode".parse().unwrap(),
             complete: true,
-            units: units.collect(),
+            units: official.chain(absolute).collect(),
         }
     };
     let seasons = |first: bool| Structure {
@@ -363,7 +612,8 @@ fn placements_state_each_thing_whose_regular_units_they_account_for() {
         units: ["0", "1", "2"]
             .iter()
             .filter(|season| first || **season != "1")
-            .map(|season| unit(&[("season", season)], None, None))
+            .map(|season| unit(&[("order", "official"), ("season", season)], None, None))
+            .chain([unit(&[("order", "absolute"), ("season", "1")], None, None)])
             .collect(),
     };
     let descriptor = target_descriptor(&root.parse().unwrap(), "series", "episode").unwrap();
@@ -393,6 +643,7 @@ fn placements_state_each_thing_whose_regular_units_they_account_for() {
                 descriptor: TargetDescriptor {
                     dimensions: &[("episode", DimensionRole::Ordinal)],
                     comparable: true,
+                    views: &[],
                     extras: &[],
                 },
                 coarse: Vec::new(),
@@ -422,7 +673,7 @@ fn placements_state_each_thing_whose_regular_units_they_account_for() {
     };
     assert_eq!(
         identities(true, true),
-        ["\"a://show/1\" <=> \"example.left://item/1\" :: season(season=2)"]
+        ["\"a://show/1\" <=> \"example.left://item/1\" :: season(order=\"official\", season=2)"]
     );
     assert_eq!(
         identities(false, true),
@@ -436,6 +687,7 @@ fn placements_state_each_thing_whose_regular_units_they_account_for() {
             descriptor: TargetDescriptor {
                 dimensions: &[("episode", DimensionRole::Ordinal)],
                 comparable: true,
+                views: &[],
                 extras: &[],
             },
             coarse: Vec::new(),
@@ -465,6 +717,45 @@ fn placements_state_each_thing_whose_regular_units_they_account_for() {
             .iter()
             .map(|identity| format!("{} <=> {}", identity.left, identity.right))
             .collect::<Vec<_>>(),
-        ["\"a://special/1\" <=> \"example.left://item/1\" :: episode(episode=1, season=\"0\")"]
+        [
+            "\"a://special/1\" <=> \"example.left://item/1\" :: episode(episode=1, order=\"official\", season=\"0\")"
+        ]
+    );
+}
+
+#[test]
+fn units_sharing_coordinates_in_an_order_are_not_translated_into_it() {
+    let unit = |episode: &str, reference: &str| Unit {
+        at: [("episode".parse().unwrap(), episode.to_owned())]
+            .into_iter()
+            .collect(),
+        reference: Some(reference.parse().unwrap()),
+        native_id: None,
+        details: UnitDetails {
+            titles: Vec::new(),
+            date: None,
+            duration_seconds: None,
+        },
+    };
+    let placed = [
+        unit("1", "x://episode/1"),
+        unit("2", "x://episode/2"),
+        unit("3", "x://episode/3"),
+    ];
+    let other = [
+        unit("1", "x://episode/1"),
+        unit("1", "x://episode/2"),
+        unit("2", "x://episode/3"),
+    ];
+    let descriptor = TargetDescriptor {
+        dimensions: &[],
+        comparable: true,
+        views: &[],
+        extras: &[],
+    };
+    let view = View::new(other.iter().collect(), &descriptor, 0);
+    assert_eq!(
+        pieces(&placed.iter().collect::<Vec<_>>(), &view),
+        [(2..3, 2..3)]
     );
 }

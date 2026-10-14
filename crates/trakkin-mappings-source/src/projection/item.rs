@@ -79,7 +79,7 @@ impl Observation<'_> {
             let target_shape = if descriptor
                 .dimensions
                 .iter()
-                .any(|(_, role)| *role == DimensionRole::Segment)
+                .any(|(_, role)| matches!(role, DimensionRole::Segment | DimensionRole::View))
             {
                 Shape::Container
             } else {

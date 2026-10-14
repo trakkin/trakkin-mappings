@@ -1,7 +1,7 @@
 mod fit;
-mod identify;
 mod runs;
 mod segments;
+mod spread;
 
 use trakkin_mappings_language::{Identifier, NativeRef};
 use trakkin_mappings_source::projection::{
@@ -20,7 +20,8 @@ pub(super) struct Segment {
     pub(super) confidence: i64,
     pub(super) close: bool,
     pub(super) fitted: bool,
-    pub(super) identities: Vec<Identity>,
+    pub(super) translations: Vec<Translation>,
+    pub(super) identities: Vec<Translation>,
 }
 
 #[derive(Default)]
@@ -35,7 +36,7 @@ pub(super) struct Level {
 }
 
 #[derive(Eq, PartialEq, Ord, PartialOrd)]
-pub(super) struct Identity {
+pub(super) struct Translation {
     pub(super) left: String,
     pub(super) right: String,
 }

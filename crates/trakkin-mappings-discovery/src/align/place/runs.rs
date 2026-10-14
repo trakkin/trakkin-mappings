@@ -5,14 +5,14 @@ use trakkin_mappings_source::projection::{DimensionRole, Structure, TargetDescri
 
 use super::{
     Levels, Placement, Segment,
-    fit::{Fit, align},
-    identify::identify,
+    fit::{Ranked, align, choose},
     segments::fit_segment,
+    spread::{Side, spread},
 };
 use crate::{
     align::{
         Job, Outcome,
-        evidence::{Evidence, View},
+        evidence::{Evidence, view_names, views},
     },
     catalog::Item,
     statement::window,
@@ -52,17 +52,31 @@ pub(super) fn place_runs(
             Evidence::new(&units, &pooled, member.first_date, &member.names)
         })
         .collect::<Vec<_>>();
-    let view = View::new(timeline.units.iter().collect(), descriptor);
+    let views = views(timeline, descriptor);
+    let names = view_names(descriptor);
     let packed = timeline.complete && runs.iter().all(|run| run.complete);
     let place = |members: Range<usize>, packed: bool| {
-        align(
-            &evidence[members.clone()],
-            &view,
-            packed,
-            job.tolerance,
-            job.related,
-        )
-        .map(|fit| (members, fit))
+        let options = views
+            .iter()
+            .filter_map(|view| {
+                align(
+                    &evidence[members.clone()],
+                    view,
+                    packed,
+                    job.tolerance,
+                    job.related,
+                )
+                .map(|fit| Ranked {
+                    confidence: fit.confidence,
+                    distance: fit.distance,
+                    close: fit.close,
+                    rank: view.rank,
+                    units: &view.units,
+                    windows: fit.windows,
+                })
+            })
+            .collect();
+        choose(options, &names).map(|ranked| (members, ranked))
     };
     let segments = descriptor
         .dimensions
@@ -71,19 +85,26 @@ pub(super) fn place_runs(
         .map(|(name, _)| name.parse::<Identifier>().expect("segment dimension"))
         .collect::<Vec<_>>();
     let fit = |member: usize| {
-        fit_segment(&evidence[member], &view, &segments).map(|range| {
-            (
-                member..member + 1,
-                Fit {
+        let options = views
+            .iter()
+            .filter_map(|view| {
+                fit_segment(&evidence[member], view, &segments).map(|range| Ranked {
                     confidence: 0,
-                    windows: vec![range],
+                    distance: i64::MAX,
                     close: false,
-                },
-            )
-        })
+                    rank: view.rank,
+                    units: &view.units,
+                    windows: vec![range],
+                })
+            })
+            .collect();
+        choose(options, &names)
+            .ok()
+            .map(|ranked| (member..member + 1, ranked))
     };
     let alone = |member: usize| {
         place(member..member + 1, false)
+            .ok()
             .map(|placement| (placement, false))
             .or_else(|| {
                 (!job.related)
@@ -93,8 +114,8 @@ pub(super) fn place_runs(
             })
     };
     let (outcome, placements) = match place(0..runs.len(), packed) {
-        Some(placement) => (Outcome::Aligned, vec![placement]),
-        None => {
+        Ok(placement) => (Outcome::Aligned, vec![placement]),
+        Err(Outcome::Unaligned) => {
             let (placements, fitted): (Vec<_>, Vec<_>) = (0..runs.len()).filter_map(alone).unzip();
             let outcome = match fitted.first() {
                 None => Outcome::Unaligned,
@@ -103,28 +124,41 @@ pub(super) fn place_runs(
             };
             (outcome, placements)
         }
+        Err(outcome) => (outcome, Vec::new()),
     };
     let mut segments = Vec::new();
-    for (members, fit) in placements {
-        for (member, range) in members.zip(&fit.windows) {
+    for (members, ranked) in placements {
+        for (member, range) in members.zip(&ranked.windows) {
             let run = &runs[member];
-            let open = !run.complete && range.end == view.units.len() && member + 1 == runs.len();
-            let placed = &view.units[range.clone()];
+            let open = !run.complete && range.end == ranked.units.len() && member + 1 == runs.len();
+            let placed = &ranked.units[range.clone()];
             if let Some(right) = window(&timeline.root, target, placed, open) {
                 let units = run.units.iter().collect::<Vec<_>>();
-                let identities = if open {
-                    Vec::new()
-                } else {
-                    identify(levels, (run, &units), (timeline, placed))
-                };
+                let (translations, identities) = spread(
+                    levels,
+                    Side {
+                        structure: run,
+                        views: &[],
+                        chosen: &units,
+                        units: &units,
+                    },
+                    Side {
+                        structure: timeline,
+                        views: &views,
+                        chosen: ranked.units,
+                        units: placed,
+                    },
+                    open,
+                );
                 segments.push(Segment {
                     left: None,
                     right,
                     units: run.units.len() as u64,
                     open,
-                    confidence: fit.confidence,
-                    close: fit.close,
+                    confidence: ranked.confidence,
+                    close: ranked.close,
                     fitted: outcome == Outcome::Fitted,
+                    translations,
                     identities,
                 });
             }

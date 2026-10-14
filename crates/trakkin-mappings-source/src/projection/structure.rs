@@ -124,9 +124,12 @@ pub(super) fn build_structure(
     units.sort_by(|left, right| {
         dimensions
             .iter()
-            .map(|(name, _)| {
+            .map(|(name, role)| {
                 let a = left.at.get(name);
                 let b = right.at.get(name);
+                if *role == DimensionRole::View {
+                    return a.cmp(&b);
+                }
                 let number =
                     |value: Option<&String>| value.and_then(|value| value.parse::<i64>().ok());
                 number(a).cmp(&number(b)).then_with(|| a.cmp(&b))

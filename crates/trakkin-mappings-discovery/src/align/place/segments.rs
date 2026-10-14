@@ -5,11 +5,15 @@ use trakkin_mappings_source::projection::{
     DimensionRole, Structure, TargetDescriptor, Unit, target_descriptor,
 };
 
-use super::{Levels, Placement, Segment, fit::align, identify::identify};
+use super::{
+    Levels, Placement, Segment,
+    fit::{Ranked, align, choose},
+    spread::{Side, spread},
+};
 use crate::{
     align::{
         Job, Outcome,
-        evidence::{Evidence, View},
+        evidence::{Evidence, View, view_names, views},
     },
     catalog::Catalog,
     statement::window,
@@ -31,6 +35,10 @@ pub(super) fn place_segments(
     else {
         return Placement::failed(Outcome::Incomparable);
     };
+    let own_views = views(other, &left_descriptor);
+    let Some(preferred) = own_views.iter().min_by_key(|view| view.rank) else {
+        return Placement::failed(Outcome::Unaligned);
+    };
     let segment_names = left_descriptor
         .dimensions
         .iter()
@@ -38,16 +46,39 @@ pub(super) fn place_segments(
         .map(|(name, _)| name.parse::<Identifier>().expect("segment dimension"))
         .collect::<Vec<_>>();
     let mut groups = BTreeMap::<Vec<Option<&String>>, Vec<&Unit>>::new();
-    for unit in &other.units {
+    for unit in &preferred.units {
         groups
             .entry(segment_names.iter().map(|name| unit.at.get(name)).collect())
             .or_default()
             .push(unit);
     }
-    let view = View::new(timeline.units.iter().collect(), descriptor);
-    let counterparts = layout(&timeline.units, descriptor);
+    let views = views(timeline, descriptor);
+    let names = view_names(descriptor);
+    let default = views
+        .iter()
+        .min_by_key(|view| view.rank)
+        .map_or(&[][..], |view| view.units.as_slice());
+    let counterparts = layout(default, descriptor);
     let target = &job.target;
-    let own = layout(&other.units, &left_descriptor);
+    let translate = |own: &[&Unit], placed: &[&Unit], chosen: &[&Unit]| {
+        spread(
+            levels,
+            Side {
+                structure: other,
+                views: &own_views,
+                chosen: &preferred.units,
+                units: own,
+            },
+            Side {
+                structure: timeline,
+                views: &views,
+                chosen,
+                units: placed,
+            },
+            false,
+        )
+    };
+    let own = layout(&preferred.units, &left_descriptor);
     let agree = !own.is_empty()
         && own.len() == counterparts.len()
         && own
@@ -61,6 +92,7 @@ pub(super) fn place_segments(
         let fit = |segments: &mut Vec<Segment>| {
             let key = segment_values(units[0], &left_descriptor);
             let counterpart = counterparts.get(&key)?;
+            let (translations, identities) = translate(units, counterpart, default);
             segments.push(Segment {
                 left: Some(window(&other.root, target, units, false)?),
                 right: window(&timeline.root, target, counterpart, false)?,
@@ -69,7 +101,8 @@ pub(super) fn place_segments(
                 confidence: 0,
                 close: false,
                 fitted: true,
-                identities: identify(levels, (other, units), (timeline, counterpart)),
+                translations,
+                identities,
             });
             Some(())
         };
@@ -79,19 +112,34 @@ pub(super) fn place_segments(
             }
             continue;
         }
-        let Some(aligned) = align(
-            std::slice::from_ref(&evidence),
-            &view,
-            false,
-            job.tolerance,
-            true,
-        ) else {
+        let options = views
+            .iter()
+            .filter_map(|view| {
+                align(
+                    std::slice::from_ref(&evidence),
+                    view,
+                    false,
+                    job.tolerance,
+                    true,
+                )
+                .map(|fit| Ranked {
+                    confidence: fit.confidence,
+                    distance: fit.distance,
+                    close: fit.close,
+                    rank: view.rank,
+                    units: &view.units,
+                    windows: fit.windows,
+                })
+            })
+            .collect();
+        let Ok(ranked) = choose(options, &names) else {
             if agree && fit(&mut segments).is_some() {
                 fitted += 1;
             }
             continue;
         };
-        let placed = &view.units[aligned.windows[0].clone()];
+        let placed = &ranked.units[ranked.windows[0].clone()];
+        let (translations, identities) = translate(units, placed, ranked.units);
         let (Some(left_text), Some(right)) = (
             window(&other.root, target, units, false),
             window(&timeline.root, target, placed, false),
@@ -103,10 +151,11 @@ pub(super) fn place_segments(
             right,
             units: units.len() as u64,
             open: false,
-            confidence: aligned.confidence,
+            confidence: ranked.confidence,
             close: false,
             fitted: false,
-            identities: identify(levels, (other, units), (timeline, placed)),
+            translations,
+            identities,
         });
     }
     let outcome = if segments.is_empty() {
@@ -136,7 +185,7 @@ pub(super) fn segment_values(unit: &Unit, descriptor: &TargetDescriptor) -> Vec<
 }
 
 pub(super) fn layout<'u>(
-    units: &'u [Unit],
+    units: &[&'u Unit],
     descriptor: &TargetDescriptor,
 ) -> BTreeMap<Vec<String>, Vec<&'u Unit>> {
     let mut layout = BTreeMap::<Vec<String>, Vec<&Unit>>::new();

@@ -54,9 +54,13 @@ pub fn conformance(sources: &'static [SourceDefinition]) {
                     let mut unique = BTreeSet::new();
                     for unit in structure.units {
                         assert_eq!(unit.at.len(), description.dimensions.len());
-                        for (name, _) in description.dimensions {
+                        for (name, role) in description.dimensions {
                             let value = &unit.at[&name.parse::<Identifier>()?];
-                            assert_eq!(value.parse::<i64>()?.to_string(), *value);
+                            if *role != DimensionRole::View {
+                                assert_eq!(value.parse::<i64>()?.to_string(), *value);
+                            } else {
+                                assert!(!value.trim().is_empty());
+                            }
                         }
                         assert!(
                             unique.insert(unit.at),

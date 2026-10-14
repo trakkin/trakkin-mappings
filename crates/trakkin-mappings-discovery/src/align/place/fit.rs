@@ -1,13 +1,76 @@
 use std::{cmp::Reverse, collections::BTreeSet, ops::Range};
 
-use crate::align::evidence::{Evidence, View, median};
+use trakkin_mappings_language::Identifier;
+use trakkin_mappings_source::projection::Unit;
+
+use crate::align::{
+    Outcome,
+    evidence::{Evidence, View, median},
+};
 
 pub(super) const CLOSE: i64 = 1;
 
+pub(super) struct Ranked<'u> {
+    pub confidence: i64,
+    pub distance: i64,
+    pub close: bool,
+    pub rank: usize,
+    pub units: &'u [&'u Unit],
+    pub windows: Vec<Range<usize>>,
+}
+
+#[derive(Eq, PartialEq)]
+pub(super) enum Identity<'u> {
+    Native(&'u str),
+    Placed(Option<&'u str>, Vec<(&'u Identifier, &'u String)>),
+}
+
 pub(super) struct Fit {
     pub confidence: i64,
+    pub distance: i64,
     pub windows: Vec<Range<usize>>,
     pub close: bool,
+}
+
+pub(super) fn choose<'u>(
+    mut options: Vec<Ranked<'u>>,
+    views: &[Identifier],
+) -> Result<Ranked<'u>, Outcome> {
+    options
+        .sort_unstable_by_key(|option| (Reverse(option.confidence), option.distance, option.rank));
+    let mut options = options.into_iter();
+    let best = options.next().ok_or(Outcome::Unaligned)?;
+    let chosen = selected(best.units, &best.windows, views);
+    if options
+        .take_while(|option| {
+            (option.confidence, option.distance) == (best.confidence, best.distance)
+        })
+        .any(|option| selected(option.units, &option.windows, views) != chosen)
+    {
+        return Err(Outcome::Ambiguous);
+    }
+    Ok(best)
+}
+
+pub(super) fn selected<'u>(
+    units: &[&'u Unit],
+    windows: &[Range<usize>],
+    views: &[Identifier],
+) -> Vec<Identity<'u>> {
+    windows
+        .iter()
+        .flat_map(|range| &units[range.clone()])
+        .map(|unit| match &unit.reference {
+            Some(reference) => Identity::Native(reference.as_str()),
+            None => Identity::Placed(
+                unit.details.date.as_deref(),
+                unit.at
+                    .iter()
+                    .filter(|(name, _)| !views.contains(name))
+                    .collect(),
+            ),
+        })
+        .collect()
 }
 
 pub(super) fn agreement(run: &Evidence, view: &View<'_>, start: usize) -> i64 {
@@ -37,6 +100,7 @@ pub(super) fn align(
     }
     let mut starts: Option<BTreeSet<usize>> = None;
     let mut anchored = 0;
+    let mut distance = 0;
     let mut close = true;
     let mut offset = 0;
     for run in runs {
@@ -78,6 +142,7 @@ pub(super) fn align(
                 .collect();
             if !closest.1.is_empty() {
                 close &= closest.0.0 <= CLOSE;
+                distance = distance.max(closest.0.0);
                 starts = Some(match starts {
                     Some(previous) => closest.1.intersection(&previous).copied().collect(),
                     None => closest.1,
@@ -144,6 +209,7 @@ pub(super) fn align(
     }
     Some(Fit {
         confidence: anchored + agreed.min(15),
+        distance: if anchored > 0 { distance } else { i64::MAX },
         windows,
         close: close && anchored > 0,
     })

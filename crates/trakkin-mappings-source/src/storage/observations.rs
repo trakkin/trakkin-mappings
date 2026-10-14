@@ -388,7 +388,7 @@ mod tests {
         let commit = |writer: &mut PostgresStore, updates: Vec<(&str, Value, Value)>| {
             publish(writer, &updates)
         };
-        let show = |name: &str| json!({"id":1,"kind":"series","title":name,"first_date":"2025-01-01","parts":[2]});
+        let show = |name: &str| json!({"id":1,"kind":"programme","title":name,"first_date":"2025-01-01","parts":[2]});
         let season = |second: &str| {
             json!({"id":2,"kind":"part","number":1,"episodes":[
                 {"id":3,"number":1,"date":"2025-01-01"},

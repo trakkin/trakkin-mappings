@@ -65,6 +65,7 @@ impl Kind {
         TargetDescriptor {
             dimensions: &self.dimension,
             comparable: self.regular(),
+            views: &[],
             extras: &[],
         }
     }

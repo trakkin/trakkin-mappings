@@ -90,6 +90,7 @@ impl Projection for NativeProjection {
         ((kind, target) == ("anime", "episode")).then_some(TargetDescriptor {
             dimensions: &[("episode", DimensionRole::Ordinal)],
             comparable: true,
+            views: &[],
             extras: &[],
         })
     }

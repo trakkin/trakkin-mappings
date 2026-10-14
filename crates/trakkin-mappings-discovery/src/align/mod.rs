@@ -41,6 +41,7 @@ pub enum Outcome {
     Unavailable,
     Unnumbered,
     Unaligned,
+    Ambiguous,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -386,11 +387,12 @@ fn emit(
     placement: &Placement,
 ) -> Vec<Claim> {
     let word = |word: &str| Argument::Identifier(word.parse().expect("evidence identifier"));
-    let evidence = |segment: &Segment| {
+    let evidence = |segment: &Segment, translated: bool| {
         std::iter::once(Argument::Identifier(origin.rule.name.clone()))
             .chain(origin.fields.iter().cloned())
             .chain(job.related.then(|| word("related")))
             .chain(segment.fitted.then(|| word("numbering")))
+            .chain(translated.then(|| word("translated")))
             .collect::<Arc<[_]>>()
     };
     let mut claims = Vec::new();
@@ -428,13 +430,13 @@ fn emit(
                     || identity.right != quote(catalog.rows[origin.b].reference.as_str())
             })
             .collect::<Vec<_>>();
-        let bundle = (!identities.is_empty())
+        let bundle = (!segment.translations.is_empty() || !identities.is_empty())
             .then(|| Arc::<str>::from(format!("{left} <=> {}", segment.right)));
-        let claim = |left: String, right: String, follows: bool| Claim {
+        let claim = |left: String, right: String, translated: bool, follows: bool| Claim {
             a,
             b: job.container,
             rule: rule.clone(),
-            fields: evidence(segment),
+            fields: evidence(segment, translated),
             tier,
             priority: rule.priority + segment.confidence - i64::from(job.related),
             extent: Extent::Statement {
@@ -445,9 +447,22 @@ fn emit(
             bundle: bundle.clone(),
             follows,
         };
-        claims.push(claim(left.clone(), segment.right.clone(), false));
+        claims.push(claim(left.clone(), segment.right.clone(), false, false));
+        for translation in &segment.translations {
+            claims.push(claim(
+                translation.left.clone(),
+                translation.right.clone(),
+                true,
+                false,
+            ));
+        }
         for identity in identities {
-            claims.push(claim(identity.left.clone(), identity.right.clone(), true));
+            claims.push(claim(
+                identity.left.clone(),
+                identity.right.clone(),
+                false,
+                true,
+            ));
         }
     }
     claims
@@ -540,8 +555,8 @@ mod tests {
     }
 
     #[test]
-    fn identities_share_their_placement_bundle() {
-        use place::Identity;
+    fn translations_and_identities_share_their_placement_bundle() {
+        use place::Translation;
         let catalog = Catalog::new(vec![
             item("a://show/1", Shape::Run, Some(2)),
             item("b://series/1", Shape::Container, Some(4)),
@@ -572,15 +587,22 @@ mod tests {
             outcome: Outcome::Aligned,
             segments: vec![Segment {
                 left: None,
-                right: "b://series/1 :: episode(season=\"1\", episode=1..2)".into(),
+                right: "b://series/1 :: episode(order=\"official\", season=\"1\", episode=1..2)"
+                    .into(),
                 units: 2,
                 open: false,
                 confidence: 1,
                 close: true,
                 fitted: false,
-                identities: vec![Identity {
+                identities: vec![Translation {
                     left: "a://show/1".into(),
-                    right: "b://series/1 :: season(season=1)".into(),
+                    right: "b://series/1 :: season(order=\"official\", season=1)".into(),
+                }],
+                translations: vec![Translation {
+                    left: "a://show/1 :: episode(episode=1..2)".into(),
+                    right:
+                        "b://series/1 :: episode(order=\"absolute\", season=\"1\", episode=5..6)"
+                            .into(),
                 }],
             }],
             unavailable: Vec::new(),
@@ -596,9 +618,10 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(claims.len(), 2);
+        assert_eq!(claims.len(), 3);
         assert_eq!(words(&claims[0]), ["match"]);
-        assert_eq!(words(&claims[1]), ["match"]);
+        assert_eq!(words(&claims[1]), ["match", "translated"]);
+        assert_eq!(words(&claims[2]), ["match"]);
         assert!(
             claims[0].bundle.is_some()
                 && claims.iter().all(|claim| claim.bundle == claims[0].bundle)

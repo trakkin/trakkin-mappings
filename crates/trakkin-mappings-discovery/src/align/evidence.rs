@@ -1,7 +1,10 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::NaiveDate;
-use trakkin_mappings_source::projection::{TargetDescriptor, Unit, matching_title};
+use trakkin_mappings_language::Identifier;
+use trakkin_mappings_source::projection::{
+    DimensionRole, Structure, TargetDescriptor, Unit, matching_title,
+};
 
 const DISTINCTIVE: usize = 4;
 
@@ -17,6 +20,7 @@ pub(super) struct View<'u> {
     pub dates: Vec<Option<NaiveDate>>,
     pub titles: Vec<BTreeSet<String>>,
     pub extras: Vec<bool>,
+    pub rank: usize,
 }
 
 impl Evidence {
@@ -68,7 +72,7 @@ impl Evidence {
 }
 
 impl<'u> View<'u> {
-    pub fn new(units: Vec<&'u Unit>, descriptor: &TargetDescriptor) -> Self {
+    pub fn new(units: Vec<&'u Unit>, descriptor: &TargetDescriptor, rank: usize) -> Self {
         let titles = units
             .iter()
             .map(|unit| {
@@ -90,6 +94,7 @@ impl<'u> View<'u> {
                 .map(|unit| descriptor.extra(&unit.at))
                 .collect(),
             units,
+            rank,
         }
     }
 }
@@ -116,6 +121,43 @@ fn distinctive(titles: Vec<BTreeSet<String>>) -> Vec<BTreeSet<String>> {
                 })
                 .collect()
         })
+        .collect()
+}
+
+pub(super) fn views<'u>(timeline: &'u Structure, descriptor: &TargetDescriptor) -> Vec<View<'u>> {
+    let names = descriptor
+        .dimensions
+        .iter()
+        .filter(|(_, role)| *role == DimensionRole::View)
+        .map(|(name, _)| name.parse::<Identifier>().expect("view dimension"))
+        .collect::<Vec<_>>();
+    let mut grouped = BTreeMap::<Vec<Option<&String>>, Vec<&Unit>>::new();
+    for unit in &timeline.units {
+        grouped
+            .entry(names.iter().map(|name| unit.at.get(name)).collect())
+            .or_default()
+            .push(unit);
+    }
+    grouped
+        .into_iter()
+        .map(|(view, units)| {
+            let rank = view
+                .iter()
+                .flatten()
+                .map(|value| descriptor.view_rank(value))
+                .min()
+                .unwrap_or_default();
+            View::new(units, descriptor, rank)
+        })
+        .collect()
+}
+
+pub(super) fn view_names(descriptor: &TargetDescriptor) -> Vec<Identifier> {
+    descriptor
+        .dimensions
+        .iter()
+        .filter(|(_, role)| *role == DimensionRole::View)
+        .map(|(name, _)| name.parse().expect("view dimension"))
         .collect()
 }
 
@@ -156,15 +198,16 @@ mod tests {
         let descriptor = TargetDescriptor {
             dimensions: &[],
             comparable: true,
+            views: &[],
             extras: &[],
         };
-        let view = View::new(timeline.iter().collect(), &descriptor);
+        let view = View::new(timeline.iter().collect(), &descriptor, 0);
         assert!(view.titles.iter().all(|titles| titles.is_empty()));
         let timeline = [
             unit(1, &["Episode 1", "Runaway Kuro"]),
             unit(2, &["Episode 2"]),
         ];
-        let view = View::new(timeline.iter().collect(), &descriptor);
+        let view = View::new(timeline.iter().collect(), &descriptor, 0);
         assert_eq!(
             view.titles
                 .iter()
