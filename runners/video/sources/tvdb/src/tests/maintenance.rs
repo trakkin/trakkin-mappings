@@ -1,12 +1,14 @@
 use serde_json::json;
 use trakkin_mappings_source::{
-    SyncOptions,
+    SyncOptions, TaskDescriptor,
     storage::PostgresStore,
     sync,
     testing::{Database, reply, server},
 };
 
-use super::fixtures::{missing_record, routed_fixture};
+use super::fixtures::{
+    missing_record, ordered_fixture, routed_fixture, seed_two_series, series_fixture,
+};
 use crate::Tvdb;
 
 #[test]
@@ -40,6 +42,10 @@ fn deleted_children_retain_known_parent_metadata_after_a_current_lookup() {
             json!({"status":"success","data":[{"recordType":"episodes","recordId":10,"methodInt":3}],"links":{"next":null}}),
         ),
         missing_record("/episodes/10/extended"),
+        reply(
+            "/series/1/extended",
+            json!({"status":"success","data":{"id":1,"defaultSeasonType":1,"seasonTypes":[],"seasons":[]}}),
+        ),
     ]);
     let mut provider =
         Tvdb::with_fixture_endpoint("fixture".into(), None, &domains, &endpoint).unwrap();
@@ -57,6 +63,123 @@ fn deleted_children_retain_known_parent_metadata_after_a_current_lookup() {
     assert!(record.deleted);
     assert_eq!(record.metadata["parent"], "series:1");
     assert!(store.parents(&["episode:10".into()]).unwrap().is_empty());
+}
+
+#[test]
+fn queued_deletion_refreshes_a_parent_learned_after_discovery() {
+    let database = Database::start();
+    let domains = ["series", "episode"];
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", &domains).unwrap();
+    seed_two_series(&mut store);
+    let unrelated = store.get("series:2").unwrap().unwrap();
+    store.begin().unwrap();
+    let state = store.state().unwrap();
+    store
+        .capture(
+            &state,
+            "queued-before-parent-was-known",
+            &[trakkin_mappings_source::WorkRequest {
+                root: "episode:99".into(),
+                descriptor: TaskDescriptor {
+                    binding: trakkin_mappings_source::ParentBinding {
+                        resolve_parent: true,
+                        ..Default::default()
+                    },
+                    stage: Some(json!({"stage":"update","fingerprint":"fixture",
+                        "deletion":{"record":{"recordId":99,"methodInt":3},"parent":null}})),
+                    ..TaskDescriptor::default()
+                },
+            }],
+        )
+        .unwrap();
+    store
+        .remember_parent_hints(&[("episode:99".into(), "series:1".into())])
+        .unwrap();
+    store.finish().unwrap();
+
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?",
+            json!({"status":"success","data":[],"links":{"next":null}}),
+        ),
+        missing_record("/episodes/99/extended"),
+        reply(
+            "/series/1/extended?short=true",
+            json!({"status":"success","data":series_fixture(1,"official",json!([]))}),
+        ),
+        reply(
+            "/series/1/episodes/official?page=0",
+            ordered_fixture(1, json!([])),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &domains, &endpoint).unwrap();
+    let run = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        100001,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(run.report.complete);
+    let deleted = store.get("episode:99").unwrap().unwrap();
+    assert!(deleted.deleted);
+    assert_eq!(deleted.metadata["parent"], "series:1");
+    assert!(store.parents(&["episode:99".into()]).unwrap().is_empty());
+    let unchanged = store.get("series:2").unwrap().unwrap();
+    assert_eq!(unrelated.metadata, unchanged.metadata);
+}
+
+#[test]
+fn series_only_maintenance_uses_acquisition_hints_for_season_deletions() {
+    let database = Database::start();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), "com.thetvdb", &["series"]).unwrap();
+    seed_two_series(&mut store);
+    assert_eq!(
+        store.parent_hints(&["season:20".into()]).unwrap()["season:20"],
+        "series:1"
+    );
+    let untouched = store.get("series:2").unwrap().unwrap();
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?",
+            json!({"status":"success","data":[{"recordType":"seasons","recordId":20,"methodInt":3}],"links":{"next":null}}),
+        ),
+        missing_record("/seasons/20"),
+        reply(
+            "/series/1/extended?short=true",
+            json!({"status":"success","data":series_fixture(1,"official",json!([]))}),
+        ),
+        reply(
+            "/series/1/episodes/official?page=0",
+            ordered_fixture(1, json!([])),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+    let run = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        100001,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(run.report.complete);
+    assert_eq!(run.report.requests, 4);
+    assert_eq!(
+        store.get("series:1").unwrap().unwrap().payload["series"]["seasons"],
+        json!([])
+    );
+    let retained = store.get("series:2").unwrap().unwrap();
+    assert_eq!(retained.payload, untouched.payload);
+    assert_eq!(retained.metadata, untouched.metadata);
 }
 
 #[test]
@@ -198,4 +321,66 @@ fn maintenance_uses_current_records_when_older_deletions_arrive_on_later_pages()
         let current = store.get("movie:1").unwrap().unwrap();
         assert_eq!(current.payload, json!({"id":1,"name":"Current"}));
     }
+}
+
+#[test]
+fn confirmed_child_deletions_refresh_stored_and_event_parents() {
+    let database = Database::start();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), "com.thetvdb", &["series"]).unwrap();
+    seed_two_series(&mut store);
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?since=96400&page=0",
+            json!({"status":"success","data":[
+                {"recordType":"episodes","recordId":10,"seriesId":2,"methodInt":3}
+            ],"links":{"next":null}}),
+        ),
+        missing_record("/episodes/10/extended"),
+        reply(
+            "/series/1/extended?short=true",
+            json!({"status":"success","data":series_fixture(1,"official",json!([]))}),
+        ),
+        reply(
+            "/series/2/extended?short=true",
+            json!({"status":"success","data":series_fixture(2,"official",json!([{"id":40,"number":1,"type":{"id":1,"type":"official"}}]))}),
+        ),
+        reply(
+            "/series/1/episodes/official?page=0",
+            ordered_fixture(1, json!([])),
+        ),
+        reply(
+            "/series/2/episodes/official?page=0",
+            ordered_fixture(
+                2,
+                json!([{"id":30,"seriesId":2,"seasonNumber":1,"number":1}]),
+            ),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+    let run = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        100001,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(run.report.complete);
+    assert_eq!(run.report.requests, 6);
+    assert_eq!(
+        store.parent_hints(&["episode:10".into()]).unwrap()["episode:10"],
+        "series:1"
+    );
+    assert_eq!(
+        store.get("series:1").unwrap().unwrap().payload["episode_orders"]["official"],
+        json!([])
+    );
+    assert_eq!(
+        store.get("series:2").unwrap().unwrap().payload["episode_orders"]["official"][0]["id"],
+        30
+    );
 }

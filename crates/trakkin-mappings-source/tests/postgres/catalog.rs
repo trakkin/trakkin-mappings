@@ -33,6 +33,12 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
             ("episode:2", json!({}), json!({"parent":"media:1"})),
         ],
     );
+    writer
+        .remember_parent_hints(&[
+            ("episode:2".into(), "media:other".into()),
+            ("episode:3".into(), "media:1".into()),
+        ])
+        .unwrap();
     writer.finish().unwrap();
     let mut other = reopen(&db, "test.other", &["media"]);
     other.begin().unwrap();

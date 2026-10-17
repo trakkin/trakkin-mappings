@@ -89,6 +89,7 @@ pub struct WorkRequest {
 pub struct Acquired {
     pub records: Vec<Snapshot>,
     pub tasks: Vec<TaskRequest>,
+    pub related: Vec<WorkRequest>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -100,6 +101,8 @@ pub struct Acquired {
     pub verified_at: Option<i64>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub retained: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    pub parents: Vec<(String, String)>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -183,6 +186,10 @@ pub trait Source {
             .iter()
             .flat_map(|piece| piece.records.clone())
             .collect())
+    }
+
+    fn parent_domain(&self, _key: &str) -> Option<&str> {
+        None
     }
 
     fn membership_scope(

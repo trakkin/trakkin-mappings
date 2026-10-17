@@ -11,6 +11,18 @@ use sqlx::{Row, types::Json};
 use super::{PostgresStore, postgres::SAVE_STATE};
 use crate::{Acquired, TaskDescriptor, WorkRequest};
 
+const SAVE_PARENT_HINTS: &str =
+    "INSERT INTO ingestion.acquisition_parent_hints AS current(source,key,parent)
+             SELECT $1,key,parent FROM jsonb_to_recordset($2) incoming(key text,parent text)
+             ON CONFLICT(source,key) DO UPDATE SET parent=EXCLUDED.parent
+             WHERE current.parent IS DISTINCT FROM EXCLUDED.parent";
+
+#[derive(Default)]
+pub(crate) struct AcquisitionContext {
+    pub metadata: Value,
+    pub parent_hint: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Task {
     pub root: String,
@@ -48,6 +60,23 @@ struct Outstanding {
     frozen: bool,
 }
 
+fn parent_hint_document(hints: &[(String, String)]) -> Result<Value> {
+    let mut incoming = BTreeMap::new();
+    for (key, parent) in hints {
+        ensure!(
+            !key.is_empty() && !parent.is_empty(),
+            "Empty acquisition parent hint"
+        );
+        incoming.insert(key, parent);
+    }
+    Ok(Value::Array(
+        incoming
+            .into_iter()
+            .map(|(key, parent)| json!({"key":key,"parent":parent}))
+            .collect(),
+    ))
+}
+
 impl QueuedRequirement {
     fn merged(mut self, next: Self) -> Self {
         self.token = next.token;
@@ -59,7 +88,10 @@ impl QueuedRequirement {
 impl Outstanding {
     fn plan(self, incoming: QueuedRequirement) -> Option<(QueuedRequirement, bool)> {
         if !self.pending {
-            return (self.current != incoming).then_some((incoming, false));
+            let covered = incoming.descriptor.trigger.parent_refresh
+                && self.current.token == incoming.token
+                && self.current.descriptor.covers(&incoming.descriptor);
+            return (!covered && self.current != incoming).then_some((incoming, false));
         }
         let mut incoming = incoming;
         let conflict = self
@@ -99,6 +131,16 @@ impl PostgresStore {
         token: &str,
         work: &[WorkRequest],
     ) -> Result<()> {
+        self.capture_page(state, token, work, &[])
+    }
+
+    pub(crate) fn capture_page(
+        &mut self,
+        state: &impl Serialize,
+        token: &str,
+        work: &[WorkRequest],
+        parent_hints: &[(String, String)],
+    ) -> Result<()> {
         ensure!(
             self.locked,
             "Acquire the source writer lock before capturing work"
@@ -135,6 +177,12 @@ impl PostgresStore {
                     WHERE task.source=work.source AND task.scope=work.scope AND task.root=work.root)";
         let checkpoint = SAVE_STATE;
         let mut transaction = self.client.transaction()?;
+        if !parent_hints.is_empty() {
+            transaction.execute(
+                SAVE_PARENT_HINTS,
+                &[&self.source, &parent_hint_document(parent_hints)?],
+            )?;
+        }
         let mut incoming = BTreeMap::<String, TaskDescriptor>::new();
         for request in work {
             ensure!(!request.root.is_empty(), "Empty acquisition root");
@@ -497,5 +545,62 @@ impl PostgresStore {
     pub fn selected(&self, key: &str) -> bool {
         key.split_once(':')
             .is_some_and(|(domain, _)| self.domains.iter().any(|selected| selected == domain))
+    }
+
+    pub fn parent_hints(&mut self, keys: &[String]) -> Result<BTreeMap<String, String>> {
+        ensure!(keys.len() <= 1000, "Parent hint lookup exceeds 1000 keys");
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let statement = "SELECT key,parent FROM ingestion.acquisition_parent_hints WHERE source=$1 AND key=ANY($2)";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &keys])?
+            .into_iter()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect())
+    }
+
+    pub fn remember_parent_hints(&mut self, hints: &[(String, String)]) -> Result<()> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before remembering parent hints"
+        );
+        if !hints.is_empty() {
+            self.client.execute(
+                SAVE_PARENT_HINTS,
+                &[&self.source, &parent_hint_document(hints)?],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn acquisition_contexts(
+        &mut self,
+        keys: &[String],
+    ) -> Result<BTreeMap<String, AcquisitionContext>> {
+        ensure!(keys.len() <= 1000, "Acquisition lookup exceeds 1000 keys");
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let statement = "SELECT keys.key,COALESCE(current.metadata,'{}'::jsonb),hint.parent
+             FROM unnest($2::text[]) keys(key)
+             LEFT JOIN ingestion.current_records current ON current.source=$1 AND current.key=keys.key
+             LEFT JOIN ingestion.acquisition_parent_hints hint ON hint.source=$1 AND hint.key=keys.key
+             WHERE current.key IS NOT NULL OR hint.key IS NOT NULL";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &keys])?
+            .into_iter()
+            .map(|row| {
+                (
+                    row.get(0),
+                    AcquisitionContext {
+                        metadata: row.get(1),
+                        parent_hint: row.get(2),
+                    },
+                )
+            })
+            .collect())
     }
 }

@@ -4,7 +4,7 @@ mod pipeline;
 
 use std::time::{Duration, Instant};
 
-use self::completion::task_metadata;
+use self::completion::{parent_work, task_metadata};
 use super::*;
 use crate::{TaskDescriptor, WorkRequest, storage::Task};
 
@@ -203,15 +203,14 @@ pub(super) fn sync(
                     .collect();
                 let mut discovered_domains = active.domains.clone();
                 let mut work = Vec::new();
+                let mut parent_hints = Vec::new();
                 for chunk in changes.chunks(BATCH_SIZE) {
                     let keys: Vec<_> = chunk.iter().map(|change| change.key().to_owned()).collect();
-                    let mut entries = storage.entries(&keys)?;
+                    let mut contexts = storage.acquisition_contexts(&keys)?;
                     for change in chunk {
                         let key = change.key();
-                        let mut supplied = entries
-                            .remove(key)
-                            .map(|entry| task_metadata(entry.metadata))
-                            .unwrap_or_default();
+                        let context = contexts.remove(key).unwrap_or_default();
+                        let mut supplied = task_metadata(context.metadata);
                         let fresh = match &change.action {
                             Discovery::Acquire { task } => task.as_ref().clone(),
                             Discovery::Absent { evidence } => TaskDescriptor {
@@ -226,7 +225,38 @@ pub(super) fn sync(
                                 "Unexpected inline observation for hierarchical acquisition"
                             ),
                         };
+                        let tracks_parent = provider.parent_domain(key).is_some();
+                        let mut old_parents = BTreeSet::new();
+                        if tracks_parent {
+                            old_parents.extend(
+                                supplied.parent.iter().chain(&context.parent_hint).cloned(),
+                            );
+                            supplied.binding.previous_parents = Some(old_parents.clone());
+                            supplied.parent = supplied.parent.or(context.parent_hint);
+                        }
+                        let absent = fresh.observation.deletion.is_some();
                         supplied.apply_observation(&fresh);
+                        if tracks_parent && let Some(parent) = &supplied.parent {
+                            old_parents.remove(parent);
+                            let reason =
+                                (!old_parents.is_empty()).then(|| format!("{key}:{parent}"));
+                            if fresh.parent.is_some() || absent {
+                                for target in std::iter::once(parent.clone()).chain(old_parents) {
+                                    let mut request = parent_work(target, key, reason.as_deref());
+                                    request.descriptor.observation.observed_at =
+                                        supplied.observation.observed_at;
+                                    work.push(request);
+                                }
+                            }
+                            if let Some(parent) = &fresh.parent {
+                                parent_hints.push((key.to_owned(), parent.clone()));
+                            }
+                            if !storage.selected(key) && (fresh.parent.is_some() || absent) {
+                                continue;
+                            }
+                        } else if tracks_parent {
+                            supplied.binding.resolve_parent = true;
+                        }
                         discovered_domains.insert(
                             provider
                                 .record_domain(key)
@@ -272,7 +302,7 @@ pub(super) fn sync(
                 };
                 execution.notify(storage, &mut next_active.report, Phase::Preparing)?;
                 let state = saved(&next_checkpoint, Some(&next_active));
-                storage.capture(&state, &next_active.id, &work)?;
+                storage.capture_page(&state, &next_active.id, &work, &parent_hints)?;
                 active = next_active;
                 checkpoint = next_checkpoint;
                 execution.pending_checked = None;

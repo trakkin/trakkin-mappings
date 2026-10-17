@@ -119,6 +119,13 @@ FROM (
 ) AS live
 WHERE parent <> '';
 
+CREATE TABLE ingestion.acquisition_parent_hints (
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    key text NOT NULL,
+    parent text NOT NULL,
+    PRIMARY KEY (source, key)
+);
+
 CREATE TABLE ingestion.sync_state (
     source text NOT NULL REFERENCES ingestion.sources (source),
     scope text NOT NULL,

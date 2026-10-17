@@ -191,7 +191,7 @@ fn preserves_merges_and_follows_next_page_without_following_its_host() {
     assert!(page.changes[0].key() == "series:1");
     let stage = page.changes[0].task().unwrap().stage.as_ref().unwrap();
     assert_eq!(stage["stage"], "update");
-    assert_eq!(stage["deletion"]["mergeToId"], 2);
+    assert_eq!(stage["deletion"]["record"]["mergeToId"], 2);
     assert!(page.changes[1].key() == "series:2");
     let end = provider
         .discover(Mode::Incremental, Some(200000), &page.next.unwrap(), 300000)
@@ -238,7 +238,7 @@ fn season_catalogue_payloads_preserve_embedded_nulls_through_full_sync() {
 }
 
 #[test]
-fn catalogue_season_records_survive_later_discovery_pages() {
+fn catalogue_season_records_and_parent_hints_survive_later_discovery_pages() {
     let season = json!({
         "id":20,"seriesId":1,"number":0,"name":"Specials",
         "type":{"id":1,"type":"official","name":"Aired Order"},
@@ -272,9 +272,14 @@ fn catalogue_season_records_survive_later_discovery_pages() {
         key: "season:20".into(),
         descriptor: page.changes[0].task().unwrap().clone(),
     };
+    assert_eq!(season_task.descriptor.parent.as_deref(), Some("series:1"));
     let page = provider
         .discover(Mode::Full, None, &page.next.unwrap(), 100)
         .unwrap();
+    assert_eq!(
+        page.changes[0].task().unwrap().parent.as_deref(),
+        Some("series:1")
+    );
     let episode_task = TaskRequest {
         key: "episode:12".into(),
         descriptor: page.changes[0].task().unwrap().clone(),
@@ -289,12 +294,14 @@ fn catalogue_season_records_survive_later_discovery_pages() {
     let episode_result = acquired[1].as_ref().unwrap();
     assert_eq!(season_result.records[0].value, Some(season));
     assert_eq!(episode_result.records[0].value, Some(episode));
-    for result in [season_result, episode_result] {
-        assert_eq!(
-            result.records[0].descriptor.parent.as_deref(),
-            Some("series:1")
-        );
-    }
+    assert_eq!(
+        season_result.parents,
+        [("season:20".into(), "series:1".into())]
+    );
+    assert_eq!(
+        episode_result.parents,
+        [("episode:12".into(), "series:1".into())]
+    );
     assert_eq!(provider.request_counter().unwrap().used(), 4);
     handle.join().unwrap();
 }

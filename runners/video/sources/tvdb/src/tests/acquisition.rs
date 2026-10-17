@@ -97,7 +97,7 @@ fn series_acquisition_resumes_saved_order_pages_after_interruption() {
 }
 
 #[test]
-fn series_snapshot_combines_paginated_orders() {
+fn series_snapshot_preserves_parents_and_unaffected_paginated_orders() {
     let episode = |number, absolute| json!({"id":12,"seriesId":1,"seasonNumber":1,"number":number,"absoluteNumber":absolute});
     let series = json!({"id":1,"name":"Fixture series","defaultSeasonType":1,"seasonTypes":[{"id":1,"type":"official"},{"id":3,"type":"absolute"}],"seasons":[{"id":20,"seriesId":1,"number":1}]});
     let expected_series = series.clone();
@@ -154,7 +154,7 @@ fn series_snapshot_combines_paginated_orders() {
 }
 
 #[test]
-fn conflicting_ordered_episodes_are_skipped_without_losing_orders() {
+fn conflicting_ordered_episodes_are_skipped_without_losing_parents_or_orders() {
     for (order, case, same_page, reversed) in [
         ("absolute", "number", false, false),
         ("absolute", "number", false, true),
@@ -323,6 +323,43 @@ fn detail_batches_overlap_and_preserve_requested_identities() {
 }
 
 #[test]
+fn series_acquisition_remembers_season_and_episode_parents() {
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/series/1/extended?short=true",
+            json!({"status":"success","data":{"id":1,"defaultSeasonType":1,
+                "seasonTypes":[{"id":1,"type":"official"}],"seasons":[{"id":20,"number":1}]}}),
+        ),
+        reply(
+            "/series/1/episodes/official?page=0",
+            json!({"status":"success","data":{"series":{"id":1},"episodes":[{"id":12,"seriesId":1}]},"links":{"next":null}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+    let series = provider
+        .acquire(&[AcquisitionRequest::new(
+            "series:1",
+            TaskRequest {
+                key: "series:1".into(),
+                descriptor: TaskDescriptor::default(),
+            },
+        )])
+        .unwrap()
+        .remove(0)
+        .unwrap();
+    assert_eq!(series.parents, [("season:20".into(), "series:1".into())]);
+    let order = provider
+        .acquire(&[AcquisitionRequest::new("series:1", series.tasks[0].clone())])
+        .unwrap()
+        .remove(0)
+        .unwrap();
+    assert_eq!(order.parents, [("episode:12".into(), "series:1".into())]);
+    handle.join().unwrap();
+}
+
+#[test]
 fn short_movie_and_series_details_decode_gzip_and_preserve_mapping_fields() {
     for (domain, path) in [("movie", "movies"), ("series", "series")] {
         let record = json!({"id":1,"name":"Fixture","aliases":[{"name":"Alias"}],
@@ -430,6 +467,34 @@ fn authentication_errors_are_reported_as_fatal() {
         assert_eq!(provider.request_counter().unwrap().used(), 2);
         handle.join().unwrap();
     }
+}
+
+#[test]
+fn a_routing_hint_cannot_supply_the_parent_of_a_live_episode() {
+    let (endpoint, server) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/episodes/10/extended",
+            json!({"status":"success","data":{"id":10}}),
+        ),
+    ]);
+    let provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series", "episode"], &endpoint)
+            .unwrap();
+    let request = AcquisitionRequest::new(
+        "episode:10",
+        TaskRequest {
+            key: "episode:10".into(),
+            descriptor: TaskDescriptor {
+                parent: Some("series:1".into()),
+                ..TaskDescriptor::default()
+            },
+        },
+    );
+    let acquired = provider.acquire_task(&request).unwrap();
+    server.join().unwrap();
+    assert!(acquired.records[0].descriptor.parent.is_none());
+    assert!(acquired.parents.is_empty());
 }
 
 #[test]

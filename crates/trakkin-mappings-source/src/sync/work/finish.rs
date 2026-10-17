@@ -1,4 +1,4 @@
-use super::Execution;
+use super::{Execution, completion::parent_work};
 use crate::{Snapshot, TaskDescriptor, storage::RootCompletion, sync::*};
 
 pub(super) fn finalize(
@@ -16,6 +16,9 @@ pub(super) fn finalize(
         let mut pending = Vec::new();
         let mut pending_keys = BTreeSet::new();
         let mut retained_keys = BTreeSet::new();
+        let mut related = Vec::new();
+        let mut parent_hints = Vec::new();
+        let mut moved_links = Vec::new();
         let mut completions = Vec::with_capacity(ready.len());
         for completed in &ready {
             let (root, generation) = (&completed.key, completed.generation);
@@ -24,6 +27,18 @@ pub(super) fn finalize(
                 root: root.clone(),
                 generation,
             });
+            for piece in &pieces {
+                related.extend(piece.related.iter().cloned().map(|mut request| {
+                    request.descriptor.trigger.parent_refresh = true;
+                    request
+                }));
+                for (child, parent) in &piece.parents {
+                    parent_hints.push((child.clone(), parent.clone()));
+                    if child == root && provider.parent_domain(child).is_some() {
+                        moved_links.push((child.clone(), parent.clone()));
+                    }
+                }
+            }
             let mut retained: BTreeSet<_> = pieces
                 .iter()
                 .flat_map(|piece| piece.retained.iter().cloned())
@@ -89,6 +104,21 @@ pub(super) fn finalize(
                 pending.push(snapshot);
             }
         }
+        let keys: Vec<_> = moved_links.iter().map(|(child, _)| child.clone()).collect();
+        let previous = storage.parent_hints(&keys)?;
+        for (child, parent) in moved_links {
+            if let Some(old) = previous.get(&child).filter(|old| **old != parent) {
+                let reason = format!("{child}:{parent}");
+                related.push(parent_work(old.clone(), &child, Some(&reason)));
+                related.push(parent_work(parent, &child, Some(&reason)));
+            }
+        }
+        if !related.is_empty() {
+            storage.capture(&saved(checkpoint, Some(active)), &active.id, &related)?;
+        }
+        for chunk in parent_hints.chunks(BATCH_SIZE) {
+            storage.remember_parent_hints(chunk)?;
+        }
         commit_snapshots(provider, storage, checkpoint, active, execution, &pending)?;
         for keys in retained_keys
             .into_iter()
@@ -125,7 +155,7 @@ pub(super) fn commit_snapshots(
         };
         for snapshot in chunk {
             let entry = entries.get(&snapshot.key);
-            if snapshot.descriptor.require_current_parent {
+            if snapshot.descriptor.binding.require_current_parent {
                 let parent = snapshot
                     .descriptor
                     .parent

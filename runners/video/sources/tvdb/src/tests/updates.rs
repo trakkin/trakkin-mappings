@@ -1,12 +1,12 @@
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Discovered, Mode, Source, SyncOptions,
+    AcquisitionRequest, Discovered, Mode, Source, SyncOptions, TaskRequest,
     storage::PostgresStore,
     sync,
     testing::{Database, reply, server},
 };
 
-use super::fixtures::seed_two_series;
+use super::fixtures::{ordered_fixture, routed_fixture, seed_two_series, series_fixture};
 use crate::Tvdb;
 
 #[test]
@@ -67,7 +67,7 @@ fn movie_only_incremental_updates_use_plural_type_filter() {
 }
 
 #[test]
-fn child_updates_refresh_their_series() {
+fn child_updates_defer_parent_resolution_until_acquisition() {
     let (endpoint, handle) = server(vec![
         reply("/login", json!({"data":{"token":"fixture"}})),
         reply(
@@ -83,13 +83,16 @@ fn child_updates_refresh_their_series() {
     let page = provider
         .discover(Mode::Incremental, Some(100000), &Value::Null, 200000)
         .unwrap();
-    assert_eq!(page.changes.len(), 1);
-    assert_eq!(page.changes[0].key(), "series:1");
+    assert!(page.changes[0].key() == "episode:12");
+    assert!(page.changes[1].key() == "season:20");
+    let stage = page.changes[0].task().unwrap().stage.as_ref().unwrap();
+    assert_eq!(stage["stage"], "update");
+    assert_eq!(stage["deletion"]["parent"], "series:1");
     handle.join().unwrap();
 }
 
 #[test]
-fn multi_domain_updates_coalesce_child_events() {
+fn multi_domain_updates_coalesce_child_events_and_preserve_parent_hints() {
     let (endpoint, handle) = server(vec![
         reply("/login", json!({"data":{"token":"fixture"}})),
         reply(
@@ -111,11 +114,31 @@ fn multi_domain_updates_coalesce_child_events() {
     let page = provider
         .discover(Mode::Incremental, Some(100000), &Value::Null, 200000)
         .unwrap();
-    let keys: Vec<_> = page.changes.iter().map(|change| change.key()).collect();
-    assert_eq!(keys, ["episode:12", "season:20", "series:1"]);
+    assert!(
+        page.changes
+            .iter()
+            .any(|change| change.key() == "episode:12")
+    );
+    assert_eq!(
+        page.changes
+            .iter()
+            .filter(|change| change.key() == "season:20")
+            .count(),
+        1
+    );
     let stage = page.changes[0].task().unwrap().stage.as_ref().unwrap();
     assert_eq!(stage["stage"], "update");
-    assert_eq!(stage["deletion"]["recordId"], 12);
+    assert_eq!(stage["deletion"]["parent"], "series:1");
+    assert!(
+        page.changes
+            .iter()
+            .find(|change| change.key() == "season:20")
+            .unwrap()
+            .task()
+            .unwrap()
+            .parent
+            .is_none()
+    );
     handle.join().unwrap();
 }
 
@@ -154,5 +177,156 @@ fn quiet_updates_do_not_reacquire_old_series() {
         let record = store.get(&format!("series:{series}")).unwrap().unwrap();
         assert_eq!(record.payload, before.payload);
         assert_eq!(record.revision, before.revision);
+    }
+}
+
+#[test]
+fn moved_children_refresh_both_series_with_and_without_update_parent_hints() {
+    for (domain, method) in [("episode", 2), ("season", 2), ("episode", 3)] {
+        let database = Database::start();
+        let mut store =
+            PostgresStore::connect(database.url.as_str(), "com.thetvdb", &["series"]).unwrap();
+        seed_two_series(&mut store);
+        let update = if domain == "episode" {
+            let hint = if method == 3 { 1 } else { 2 };
+            json!({"recordType":"episodes","recordId":10,"seriesId":hint,"methodInt":method})
+        } else {
+            json!({"recordType":"seasons","recordId":20,"methodInt":2})
+        };
+        let seasons = if domain == "season" {
+            json!([{"id":40,"number":1,"type":{"id":1,"type":"official"}},{"id":20,"number":2,"type":{"id":1,"type":"official"}}])
+        } else {
+            json!([{"id":40,"number":1,"type":{"id":1,"type":"official"}}])
+        };
+        let mut routes = vec![
+            ("/login", json!({"data":{"token":"fixture"}})),
+            (
+                "/updates?since=96400&page=0",
+                json!({"status":"success","data":[update],"links":{"next":null}}),
+            ),
+            (
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series_fixture(1,"official",json!([]))}),
+            ),
+            (
+                "/series/2/extended?short=true",
+                json!({"status":"success","data":series_fixture(2,"official",seasons)}),
+            ),
+            (
+                "/series/1/episodes/official?page=0",
+                ordered_fixture(1, json!([])),
+            ),
+            (
+                "/series/2/episodes/official?page=0",
+                ordered_fixture(
+                    2,
+                    json!([{"id":10,"seriesId":2,"seasonNumber":1,"number":2},{"id":30,"seriesId":2,"seasonNumber":1,"number":1}]),
+                ),
+            ),
+        ];
+        if domain == "season" {
+            routes.push(("/seasons/20",json!({"status":"success","data":{"id":20,"seriesId":2,"number":2,"type":{"id":1,"type":"official"}}})));
+        } else if method == 3 {
+            routes.push(("/episodes/10/extended",json!({"status":"success","data":{"id":10,"seriesId":2,"seasonNumber":1,"number":2}})));
+        }
+        let (endpoint, finish, handle) = routed_fixture(routes);
+        let mut provider =
+            Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+        let result = sync(
+            &mut provider,
+            &mut store,
+            SyncOptions::default(),
+            100001,
+            |_, _| {},
+        );
+        finish.send(()).unwrap();
+        let requests = handle.join().unwrap();
+        let run = result.unwrap();
+        assert!(run.report.complete, "domain={domain}");
+        for series in [1, 2] {
+            assert_eq!(
+                requests
+                    .iter()
+                    .filter(|path| **path == format!("/series/{series}/extended?short=true"))
+                    .count(),
+                1,
+                "Each affected series should be acquired once: domain={domain}, requests={requests:?}"
+            );
+        }
+        if domain == "season" {
+            assert!(requests.iter().any(|path| path == "/seasons/20"));
+        } else if method == 3 {
+            assert!(requests.iter().any(|path| path == "/episodes/10/extended"));
+        }
+        let child = if domain == "episode" {
+            "episode:10"
+        } else {
+            "season:20"
+        };
+        assert_eq!(
+            store.parent_hints(&[child.into()]).unwrap()[child],
+            "series:2"
+        );
+        assert!(store.parents(&[child.into()]).unwrap().is_empty());
+        assert_eq!(
+            store.get("series:1").unwrap().unwrap().payload["episode_orders"]["official"],
+            json!([])
+        );
+        assert_eq!(
+            store.get("series:2").unwrap().unwrap().payload["episode_orders"]["official"][0]["id"],
+            10
+        );
+    }
+}
+
+#[test]
+fn ambiguous_child_events_acquire_the_current_parent_before_refreshing_series() {
+    for (first_stamp, second_stamp, first_method) in [
+        (Some(150000), Some(150000), 3),
+        (None, Some(150000), 3),
+        (Some(150000), None, 2),
+    ] {
+        let mut first =
+            json!({"recordType":"episodes","recordId":10,"seriesId":1,"methodInt":first_method});
+        let mut second = json!({"recordType":"episodes","recordId":10,"seriesId":2,"methodInt":2});
+        if let Some(stamp) = first_stamp {
+            first["timeStamp"] = json!(stamp);
+        }
+        if let Some(stamp) = second_stamp {
+            second["timeStamp"] = json!(stamp);
+        }
+        let (endpoint, handle) = server(vec![
+            reply("/login", json!({"data":{"token":"fixture"}})),
+            reply(
+                "/updates?since=96400&page=0",
+                json!({"status":"success","data":[first,second],"links":{"next":null}}),
+            ),
+            reply(
+                "/episodes/10/extended",
+                json!({"status":"success","data":{"id":10,"seriesId":2,"seasonNumber":1,"number":4}}),
+            ),
+        ]);
+        let mut provider =
+            Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+        let page = provider
+            .discover(Mode::Incremental, Some(100000), &Value::Null, 200000)
+            .unwrap();
+        assert_eq!(page.changes.len(), 1);
+        assert!(page.changes[0].key() == "episode:10");
+        let acquired = provider
+            .acquire(&[AcquisitionRequest::new(
+                "episode:10",
+                TaskRequest {
+                    key: "episode:10".into(),
+                    descriptor: page.changes[0].task().unwrap().clone(),
+                },
+            )])
+            .unwrap()
+            .remove(0)
+            .unwrap();
+        assert_eq!(acquired.parents, [("episode:10".into(), "series:2".into())]);
+        assert_eq!(acquired.related[0].root, "series:2");
+        assert_eq!(provider.request_counter().unwrap().used(), 3);
+        handle.join().unwrap();
     }
 }

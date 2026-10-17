@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
     Acquired, Acquisition, AcquisitionRequest, Discovered, FetchRequest, Mode, ObservedRecord,
-    Page, RequestCounter, Resume, Snapshot, Source, TaskDescriptor, TaskRequest,
+    Page, RequestCounter, Resume, Snapshot, Source, TaskDescriptor, TaskRequest, WorkRequest,
     http::{self, Http, array, id},
     parallel_map,
     registry::{Attribution, Catalogue, Scope, SourceDefinition, numeric_key, required_env},
@@ -75,7 +75,7 @@ enum TaskStage {
     },
     Update {
         fingerprint: String,
-        deletion: Option<Value>,
+        deletion: Option<Deletion>,
     },
     Order {
         series: u64,
@@ -84,8 +84,16 @@ enum TaskStage {
     },
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Deletion {
+    record: Value,
+    parent: Option<String>,
+}
+
 struct UpdateEvent {
     deletion: Option<Value>,
+    parent: Option<String>,
     hash: String,
     timestamp: Option<i64>,
 }
@@ -209,6 +217,11 @@ impl Tvdb {
         for record in array(&result, "data")? {
             let key = format!("{prefix}:{}", id(record, "id")?);
             let mut descriptor = TaskDescriptor::default();
+            if matches!(prefix, "season" | "episode")
+                && let Some(parent) = record["seriesId"].as_u64().filter(|id| *id > 0)
+            {
+                descriptor.parent = Some(format!("series:{parent}"));
+            }
             if prefix == "season" && complete_season_base(record) {
                 descriptor.stage = Some(json!(TaskStage::CatalogueSeason {
                     record: serde_json::to_string(record)?,
@@ -254,7 +267,7 @@ impl Tvdb {
         }
         let result = self.get("GET /updates", "/updates", &params)?;
         let mut events = BTreeMap::<String, Vec<UpdateEvent>>::new();
-        let mut affected = BTreeSet::new();
+        let mut merges = BTreeSet::new();
         for update in array(&result, "data")? {
             let Some(kind) = update["recordType"]
                 .as_str()
@@ -264,16 +277,16 @@ impl Tvdb {
                 continue;
             };
             let key = format!("{kind}:{}", id(update, "recordId")?);
-            if matches!(kind, "season" | "episode")
-                && self.domains.contains("series")
-                && let Some(series) = update["seriesId"].as_u64().filter(|id| *id > 0)
+            if !self.domains.contains(kind)
+                && !(self.domains.contains("series") && matches!(kind, "season" | "episode"))
             {
-                affected.insert(format!("series:{series}"));
-            }
-            if !self.domains.contains(kind) {
                 continue;
             }
             let hash = trakkin_mappings_source::content_hash(update)?;
+            let parent = update["seriesId"]
+                .as_u64()
+                .filter(|id| *id > 0)
+                .map(|parent| format!("series:{parent}"));
             let method = update["methodInt"]
                 .as_u64()
                 .context("Missing TVDB update method")?;
@@ -282,7 +295,7 @@ impl Tvdb {
                 if let Some(target) = update["mergeToId"].as_u64().filter(|target| *target > 0)
                     && let Some(kind) = record_kind(update["mergeToType"].as_str().unwrap_or(""))
                 {
-                    affected.insert(format!("{kind}:{target}"));
+                    merges.insert(format!("{kind}:{target}"));
                 }
                 Some(update.clone())
             } else {
@@ -290,6 +303,7 @@ impl Tvdb {
             };
             events.entry(key).or_default().push(UpdateEvent {
                 deletion,
+                parent,
                 hash,
                 timestamp: update["timeStamp"].as_i64().filter(|stamp| *stamp >= 0),
             });
@@ -299,8 +313,8 @@ impl Tvdb {
             let descriptor = normalize_events(&events)?;
             changes.insert(key, descriptor);
         }
-        for key in affected {
-            changes.entry(key).or_default();
+        for key in merges {
+            changes.entry(key).or_default().parent = None;
         }
         let next = next_page(&result, page)?
             .map(|page| serde_json::to_value(UpdatesCursor { page, since }))
@@ -369,6 +383,10 @@ impl Tvdb {
                 id(episode, "seriesId")? == series,
                 "TVDB ordered episode belongs to another series"
             );
+            acquired.parents.push((
+                format!("episode:{}", id(episode, "id")?),
+                format!("series:{series}"),
+            ));
         }
         acquired.part = Some(json!(Part::Order {
             order: order.to_owned(),
@@ -427,22 +445,58 @@ impl Tvdb {
         if record.is_none()
             && let Some(deletion) = deletion
         {
-            descriptor.observation.deletion = Some(deletion.clone());
+            descriptor.observation.deletion = Some(deletion.record.clone());
+            if let Some(parent) = deletion.parent.as_deref() {
+                if descriptor.parent.is_none() {
+                    descriptor.parent = Some(parent.into());
+                } else if descriptor.parent.as_deref() != Some(parent)
+                    && self.domains.contains("series")
+                {
+                    acquired.related.push(trakkin_mappings_source::WorkRequest {
+                        root: parent.into(),
+                        descriptor: parent_requirement(
+                            &task.key,
+                            descriptor.observation.observed_at,
+                        ),
+                    });
+                }
+            }
         }
         if matches!(
             task.key.split_once(':').map(|(kind, _)| kind),
             Some("season" | "episode")
-        ) && let Some(record) = &record
-        {
-            descriptor.parent = record["seriesId"]
-                .as_u64()
-                .filter(|&id| id > 0)
-                .map(|id| format!("series:{id}"));
+        ) {
+            if let Some(record) = &record {
+                descriptor.parent = record["seriesId"]
+                    .as_u64()
+                    .filter(|&id| id > 0)
+                    .map(|id| format!("series:{id}"));
+            }
+            if let Some(parent) = descriptor.parent.as_deref() {
+                acquired.parents.push((task.key.clone(), parent.to_owned()));
+                if self.domains.contains("series") {
+                    acquired.related.push(WorkRequest {
+                        root: parent.into(),
+                        descriptor: parent_requirement(
+                            &task.key,
+                            descriptor.observation.observed_at,
+                        ),
+                    });
+                }
+            }
         }
         if task.key.starts_with("series:")
             && let Some(record) = record
         {
             let series = id(&record, "id")?;
+            if let Some(seasons) = record["seasons"].as_array() {
+                for season in seasons {
+                    acquired.parents.push((
+                        format!("season:{}", id(season, "id")?),
+                        format!("series:{series}"),
+                    ));
+                }
+            }
             for order in orders::names(&record)? {
                 acquired.tasks.push(order_task(series, order, 0));
             }
@@ -477,6 +531,12 @@ impl Source for Tvdb {
 
     fn max_incremental_age(&self) -> Option<i64> {
         Some(90 * 86400 - UPDATE_OVERLAP - 300)
+    }
+
+    fn parent_domain(&self, key: &str) -> Option<&str> {
+        (self.domains.contains("series")
+            && (key.starts_with("season:") || key.starts_with("episode:")))
+        .then_some("series")
     }
 
     fn acquisition(&self) -> Option<Acquisition<'_>> {
@@ -543,16 +603,28 @@ fn normalize_events(events: &[UpdateEvent]) -> Result<TaskDescriptor> {
         .max_by_key(|event| (event.timestamp, event.hash.as_str()))
         .context("Missing TVDB update event")?;
     let deleted = selected.deletion.is_some();
+    let parent = selected.parent.as_deref();
     let ambiguous = candidates
         .iter()
-        .any(|event| event.deletion.is_some() != deleted);
+        .any(|event| event.deletion.is_some() != deleted || event.parent.as_deref() != parent);
     let hashes: BTreeSet<_> = candidates.iter().map(|event| event.hash.as_str()).collect();
     let event = if hashes.len() == 1 {
         hashes.first().unwrap().to_string()
     } else {
         trakkin_mappings_source::content_hash(&json!(hashes))?
     };
+    let (parent, deletion) = if ambiguous {
+        (None, None)
+    } else {
+        let mut parent = selected.parent.clone();
+        let deletion = selected.deletion.clone().map(|record| Deletion {
+            record,
+            parent: parent.take(),
+        });
+        (parent, deletion)
+    };
     Ok(TaskDescriptor {
+        parent,
         observation: trakkin_mappings_source::TaskObservation {
             observed_at: timestamp
                 .filter(|_| !ambiguous && candidates.iter().all(|event| event.timestamp.is_some())),
@@ -560,7 +632,7 @@ fn normalize_events(events: &[UpdateEvent]) -> Result<TaskDescriptor> {
         },
         stage: Some(json!(TaskStage::Update {
             fingerprint: event,
-            deletion: selected.deletion.clone().filter(|_| !ambiguous),
+            deletion,
         })),
         ..TaskDescriptor::default()
     })
@@ -608,6 +680,17 @@ fn order_task(series: u64, order: &str, page: u64) -> TaskRequest {
             })),
             ..TaskDescriptor::default()
         },
+    }
+}
+
+fn parent_requirement(child: &str, observed_at: Option<i64>) -> TaskDescriptor {
+    TaskDescriptor {
+        affected: [child.into()].into(),
+        observation: trakkin_mappings_source::TaskObservation {
+            observed_at,
+            ..Default::default()
+        },
+        ..TaskDescriptor::default()
     }
 }
 

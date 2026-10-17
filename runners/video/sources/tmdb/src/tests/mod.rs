@@ -543,6 +543,7 @@ fn parent_moves_survive_stale_address_absence_in_either_parent_order() {
             store.parents(&keys).unwrap()["episode:100"],
             format!("tv:{new}")
         );
+        assert!(store.parent_hints(&keys).unwrap().is_empty());
         assert_eq!(episode.metadata["address"], format!("episode:{new}/1/1"));
     }
 }

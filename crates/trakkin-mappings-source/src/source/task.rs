@@ -1,4 +1,4 @@
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -6,16 +6,40 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TaskDescriptor {
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub affected: BTreeSet<String>,
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub metadata: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub require_current_parent: bool,
+    #[serde(skip_serializing_if = "ParentBinding::is_empty")]
+    pub binding: ParentBinding,
+    #[serde(skip_serializing_if = "TaskTrigger::is_empty")]
+    pub trigger: TaskTrigger,
     #[serde(skip_serializing_if = "TaskObservation::is_empty")]
     pub observation: TaskObservation,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub stage: Option<Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ParentBinding {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_parents: Option<BTreeSet<String>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub resolve_parent: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub require_current_parent: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TaskTrigger {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub parent_refresh: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_move: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -38,6 +62,18 @@ pub struct AcquisitionRequest {
     pub task: TaskRequest,
     pub root: String,
     pub members: Option<Vec<String>>,
+}
+
+impl ParentBinding {
+    fn is_empty(&self) -> bool {
+        self.previous_parents.is_none() && !self.resolve_parent && !self.require_current_parent
+    }
+}
+
+impl TaskTrigger {
+    fn is_empty(&self) -> bool {
+        !self.parent_refresh && self.parent_move.is_none()
+    }
 }
 
 impl TaskObservation {
@@ -70,6 +106,19 @@ impl TaskDescriptor {
         Value::Object(metadata)
     }
 
+    fn merge_common(&mut self, next: &Self) {
+        self.affected.extend(next.affected.iter().cloned());
+        if let Some(parents) = &next.binding.previous_parents {
+            self.binding
+                .previous_parents
+                .get_or_insert_with(BTreeSet::new)
+                .extend(parents.iter().cloned());
+        }
+        self.trigger.parent_refresh |= next.trigger.parent_refresh;
+        self.binding.resolve_parent |= next.binding.resolve_parent;
+        self.binding.require_current_parent |= next.binding.require_current_parent;
+    }
+
     fn apply_routing_hints(&mut self, next: &Self) {
         self.metadata.extend(next.metadata.clone());
         if next.parent.is_some() {
@@ -77,6 +126,11 @@ impl TaskDescriptor {
         }
         if next.parent.is_some() || next.metadata.contains_key("parent") {
             self.parent.clone_from(&next.parent);
+        }
+        if next.trigger.parent_move.is_some() {
+            self.trigger
+                .parent_move
+                .clone_from(&next.trigger.parent_move);
         }
     }
 
@@ -86,7 +140,7 @@ impl TaskDescriptor {
     }
 
     pub(crate) fn apply_observation(&mut self, next: &Self) {
-        self.require_current_parent |= next.require_current_parent;
+        self.merge_common(next);
         self.apply_routing_hints(next);
         self.apply_lifecycle(next);
     }
@@ -104,6 +158,43 @@ impl TaskDescriptor {
             && (self.stage != next.stage || self.observation.deletion != next.observation.deletion)
     }
 
+    pub(crate) fn covers(&self, next: &Self) -> bool {
+        let boundary_covers = match (self.observation.observed_at, next.observation.observed_at) {
+            (_, None) => true,
+            (Some(done), Some(incoming)) => done >= incoming,
+            (None, Some(_)) => false,
+        };
+        boundary_covers
+            && next.affected.is_subset(&self.affected)
+            && self.stage == next.stage
+            && self.observation.deletion == next.observation.deletion
+            && next
+                .metadata
+                .iter()
+                .all(|(key, value)| self.metadata.get(key) == Some(value))
+            && next
+                .parent
+                .as_ref()
+                .is_none_or(|parent| self.parent.as_ref() == Some(parent))
+            && next
+                .trigger
+                .parent_move
+                .as_ref()
+                .is_none_or(|reason| self.trigger.parent_move.as_ref() == Some(reason))
+            && next
+                .binding
+                .previous_parents
+                .as_ref()
+                .is_none_or(|parents| {
+                    self.binding
+                        .previous_parents
+                        .as_ref()
+                        .is_some_and(|covered| parents.is_subset(covered))
+                })
+            && (!next.binding.resolve_parent || self.binding.resolve_parent)
+            && (!next.binding.require_current_parent || self.binding.require_current_parent)
+    }
+
     pub(crate) fn require_current_observation(&mut self) {
         self.observation.observed_at = None;
         self.stage = None;
@@ -113,7 +204,15 @@ impl TaskDescriptor {
     pub(crate) fn merge_pending(&mut self, next: &Self) {
         let order = self.observation_order(next);
         let conflict = self.conflicting_observation(next);
-        self.require_current_parent |= next.require_current_parent;
+        if let (Some(left), Some(right)) = (&self.parent, &next.parent)
+            && left != right
+        {
+            self.binding
+                .previous_parents
+                .get_or_insert_with(BTreeSet::new)
+                .extend([left.clone(), right.clone()]);
+        }
+        self.merge_common(next);
         if order != Some(Ordering::Greater) {
             self.apply_routing_hints(next);
         }
@@ -154,7 +253,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pending_merge_drops_conflicting_lifecycle_hints() {
+    fn pending_merge_unions_work_and_drops_conflicting_route_and_lifecycle_hints() {
         let mut first = TaskDescriptor {
             parent: Some("tv:old".into()),
             stage: Some(json!({"route":"old"})),
@@ -164,13 +263,22 @@ mod tests {
             },
             ..TaskDescriptor::default()
         };
-        let second = TaskDescriptor {
+        first.affected.insert("episode:101".into());
+        let mut second = TaskDescriptor {
             parent: Some("tv:new".into()),
             stage: Some(json!({"route":"new"})),
             ..TaskDescriptor::default()
         };
+        second.affected.insert("episode:102".into());
         first.merge_pending(&second);
-        assert_eq!(first.parent.as_deref(), Some("tv:new"));
+        assert_eq!(
+            first.affected,
+            ["episode:101".into(), "episode:102".into()].into()
+        );
+        assert_eq!(
+            first.binding.previous_parents,
+            Some(["tv:old".into(), "tv:new".into()].into())
+        );
         assert!(first.stage.is_none());
         assert!(first.observation.deletion.is_none());
     }
@@ -210,6 +318,23 @@ mod tests {
         assert!(result.observation.observed_at.is_none());
         assert!(result.observation.deletion.is_none());
         assert!(result.stage.is_none());
+    }
+
+    #[test]
+    fn completed_acquisition_requires_scope_and_observation_coverage() {
+        let mut completed = TaskDescriptor::default();
+        completed.affected.insert("season:1".into());
+        completed.observation.observed_at = Some(25);
+
+        let mut requested = completed.clone();
+        requested.observation.observed_at = Some(24);
+        assert!(completed.covers(&requested));
+
+        requested.observation.observed_at = Some(26);
+        assert!(!completed.covers(&requested));
+        requested.observation.observed_at = None;
+        requested.affected.insert("season:2".into());
+        assert!(!completed.covers(&requested));
     }
 
     #[test]

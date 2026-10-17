@@ -65,12 +65,12 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
     let request = |id: &str| WorkRequest {
         root: "media:1".into(),
         descriptor: TaskDescriptor {
-            metadata: serde_json::Map::from_iter([(id.into(), json!(true))]),
+            affected: [id.into()].into(),
             ..TaskDescriptor::default()
         },
     };
-    let initial = request("first");
-    let addition = request("second");
+    let initial = request("episode:101");
+    let addition = request("episode:102");
     store
         .capture(&json!({}), "first", std::slice::from_ref(&initial))
         .unwrap();
@@ -81,7 +81,10 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
     let task = store.tasks(1).unwrap().remove(0);
     assert_ne!(task.generation, old.generation);
     assert!(!store.finish_task(&old, Acquired::default()).unwrap());
-    assert!(task.descriptor.metadata.keys().eq(["first", "second"]));
+    assert_eq!(
+        task.descriptor.affected,
+        ["episode:101".into(), "episode:102".into()].into()
+    );
     store
         .capture(&json!({}), "first", &[initial, addition])
         .unwrap();
@@ -100,8 +103,8 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
             },
         )
         .unwrap();
-    let later = request("third");
-    let latest = request("fourth");
+    let later = request("episode:103");
+    let latest = request("episode:104");
     store
         .capture(&json!({}), "second", std::slice::from_ref(&later))
         .unwrap();
@@ -125,7 +128,10 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
     assert!(store.complete_root(&task.root, task.generation).unwrap());
     let successor = store.tasks(1).unwrap().remove(0);
     assert_ne!(successor.generation, task.generation);
-    assert!(successor.descriptor.metadata.keys().eq(["fourth", "third"]));
+    assert_eq!(
+        successor.descriptor.affected,
+        ["episode:103".into(), "episode:104".into()].into()
+    );
 }
 
 #[test]

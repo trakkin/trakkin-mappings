@@ -17,8 +17,8 @@ pub use content::{Content, canonical_json, content_hash};
 pub use requests::RequestCounter;
 pub use source::{
     Acquired, AcquisitionRequest, Discovered, Discovery, FetchRequest, Membership, Mode,
-    ObservedRecord, Page, RefreshPolicy, Resume, Snapshot, Source, SupplementalOutcome,
-    TaskDescriptor, TaskObservation, TaskRequest, WorkRequest,
+    ObservedRecord, Page, ParentBinding, RefreshPolicy, Resume, Snapshot, Source,
+    SupplementalOutcome, TaskDescriptor, TaskObservation, TaskRequest, TaskTrigger, WorkRequest,
 };
 pub use sync::{
     ObservationCount, Phase, Report, RunProgress, RunStatus, RunSummary, ScopeStatus, Status,

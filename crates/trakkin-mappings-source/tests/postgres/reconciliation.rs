@@ -88,10 +88,17 @@ fn empty_catalogues_cannot_tombstone_existing_records() {
 }
 
 #[test]
-fn current_parents_follow_committed_records() {
+fn current_parents_follow_committed_records_not_acquisition_hints() {
     let (database, source, mut store) = database("parents");
     let keys = ["episode:1".to_owned(), "episode:2".to_owned()];
     store.begin().unwrap();
+    store
+        .remember_parent_hints(&[
+            (keys[0].clone(), "media:old".into()),
+            (keys[1].clone(), "media:unfetched".into()),
+        ])
+        .unwrap();
+    assert!(store.parents(&keys).unwrap().is_empty());
     let write = |store: &mut PostgresStore, update| {
         commit(store, BTreeMap::from([(keys[0].clone(), update)])).unwrap();
     };
@@ -99,6 +106,7 @@ fn current_parents_follow_committed_records() {
     write(&mut store, live("media:1"));
     let initial = BTreeMap::from([(keys[0].clone(), "media:1".to_owned())]);
     assert_eq!(store.parents(&keys).unwrap(), initial);
+    assert!(store.children("media:old", "").unwrap().is_empty());
     let mut other = reopen(&database, &source, &["media"]);
     assert!(other.parents(&keys).unwrap().is_empty());
 
@@ -120,6 +128,7 @@ fn current_parents_follow_committed_records() {
     );
     assert!(store.parents(&keys).unwrap().is_empty());
     assert!(store.children("media:2", "").unwrap().is_empty());
+    assert_eq!(store.parent_hints(&keys).unwrap()[&keys[0]], "media:old");
     write(&mut store, live("media:1"));
     assert_eq!(store.parents(&keys).unwrap(), initial);
     write(

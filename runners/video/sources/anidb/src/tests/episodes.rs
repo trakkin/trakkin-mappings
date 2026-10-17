@@ -41,6 +41,7 @@ fn all_six_types_are_addressable_but_only_regular_episodes_drive_matching() {
     let parents = store.parents(&children).unwrap();
     assert_eq!(parents.len(), children.len());
     assert!(parents.values().all(|parent| parent == "anime:1"));
+    assert!(store.parent_hints(&children).unwrap().is_empty());
     with_observations(db.url.as_str(), |reader| {
         for (target, eid, number, epno) in [
             ("episode", 11, "1", "1"),

@@ -258,7 +258,10 @@ impl Tmdb {
                     value: Some(record),
                     descriptor: TaskDescriptor {
                         parent: Some(root.into()),
-                        require_current_parent: true,
+                        binding: trakkin_mappings_source::ParentBinding {
+                            require_current_parent: true,
+                            ..Default::default()
+                        },
                         ..TaskDescriptor::default()
                     },
                 });

@@ -11,13 +11,15 @@ use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use trakkin_mappings_source::{
     Acquired, Acquisition, Discovered, FetchRequest, Mode, ObservedRecord, Page, Phase, Snapshot,
-    Source, SyncOptions, TaskDescriptor, storage::PostgresStore, sync, testing::Database,
+    Source, SyncOptions, TaskDescriptor, WorkRequest, storage::PostgresStore, sync,
+    testing::Database,
 };
 
 #[derive(Default)]
 struct Progress {
     reached_later_page: bool,
     saved_fast_records: bool,
+    replacement_ready: bool,
 }
 
 struct Fixture {
@@ -29,6 +31,7 @@ struct Fixture {
     peak: AtomicUsize,
     fail_once: AtomicBool,
     panic_once: AtomicBool,
+    replace_inflight: bool,
     gate: Option<Arc<(Mutex<Progress>, Condvar)>>,
 }
 
@@ -43,6 +46,7 @@ impl Fixture {
             peak: AtomicUsize::new(0),
             fail_once: AtomicBool::new(false),
             panic_once: AtomicBool::new(false),
+            replace_inflight: false,
             gate: None,
         }
     }
@@ -91,7 +95,15 @@ impl Source for Fixture {
                     if id == 0 {
                         let start = Instant::now();
                         let mut progress = state.lock().unwrap();
-                        while !progress.reached_later_page || !progress.saved_fast_records {
+                        if self.replace_inflight && version > 1 {
+                            progress.replacement_ready = true;
+                            wake.notify_all();
+                        }
+                        while if self.replace_inflight {
+                            !progress.replacement_ready
+                        } else {
+                            !progress.reached_later_page || !progress.saved_fast_records
+                        } {
                             let remaining = Duration::from_secs(5).saturating_sub(start.elapsed());
                             if remaining.is_zero() {
                                 bail!("fast work did not advance past the slow request");
@@ -110,6 +122,20 @@ impl Source for Fixture {
                         value: Some(json!({"id":id,"version":version})),
                         descriptor: TaskDescriptor::default(),
                     }],
+                    related: if self.replace_inflight && id == 1 {
+                        vec![WorkRequest {
+                            root: "media:000".into(),
+                            descriptor: TaskDescriptor {
+                                trigger: trakkin_mappings_source::TaskTrigger {
+                                    parent_move: Some("media:001:media:000".into()),
+                                    ..Default::default()
+                                },
+                                ..TaskDescriptor::default()
+                            },
+                        }]
+                    } else {
+                        Vec::new()
+                    },
                     ..Acquired::default()
                 })
             },
@@ -233,4 +259,30 @@ fn a_worker_interruption_leaves_a_resumable_queue() {
     assert_eq!(source.discoveries.load(Ordering::SeqCst), 1);
     assert_eq!(result.report.fetched, 96);
     assert_eq!(storage.inspect("", 100, false).unwrap().len(), 96);
+}
+
+#[test]
+fn a_parent_refresh_can_replace_an_inflight_generation() {
+    let database = Database::start();
+    let mut source = Fixture::new("test.rolling_generation", 2);
+    source.replace_inflight = true;
+    source.gate = Some(Arc::new((Mutex::new(Progress::default()), Condvar::new())));
+    let mut storage = store(&database, source.source());
+    let result = sync(
+        &mut source,
+        &mut storage,
+        SyncOptions::default(),
+        100,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(result.report.complete);
+    assert_eq!(result.report.fetched, 2);
+    assert_eq!(source.fetched[0].load(Ordering::SeqCst), 2);
+    assert_eq!(source.fetched[1].load(Ordering::SeqCst), 1);
+    assert_eq!(
+        storage.get("media:000").unwrap().unwrap().payload["version"],
+        2
+    );
+    assert_eq!(storage.pending_work().unwrap(), 0);
 }
