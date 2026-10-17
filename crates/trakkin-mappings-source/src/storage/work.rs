@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -68,7 +71,13 @@ impl Outstanding {
             return None;
         }
         if self.frozen {
-            if conflict {
+            if conflict
+                || self
+                    .current
+                    .descriptor
+                    .observation_order(&incoming.descriptor)
+                    == Some(Ordering::Greater)
+            {
                 incoming.descriptor.require_current_observation();
             }
             return match self.next {

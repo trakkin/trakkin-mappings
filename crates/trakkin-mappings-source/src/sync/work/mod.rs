@@ -47,6 +47,38 @@ pub(super) fn sync(
     mut progress: impl FnMut(Phase, &Report),
 ) -> Result<RunSummary> {
     let mut checkpoint = load_checkpoint(storage)?;
+    let watermark = if options.restart
+        && checkpoint
+            .run
+            .as_ref()
+            .is_some_and(|run| run.mode == Mode::Incremental)
+    {
+        checkpoint.last_run.as_ref().map(|run| run.started_at)
+    } else {
+        checkpoint.watermark
+    };
+    let expired = provider.max_incremental_age().is_some_and(|age| {
+        watermark.is_some_and(|watermark| now.saturating_sub(watermark) >= age)
+            && (options.restart
+                || checkpoint
+                    .run
+                    .as_ref()
+                    .is_none_or(|run| run.mode != Mode::Full))
+    });
+    let options = if expired {
+        SyncOptions {
+            full: true,
+            restart: true,
+        }
+    } else {
+        options
+    };
+    if expired {
+        eprintln!(
+            "{} change-feed baseline expired; rebuilding the full catalogue",
+            provider.source()
+        );
+    }
     if options.restart {
         if checkpoint
             .run
@@ -183,7 +215,10 @@ pub(super) fn sync(
                         let fresh = match &change.action {
                             Discovery::Acquire { task } => task.as_ref().clone(),
                             Discovery::Absent { evidence } => TaskDescriptor {
-                                deletion: Some(evidence.clone()),
+                                observation: crate::TaskObservation {
+                                    deletion: Some(evidence.clone()),
+                                    ..Default::default()
+                                },
                                 ..TaskDescriptor::default()
                             },
                             Discovery::ConfirmAbsent { .. } => TaskDescriptor::default(),
@@ -288,7 +323,7 @@ pub(super) fn sync(
                         .map(|record| task_metadata(record.metadata))
                         .unwrap_or_default();
                     if let Discovery::Absent { evidence } = provider.absence(key.clone()).action {
-                        supplied.deletion = Some(evidence);
+                        supplied.observation.deletion = Some(evidence);
                     }
                     work.push(WorkRequest {
                         root: key.clone(),

@@ -98,3 +98,41 @@ fn incremental_restart_rewinds_captured_work_to_the_successful_baseline() {
     assert!(store.get("media:2").unwrap().is_some());
     assert!(store.get("media:3").unwrap().is_some());
 }
+
+#[test]
+fn restarting_captured_work_rebuilds_an_expired_successful_baseline() {
+    let (_database, source, mut store) = database("expired_restart_baseline");
+    let mut fixture = Fixture::new(&source, &["media:1", "media:2"]);
+    fixture.queued = true;
+    fixture.max_incremental_age = Some(100);
+    fixture
+        .sync(&mut store, SyncOptions::default(), 100)
+        .unwrap();
+    fixture.pages = vec![vec!["media:2".into()]];
+    fixture.fail_key = Some("media:2".into());
+    assert!(
+        fixture
+            .sync(&mut store, SyncOptions::default(), 190)
+            .is_err()
+    );
+    let captured = store.state().unwrap();
+    assert_eq!(captured["watermark"], 190);
+    assert_eq!(captured["last_run"]["started_at"], 100);
+    fixture.fail_key = None;
+    fixture.pages = vec![vec!["media:1".into(), "media:2".into()]];
+    let rebuilt = fixture
+        .sync(
+            &mut store,
+            SyncOptions {
+                full: false,
+                restart: true,
+            },
+            250,
+        )
+        .unwrap();
+    assert!(rebuilt.complete);
+    assert_eq!(fixture.modes, [Mode::Full, Mode::Incremental, Mode::Full]);
+    assert_eq!(store.state().unwrap()["last_run"]["mode"], "full");
+    assert_eq!(store.state().unwrap()["watermark"], 250);
+    assert_eq!(store.inspect("", 10, false).unwrap().len(), 2);
+}

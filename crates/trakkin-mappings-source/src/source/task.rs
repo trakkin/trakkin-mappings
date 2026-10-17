@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
@@ -10,10 +12,19 @@ pub struct TaskDescriptor {
     pub parent: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub require_current_parent: bool,
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
-    pub deletion: Option<Value>,
+    #[serde(skip_serializing_if = "TaskObservation::is_empty")]
+    pub observation: TaskObservation,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub stage: Option<Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TaskObservation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observed_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub deletion: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -27,6 +38,12 @@ pub struct AcquisitionRequest {
     pub task: TaskRequest,
     pub root: String,
     pub members: Option<Vec<String>>,
+}
+
+impl TaskObservation {
+    fn is_empty(&self) -> bool {
+        self.observed_at.is_none() && self.deletion.is_none()
+    }
 }
 
 impl TaskDescriptor {
@@ -63,28 +80,53 @@ impl TaskDescriptor {
         }
     }
 
-    pub(crate) fn apply_observation(&mut self, next: &Self) {
-        self.require_current_parent |= next.require_current_parent;
-        self.apply_routing_hints(next);
-        self.deletion.clone_from(&next.deletion);
+    fn apply_lifecycle(&mut self, next: &Self) {
+        self.observation.clone_from(&next.observation);
         self.stage.clone_from(&next.stage);
     }
 
+    pub(crate) fn apply_observation(&mut self, next: &Self) {
+        self.require_current_parent |= next.require_current_parent;
+        self.apply_routing_hints(next);
+        self.apply_lifecycle(next);
+    }
+
+    pub(crate) fn observation_order(&self, next: &Self) -> Option<Ordering> {
+        self.observation
+            .observed_at
+            .zip(next.observation.observed_at)
+            .map(|(left, right)| left.cmp(&right))
+    }
+
     pub(crate) fn conflicting_observation(&self, next: &Self) -> bool {
-        self.stage != next.stage || self.deletion != next.deletion
+        let uncertain_order = matches!(self.observation_order(next), None | Some(Ordering::Equal));
+        uncertain_order
+            && (self.stage != next.stage || self.observation.deletion != next.observation.deletion)
     }
 
     pub(crate) fn require_current_observation(&mut self) {
+        self.observation.observed_at = None;
         self.stage = None;
-        self.deletion = None;
+        self.observation.deletion = None;
     }
 
     pub(crate) fn merge_pending(&mut self, next: &Self) {
+        let order = self.observation_order(next);
         let conflict = self.conflicting_observation(next);
         self.require_current_parent |= next.require_current_parent;
-        self.apply_routing_hints(next);
-        if conflict {
-            self.require_current_observation();
+        if order != Some(Ordering::Greater) {
+            self.apply_routing_hints(next);
+        }
+        match order {
+            Some(Ordering::Less) => self.apply_lifecycle(next),
+            Some(Ordering::Greater) => {}
+            _ if conflict => self.require_current_observation(),
+            _ => {
+                self.observation.observed_at = self
+                    .observation
+                    .observed_at
+                    .or(next.observation.observed_at)
+            }
         }
     }
 }
@@ -116,7 +158,10 @@ mod tests {
         let mut first = TaskDescriptor {
             parent: Some("tv:old".into()),
             stage: Some(json!({"route":"old"})),
-            deletion: Some(json!({"reason":"removed"})),
+            observation: TaskObservation {
+                deletion: Some(json!({"reason":"removed"})),
+                ..TaskObservation::default()
+            },
             ..TaskDescriptor::default()
         };
         let second = TaskDescriptor {
@@ -127,7 +172,44 @@ mod tests {
         first.merge_pending(&second);
         assert_eq!(first.parent.as_deref(), Some("tv:new"));
         assert!(first.stage.is_none());
-        assert!(first.deletion.is_none());
+        assert!(first.observation.deletion.is_none());
+    }
+
+    #[test]
+    fn newer_provider_events_win_independent_of_capture_order() {
+        let deleted = TaskDescriptor {
+            observation: TaskObservation {
+                observed_at: Some(20),
+                deletion: Some(json!({"reason":"merge","target":200})),
+            },
+            stage: Some(json!({"event":"merge"})),
+            ..TaskDescriptor::default()
+        };
+        let older = TaskDescriptor {
+            observation: TaskObservation {
+                observed_at: Some(10),
+                ..TaskObservation::default()
+            },
+            stage: Some(json!({"event":"edit"})),
+            ..TaskDescriptor::default()
+        };
+        let mut result = older.clone();
+        result.merge_pending(&deleted);
+        assert_eq!(result, deleted);
+        result.merge_pending(&older);
+        assert_eq!(result, deleted);
+
+        let same_time = TaskDescriptor {
+            observation: TaskObservation {
+                observed_at: Some(20),
+                ..TaskObservation::default()
+            },
+            ..older
+        };
+        result.merge_pending(&same_time);
+        assert!(result.observation.observed_at.is_none());
+        assert!(result.observation.deletion.is_none());
+        assert!(result.stage.is_none());
     }
 
     #[test]
@@ -139,7 +221,7 @@ mod tests {
         let mut descriptor = TaskDescriptor::from_metadata(raw.as_object().unwrap().clone());
         assert_eq!(descriptor.parent.as_deref(), Some("media:1"));
         assert_eq!(descriptor.record_metadata(), raw);
-        descriptor.deletion = Some(Value::Null);
+        descriptor.observation.deletion = Some(Value::Null);
         let decoded: TaskDescriptor = serde_json::from_value(json!(descriptor)).unwrap();
         assert_eq!(decoded, descriptor);
         assert_eq!(decoded.record_metadata(), raw);

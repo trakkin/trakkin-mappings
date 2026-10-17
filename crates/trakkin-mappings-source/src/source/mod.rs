@@ -118,6 +118,10 @@ pub trait Source {
         None
     }
 
+    fn max_incremental_age(&self) -> Option<i64> {
+        None
+    }
+
     fn is_fatal_error(&self, _error: &anyhow::Error) -> bool {
         false
     }

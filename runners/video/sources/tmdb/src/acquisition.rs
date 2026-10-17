@@ -56,7 +56,7 @@ impl Tmdb {
         let task = &request.task;
         let stage = TaskStage::decode(task)?;
         let mut acquired = Acquired::default();
-        if task.descriptor.deletion.is_some() {
+        if task.descriptor.observation.deletion.is_some() {
             acquired.records.push(Snapshot {
                 key: task.key.clone(),
                 value: None,
@@ -271,7 +271,10 @@ impl Tmdb {
                 value: None,
                 descriptor: TaskDescriptor {
                     parent: Some(root.into()),
-                    deletion: Some(json!({"reason":"not_found"})),
+                    observation: trakkin_mappings_source::TaskObservation {
+                        deletion: Some(json!({"reason":"not_found"})),
+                        ..Default::default()
+                    },
                     ..TaskDescriptor::default()
                 },
             });

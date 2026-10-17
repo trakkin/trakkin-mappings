@@ -114,8 +114,8 @@ fn multi_domain_catalogues_skip_unselected_endpoints() {
 }
 
 #[test]
-fn child_catalogues_acquire_native_records() {
-    for domain in ["season", "episode"] {
+fn child_catalogues_acquire_native_records_and_preserve_deletions() {
+    for (domain, path) in [("season", "seasons"), ("episode", "episodes")] {
         let (endpoint, handle) = server(vec![
             reply("/login", json!({"data":{"token":"fixture"}})),
             reply(
@@ -133,6 +133,14 @@ fn child_catalogues_acquire_native_records() {
                     "/episodes/12/extended"
                 },
                 json!({"status":"success","data":{"id":12,"seriesId":1,"number":0}}),
+            ),
+            reply(
+                if domain == "season" {
+                    "type=seasons"
+                } else {
+                    "type=episodes"
+                },
+                json!({"status":"success","data":[{"recordType":path,"recordId":12,"methodInt":3}],"links":{"next":null}}),
             ),
         ]);
         let mut provider =
@@ -154,8 +162,42 @@ fn child_catalogues_acquire_native_records() {
                 .unwrap()["seriesId"],
             1
         );
+        let page = provider
+            .discover(Mode::Incremental, Some(100000), &Value::Null, 200000)
+            .unwrap();
+        assert_eq!(page.changes[0].key(), format!("{domain}:12"));
         handle.join().unwrap();
     }
+}
+
+#[test]
+fn preserves_merges_and_follows_next_page_without_following_its_host() {
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?since=196400&page=0",
+            json!({"status":"success","data":[{"recordType":"series","recordId":1,"methodInt":3,"mergeToId":2,"mergeToType":"series"}],"links":{"next":"https://untrusted.example/updates?page=1"}}),
+        ),
+        reply(
+            "/updates?since=196400&page=1",
+            json!({"status":"success","data":[],"links":{"next":null}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, Tvdb::DOMAINS, &endpoint).unwrap();
+    let page = provider
+        .discover(Mode::Incremental, Some(200000), &Value::Null, 300000)
+        .unwrap();
+    assert!(page.changes[0].key() == "series:1");
+    let stage = page.changes[0].task().unwrap().stage.as_ref().unwrap();
+    assert_eq!(stage["stage"], "update");
+    assert_eq!(stage["deletion"]["mergeToId"], 2);
+    assert!(page.changes[1].key() == "series:2");
+    let end = provider
+        .discover(Mode::Incremental, Some(200000), &page.next.unwrap(), 300000)
+        .unwrap();
+    assert!(end.next.is_none());
+    handle.join().unwrap();
 }
 
 #[test]
@@ -255,4 +297,60 @@ fn catalogue_season_records_survive_later_discovery_pages() {
     }
     assert_eq!(provider.request_counter().unwrap().used(), 4);
     handle.join().unwrap();
+}
+
+#[test]
+fn an_expired_update_baseline_rebuilds_the_current_catalogue() {
+    let database = Database::start();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), "com.thetvdb", &["movie"]).unwrap();
+    store.begin().unwrap();
+    store
+        .commit(trakkin_mappings_source::storage::Commit {
+            state: &json!({"version":1,"watermark":100000}),
+            batch: &trakkin_mappings_source::storage::Batch {
+                updates: std::collections::BTreeMap::from([(
+                    "movie:1".into(),
+                    trakkin_mappings_source::storage::Update::record(
+                        &json!({"id":1,"name":"Before"}),
+                        json!({}),
+                    )
+                    .unwrap(),
+                )]),
+            },
+            seen: &[],
+            run_id: "seed",
+        })
+        .unwrap();
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/movies?page=0",
+            json!({"status":"success","data":[{"id":1}],"links":{"next":null}}),
+        ),
+        reply(
+            "/movies/1/extended?short=true",
+            json!({"status":"success","data":{"id":1,"name":"Current"}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["movie"], &endpoint).unwrap();
+    let now = 100000 + 90 * 86400;
+    let run = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        now,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(run.report.complete);
+    assert_eq!(run.mode, Mode::Full);
+    assert_eq!(run.report.requests, 2);
+    assert_eq!(store.state().unwrap()["watermark"], now);
+    assert_eq!(
+        store.get("movie:1").unwrap().unwrap().payload["name"],
+        "Current"
+    );
 }

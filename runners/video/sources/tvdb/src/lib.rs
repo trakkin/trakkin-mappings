@@ -1,7 +1,10 @@
 mod orders;
 mod projection;
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -39,6 +42,8 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
     projection_revision: 1,
 };
 
+const UPDATE_OVERLAP: i64 = 3600;
+
 pub struct Tvdb {
     http: Http,
     token: String,
@@ -53,6 +58,13 @@ struct CatalogueCursor {
     page: u64,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct UpdatesCursor {
+    page: u64,
+    since: i64,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case", deny_unknown_fields)]
 enum TaskStage {
@@ -61,6 +73,10 @@ enum TaskStage {
     CatalogueSeason {
         record: String,
     },
+    Update {
+        fingerprint: String,
+        deletion: Option<Value>,
+    },
     Order {
         series: u64,
         order: String,
@@ -68,11 +84,22 @@ enum TaskStage {
     },
 }
 
+struct UpdateEvent {
+    deletion: Option<Value>,
+    hash: String,
+    timestamp: Option<i64>,
+}
+
 impl Tvdb {
     pub(crate) const NAMESPACE: &str = "com.thetvdb";
     pub const DOMAINS: &[&str] = &["movie", "series", "season", "episode"];
     pub const MOVIES: Catalogue = Catalogue::new("movie", &["movie"]);
     pub const TELEVISION: Catalogue = Catalogue::new("series", &["series", "season", "episode"]);
+
+    fn single_domain(&self) -> Option<&str> {
+        let mut domains = self.domains.iter();
+        (domains.len() == 1).then(|| domains.next().unwrap())
+    }
 
     pub fn new(api_key: String, pin: Option<String>, catalogue: Catalogue) -> Result<Self> {
         Self::with_endpoint(api_key, pin, catalogue, "https://api4.thetvdb.com/v4")
@@ -206,6 +233,88 @@ impl Tvdb {
         })
     }
 
+    fn changes(&mut self, watermark: i64, cursor: &Value) -> Result<Page> {
+        let UpdatesCursor { page, since } = if cursor.is_null() {
+            UpdatesCursor {
+                page: 0,
+                since: watermark.saturating_sub(UPDATE_OVERLAP),
+            }
+        } else {
+            serde_json::from_value(cursor.clone()).context("Invalid TVDB update cursor")?
+        };
+        let mut params = vec![("since", since.to_string()), ("page", page.to_string())];
+        if let Some(domain) = self.single_domain().filter(|domain| *domain != "series") {
+            let kind = match domain {
+                "movie" => "movies",
+                "season" => "seasons",
+                "episode" => "episodes",
+                _ => unreachable!(),
+            };
+            params.push(("type", kind.into()));
+        }
+        let result = self.get("GET /updates", "/updates", &params)?;
+        let mut events = BTreeMap::<String, Vec<UpdateEvent>>::new();
+        let mut affected = BTreeSet::new();
+        for update in array(&result, "data")? {
+            let Some(kind) = update["recordType"]
+                .as_str()
+                .and_then(record_kind)
+                .or_else(|| update["entityType"].as_str().and_then(record_kind))
+            else {
+                continue;
+            };
+            let key = format!("{kind}:{}", id(update, "recordId")?);
+            if matches!(kind, "season" | "episode")
+                && self.domains.contains("series")
+                && let Some(series) = update["seriesId"].as_u64().filter(|id| *id > 0)
+            {
+                affected.insert(format!("series:{series}"));
+            }
+            if !self.domains.contains(kind) {
+                continue;
+            }
+            let hash = trakkin_mappings_source::content_hash(update)?;
+            let method = update["methodInt"]
+                .as_u64()
+                .context("Missing TVDB update method")?;
+            ensure!((1..=3).contains(&method), "Unknown TVDB update method");
+            let deletion = if method == 3 {
+                if let Some(target) = update["mergeToId"].as_u64().filter(|target| *target > 0)
+                    && let Some(kind) = record_kind(update["mergeToType"].as_str().unwrap_or(""))
+                {
+                    affected.insert(format!("{kind}:{target}"));
+                }
+                Some(update.clone())
+            } else {
+                None
+            };
+            events.entry(key).or_default().push(UpdateEvent {
+                deletion,
+                hash,
+                timestamp: update["timeStamp"].as_i64().filter(|stamp| *stamp >= 0),
+            });
+        }
+        let mut changes = BTreeMap::new();
+        for (key, events) in events {
+            let descriptor = normalize_events(&events)?;
+            changes.insert(key, descriptor);
+        }
+        for key in affected {
+            changes.entry(key).or_default();
+        }
+        let next = next_page(&result, page)?
+            .map(|page| serde_json::to_value(UpdatesCursor { page, since }))
+            .transpose()?;
+        Ok(Page {
+            changes: changes
+                .into_iter()
+                .map(|(key, task)| Discovered::acquire(key, task))
+                .collect(),
+            next,
+            ..Page::default()
+        })
+    }
+
     fn fetch_record(&self, key: &str) -> Result<Option<Value>> {
         let (kind, record_id) = key.split_once(':').context("Invalid TVDB key")?;
         let path = match kind {
@@ -291,14 +400,19 @@ impl Tvdb {
         {
             return self.acquire_order_page(*series, order, *page);
         }
-        let catalogue_record = match &stage {
-            TaskStage::CatalogueSeason { record } => Some(
-                serde_json::from_str::<Value>(record)
-                    .context("Decode cached TVDB catalogue record")?,
+        let (catalogue_record, deletion) = match &stage {
+            TaskStage::Record => (None, None),
+            TaskStage::CatalogueSeason { record } => (
+                Some(
+                    serde_json::from_str::<Value>(record)
+                        .context("Decode cached TVDB catalogue record")?,
+                ),
+                None,
             ),
-            _ => None,
+            TaskStage::Update { deletion, .. } => (None, deletion.as_ref()),
+            _ => anyhow::bail!("Invalid TVDB task kind"),
         };
-        let record = if task.descriptor.deletion.is_some() {
+        let record = if task.descriptor.observation.deletion.is_some() {
             None
         } else if task.key.starts_with("season:")
             && let Some(record) = catalogue_record.as_ref()
@@ -310,6 +424,11 @@ impl Tvdb {
             self.fetch_record(&task.key)?
         };
         let mut descriptor = task.descriptor.clone();
+        if record.is_none()
+            && let Some(deletion) = deletion
+        {
+            descriptor.observation.deletion = Some(deletion.clone());
+        }
         if matches!(
             task.key.split_once(':').map(|(kind, _)| kind),
             Some("season" | "episode")
@@ -356,6 +475,10 @@ impl Source for Tvdb {
         http::is_fatal(error)
     }
 
+    fn max_incremental_age(&self) -> Option<i64> {
+        Some(90 * 86400 - UPDATE_OVERLAP - 300)
+    }
+
     fn acquisition(&self) -> Option<Acquisition<'_>> {
         Some(Acquisition::new(
             12,
@@ -391,11 +514,14 @@ impl Source for Tvdb {
 
     fn discover(
         &mut self,
-        _mode: Mode,
-        _watermark: Option<i64>,
+        mode: Mode,
+        watermark: Option<i64>,
         cursor: &Value,
         _until: i64,
     ) -> Result<Page> {
+        if mode == Mode::Incremental {
+            return self.changes(watermark.context("Missing TVDB watermark")?, cursor);
+        }
         self.catalogue(cursor)
     }
 
@@ -404,6 +530,40 @@ impl Source for Tvdb {
             Ok(self.fetch_record(&request.key)?.map(Into::into))
         })
     }
+}
+
+fn normalize_events(events: &[UpdateEvent]) -> Result<TaskDescriptor> {
+    let timestamp = events.iter().filter_map(|event| event.timestamp).max();
+    let candidates: Vec<_> = events
+        .iter()
+        .filter(|event| event.timestamp.is_none() || event.timestamp == timestamp)
+        .collect();
+    let selected = candidates
+        .iter()
+        .max_by_key(|event| (event.timestamp, event.hash.as_str()))
+        .context("Missing TVDB update event")?;
+    let deleted = selected.deletion.is_some();
+    let ambiguous = candidates
+        .iter()
+        .any(|event| event.deletion.is_some() != deleted);
+    let hashes: BTreeSet<_> = candidates.iter().map(|event| event.hash.as_str()).collect();
+    let event = if hashes.len() == 1 {
+        hashes.first().unwrap().to_string()
+    } else {
+        trakkin_mappings_source::content_hash(&json!(hashes))?
+    };
+    Ok(TaskDescriptor {
+        observation: trakkin_mappings_source::TaskObservation {
+            observed_at: timestamp
+                .filter(|_| !ambiguous && candidates.iter().all(|event| event.timestamp.is_some())),
+            ..Default::default()
+        },
+        stage: Some(json!(TaskStage::Update {
+            fingerprint: event,
+            deletion: selected.deletion.clone().filter(|_| !ambiguous),
+        })),
+        ..TaskDescriptor::default()
+    })
 }
 
 fn next_page(result: &Value, page: u64) -> Result<Option<u64>> {
@@ -448,6 +608,16 @@ fn order_task(series: u64, order: &str, page: u64) -> TaskRequest {
             })),
             ..TaskDescriptor::default()
         },
+    }
+}
+
+fn record_kind(kind: &str) -> Option<&'static str> {
+    match kind {
+        "movie" | "movies" => Some("movie"),
+        "series" => Some("series"),
+        "season" | "seasons" => Some("season"),
+        "episode" | "episodes" => Some("episode"),
+        _ => None,
     }
 }
 

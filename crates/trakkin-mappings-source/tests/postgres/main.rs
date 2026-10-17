@@ -32,6 +32,7 @@ struct Fixture {
     source: String,
     batch_size: usize,
     queued: bool,
+    max_incremental_age: Option<i64>,
     refresh_policies: BTreeMap<String, RefreshPolicy>,
     pages: Vec<Vec<String>>,
     records: BTreeMap<String, Value>,
@@ -56,6 +57,7 @@ impl Fixture {
             source: source.to_owned(),
             batch_size: 1000,
             queued: false,
+            max_incremental_age: None,
             refresh_policies: BTreeMap::new(),
             pages: vec![keys.iter().map(|key| (*key).into()).collect()],
             records: keys
@@ -89,6 +91,10 @@ impl Fixture {
 }
 
 impl Source for Fixture {
+    fn max_incremental_age(&self) -> Option<i64> {
+        self.max_incremental_age
+    }
+
     fn record_domain<'a>(&self, key: &'a str) -> Option<&'a str> {
         key.split_once(':').map(|(domain, _)| domain)
     }

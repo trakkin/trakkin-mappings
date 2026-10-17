@@ -147,6 +147,7 @@ impl Source for LifecycleSource {
                         key: task.key.clone(),
                         value: task
                             .descriptor
+                            .observation
                             .deletion
                             .is_none()
                             .then(|| json!({"id":task.key,"status":"current"})),

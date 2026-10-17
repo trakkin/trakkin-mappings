@@ -66,7 +66,10 @@ pub(super) fn finalize(
                             value: None,
                             descriptor: TaskDescriptor {
                                 parent: Some(root.clone()),
-                                deletion: Some(json!({"reason":"parent_membership_absent"})),
+                                observation: crate::TaskObservation {
+                                    deletion: Some(json!({"reason":"parent_membership_absent"})),
+                                    ..Default::default()
+                                },
                                 ..TaskDescriptor::default()
                             },
                         });
@@ -148,6 +151,7 @@ pub(super) fn commit_snapshots(
             }
             let deletion = snapshot
                 .descriptor
+                .observation
                 .deletion
                 .clone()
                 .unwrap_or_else(|| json!({"reason":"not_found"}));
