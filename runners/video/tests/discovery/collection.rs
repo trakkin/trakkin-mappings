@@ -43,7 +43,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         applied["commit"],
         git(directory, &["rev-parse", "HEAD"]).trim()
     );
-    assert_eq!(applied["add"], 6);
+    assert_eq!(applied["add"], 8);
     assert!(git(directory, &["status", "--porcelain"]).is_empty());
     let trailers = git(directory, &["log", "-1", "--format=%(trailers:only)"]);
     for (key, field) in [("Engine", "engine"), ("Rules", "ruleset")] {
@@ -230,7 +230,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert!(repeated["commit"].is_null(), "{repeated}");
     assert_eq!(repeated["withdraw"], 0);
     {
-        let mut deletion = PostgresStore::connect(url, "net.anidb", &["anime"]).unwrap();
+        let mut deletion = PostgresStore::connect(url, "com.thetvdb", &["movie"]).unwrap();
         deletion.begin().unwrap();
         deletion
             .commit(Commit {
@@ -239,7 +239,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
                 run_id: "retire",
                 batch: &Batch {
                     updates: std::collections::BTreeMap::from([(
-                        "anime:9".into(),
+                        "movie:9".into(),
                         Update::deletion(&json!({"id":9}), json!({})).unwrap(),
                     )]),
                 },
@@ -256,7 +256,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
                 .any(|c| c["action"] == "defer" && c["proof"] == "newer"),
             "{newer}"
         );
-        index_native(url, "net.anidb").unwrap();
+        index_native(url, "com.thetvdb").unwrap();
         let retirement = strict_commit();
         assert_eq!(retirement["withdraw"], 1, "{retirement}");
         assert_eq!(

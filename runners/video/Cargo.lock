@@ -2323,6 +2323,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "source-tvdb"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "source-imdb",
+ "trakkin-mappings-language",
+ "trakkin-mappings-source",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3016,6 +3030,7 @@ dependencies = [
  "source-anilist",
  "source-myanimelist",
  "source-tmdb",
+ "source-tvdb",
  "sqlx",
  "tempfile",
  "tokio",

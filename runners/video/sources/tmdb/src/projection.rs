@@ -35,6 +35,20 @@ impl Projection for NativeProjection {
                 obs.add_link(&title, field);
             }
         }
+        let tvdb_kind = match kind {
+            "tv" => Some("series"),
+            "season" | "episode" => Some(kind),
+            _ => None,
+        };
+        if let (Some(kind), Some(id)) = (
+            tvdb_kind,
+            numeric_external(&payload["external_ids"]["tvdb_id"]),
+        ) {
+            obs.add_link(
+                &format!("com.thetvdb://{kind}/{id}"),
+                "external_ids.tvdb_id",
+            );
+        }
         obs.poster_url = payload["poster_path"].as_str().and_then(poster_url);
         obs.year = year(
             &payload[if kind == "movie" {

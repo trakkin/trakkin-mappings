@@ -47,8 +47,9 @@ b = {}
 'season/[0-9]+' = { episode = ["season", "episode"] }
 'episode_group/[0-9A-Za-z]+' = { episode = ["group", "episode"] }
 
-[namespaces."net.anidb".references]
-'anime/[0-9]+' = { episode = ["episode"] }
+[namespaces."com.thetvdb".references]
+'(movie|season|episode)/[0-9]+' = {}
+'series/[0-9]+' = { season = ["order", "season"], episode = ["order", "season", "episode"] }
 "#,
     );
     fixture.commit();
@@ -83,29 +84,33 @@ fn publish_catalogs(url: &str) {
             }),
         ),
         (
-            "co.anilist",
-            "media",
-            "media:3",
+            "com.thetvdb",
+            "series",
+            "series:3",
             json!({
-                "id": 3,
-                "type": "ANIME",
-                "status": "FINISHED",
-                "episodes": 1,
-                "title": {"native": "遠い海岸の物語"},
-                "startDate": {"year": 2025, "month": 3, "day": 1}
+                "series": {
+                    "id": 3,
+                    "name": "ファースト・ラン",
+                    "firstAired": "2025-01-01",
+                    "seasonTypes": [{"id": 1, "type": "native"}]
+                },
+                "episode_orders": {
+                    "native": [
+                        {"id": 4, "seasonNumber": 1, "number": 1},
+                        {"id": 5, "seasonNumber": 2, "number": 1}
+                    ]
+                },
+                "episode_order_complete": {"native": true}
             }),
         ),
         (
-            "net.anidb",
-            "anime",
-            "anime:9",
+            "com.thetvdb",
+            "movie",
+            "movie:9",
             json!({
                 "id": 9,
-                "title": "Distant Shore",
-                "enddate": "2025-01-01",
-                "episodecount": 1,
-                "episodes": [{"id": 10, "episode_type": "regular", "number": 1}],
-                "resources": {"43": [["tt0000009"]]}
+                "name": "Distant Shore",
+                "remoteIds": [{"sourceName": "IMDB", "id": "tt0000009"}]
             }),
         ),
         (
@@ -113,17 +118,6 @@ fn publish_catalogs(url: &str) {
             "movie",
             "movie:8",
             json!({"id": 8, "title": "Rivage lointain", "imdb_id": "tt0000009"}),
-        ),
-        (
-            "org.themoviedb",
-            "movie",
-            "movie:10",
-            json!({
-                "id": 10,
-                "original_title": "遠い海岸の物語",
-                "release_date": "2025-03-01",
-                "genres": [{"id": 16}]
-            }),
         ),
     ] {
         publish_source(url, source, &[kind], &[(key, payload, json!({}))]);

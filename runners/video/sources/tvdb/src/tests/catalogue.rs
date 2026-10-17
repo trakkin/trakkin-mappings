@@ -1,0 +1,258 @@
+use serde_json::{Value, json};
+use trakkin_mappings_source::{
+    AcquisitionRequest, Mode, Source, SyncOptions, TaskRequest, status,
+    storage::PostgresStore,
+    sync,
+    testing::{self, Database, reply, server},
+};
+
+use crate::Tvdb;
+
+#[test]
+fn full_sync_resumes_later_domains_and_pages_without_refetching_committed_records() {
+    let database = Database::start();
+    let domains = ["movie", "episode"];
+    let options = SyncOptions::default();
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/movies?page=0",
+            json!({"status":"success","data":[{"id":1}],"links":{"next":null}}),
+        ),
+        reply(
+            "/episodes?page=0",
+            json!({"status":"success","data":[{"id":10}],"links":{"next":"?page=1"}}),
+        ),
+        reply(
+            "/episodes?page=1",
+            json!({"status":"success","data":[{"id":11},{"id":12}],"links":{"next":null}}),
+        ),
+        reply(
+            "/movies/1/extended",
+            json!({"status":"success","data":{"id":1}}),
+        ),
+        reply(
+            "/episodes/10/extended",
+            json!({"status":"success","data":{"id":10}}),
+        ),
+        reply(
+            "/episodes/11/extended",
+            json!({"status":"success","data":{"id":11}}),
+        ),
+        reply("/episodes/12/extended", json!({"status":"failure"})),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &domains, &endpoint).unwrap();
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", &domains).unwrap();
+    let error = sync(&mut provider, &mut store, options, 100, |_, _| {}).unwrap_err();
+    assert!(error.to_string().contains("TVDB fetch was not successful"));
+    handle.join().unwrap();
+    let pending = status(&mut store)
+        .unwrap()
+        .scopes
+        .into_iter()
+        .next()
+        .unwrap()
+        .active
+        .unwrap();
+    assert_eq!(pending.report.fetched, 3);
+    assert_eq!(store.inspect("", 10, false).unwrap().len(), 3);
+    drop(provider);
+    drop(store);
+
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/episodes/12/extended",
+            json!({"status":"success","data":{"id":12}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &domains, &endpoint).unwrap();
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", &domains).unwrap();
+    let summary = sync(&mut provider, &mut store, options, 200, |_, _| {}).unwrap();
+    handle.join().unwrap();
+    assert_eq!(summary.id, pending.id);
+    assert_eq!(summary.mode, Mode::Full);
+    assert_eq!(summary.started_at, 100);
+    assert!(summary.report.complete);
+    assert_eq!(summary.report.discovered, 4);
+    assert_eq!(summary.report.fetched, 4);
+    assert_eq!(summary.report.changed, 4);
+    assert_eq!(store.inspect("", 10, false).unwrap().len(), 4);
+    let scope = status(&mut store).unwrap().scopes.remove(0);
+    assert_eq!(scope.watermark, Some(100));
+    assert!(scope.active.is_none());
+}
+
+#[test]
+fn multi_domain_catalogues_skip_unselected_endpoints() {
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/movies?page=0",
+            json!({"status":"success","data":[{"id":1}],"links":{"next":null}}),
+        ),
+        reply(
+            "/episodes?page=0",
+            json!({"status":"success","data":[{"id":2}],"links":{"next":null}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["movie", "episode"], &endpoint)
+            .unwrap();
+    let movies = provider
+        .discover(Mode::Full, None, &Value::Null, 100)
+        .unwrap();
+    let episodes = provider
+        .discover(Mode::Full, None, &movies.next.unwrap(), 100)
+        .unwrap();
+    assert_eq!(movies.changes[0].key(), "movie:1");
+    assert_eq!(episodes.changes[0].key(), "episode:2");
+    assert!(episodes.next.is_none());
+    handle.join().unwrap();
+}
+
+#[test]
+fn child_catalogues_acquire_native_records() {
+    for domain in ["season", "episode"] {
+        let (endpoint, handle) = server(vec![
+            reply("/login", json!({"data":{"token":"fixture"}})),
+            reply(
+                "page=0",
+                json!({"status":"success","data":[{"id":12}],"links":{"next":"?page=1"}}),
+            ),
+            reply(
+                "page=1",
+                json!({"status":"success","data":[],"links":{"next":null}}),
+            ),
+            reply(
+                if domain == "season" {
+                    "/seasons/12 "
+                } else {
+                    "/episodes/12/extended"
+                },
+                json!({"status":"success","data":{"id":12,"seriesId":1,"number":0}}),
+            ),
+        ]);
+        let mut provider =
+            Tvdb::with_fixture_endpoint("fixture".into(), None, &[domain], &endpoint).unwrap();
+        let page = provider
+            .discover(Mode::Full, None, &Value::Null, 0)
+            .unwrap();
+        assert_eq!(page.changes[0].key(), format!("{domain}:12"));
+        assert!(
+            provider
+                .discover(Mode::Full, None, &page.next.unwrap(), 0)
+                .unwrap()
+                .next
+                .is_none()
+        );
+        assert_eq!(
+            testing::fetch(&mut provider, &format!("{domain}:12"))
+                .unwrap()
+                .unwrap()["seriesId"],
+            1
+        );
+        handle.join().unwrap();
+    }
+}
+
+#[test]
+fn season_catalogue_payloads_preserve_embedded_nulls_through_full_sync() {
+    let database = Database::start();
+    let season = json!({
+        "id":20,"seriesId":1,"number":0,"name":"Special\u{0000}Season",
+        "type":{"id":1,"type":"official","name":"Aired Order"},
+        "aliases":[{"name":"日本語 \u{1f3ac}\u{0000}"}],
+        "literal":"\\u0000"
+    });
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/seasons?page=0",
+            json!({"status":"success","data":[season.clone()],"links":{"next":null}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["season"], &endpoint).unwrap();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), provider.source(), &["season"]).unwrap();
+    let result = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        100,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(result.report.complete);
+    assert_eq!(result.report.changed, 1);
+    assert_eq!(result.report.requests, 1);
+    assert_eq!(provider.request_counter().unwrap().used(), 2);
+    assert_eq!(store.get("season:20").unwrap().unwrap().payload, season);
+    assert_eq!(store.validate().unwrap(), 1);
+}
+
+#[test]
+fn catalogue_season_records_survive_later_discovery_pages() {
+    let season = json!({
+        "id":20,"seriesId":1,"number":0,"name":"Specials",
+        "type":{"id":1,"type":"official","name":"Aired Order"},
+        "lastUpdated":"2026-01-01 00:00:00",
+        "nameTranslations":[],"overviewTranslations":[]
+    });
+    let episode =
+        json!({"id":12,"seriesId":1,"number":1,"remoteIds":[{"id":"tt123","sourceName":"IMDB"}]});
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/seasons?page=0",
+            json!({"status":"success","data":[season.clone()],"links":{"next":null}}),
+        ),
+        reply(
+            "/episodes?page=0",
+            json!({"status":"success","data":[{"id":12,"seriesId":1}],"links":{"next":null}}),
+        ),
+        reply(
+            "/episodes/12/extended",
+            json!({"status":"success","data":episode.clone()}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["season", "episode"], &endpoint)
+            .unwrap();
+    let page = provider
+        .discover(Mode::Full, None, &Value::Null, 100)
+        .unwrap();
+    let season_task = TaskRequest {
+        key: "season:20".into(),
+        descriptor: page.changes[0].task().unwrap().clone(),
+    };
+    let page = provider
+        .discover(Mode::Full, None, &page.next.unwrap(), 100)
+        .unwrap();
+    let episode_task = TaskRequest {
+        key: "episode:12".into(),
+        descriptor: page.changes[0].task().unwrap().clone(),
+    };
+    let acquired = provider
+        .acquire(&[
+            AcquisitionRequest::new("season:20", season_task),
+            AcquisitionRequest::new("episode:12", episode_task),
+        ])
+        .unwrap();
+    let season_result = acquired[0].as_ref().unwrap();
+    let episode_result = acquired[1].as_ref().unwrap();
+    assert_eq!(season_result.records[0].value, Some(season));
+    assert_eq!(episode_result.records[0].value, Some(episode));
+    for result in [season_result, episode_result] {
+        assert_eq!(
+            result.records[0].descriptor.parent.as_deref(),
+            Some("series:1")
+        );
+    }
+    assert_eq!(provider.request_counter().unwrap().used(), 4);
+    handle.join().unwrap();
+}

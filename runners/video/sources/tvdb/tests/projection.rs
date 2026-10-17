@@ -1,0 +1,65 @@
+use serde_json::{Value, json};
+use trakkin_mappings_source::{
+    projection::{Observation, State, Title, TitleKind},
+    registry::install,
+    testing::record,
+};
+
+#[test]
+fn projects_wrapped_metadata_but_does_not_read_tombstone_payloads() {
+    install(&[source_tvdb::DEFINITION]);
+    let native = "com.thetvdb://series/4".parse().unwrap();
+    let mut raw = record(
+        "series:4",
+        json!({
+            "id": 99,
+            "series": {
+                "id": 4,
+                "name": "Original title",
+                "image": "https://artworks.thetvdb.com/banners/series/4/poster.jpg",
+                "aliases": [{"name": "Other title"}, {"name": "Original title"}],
+                "status": {"name": "Ended"},
+                "firstAired": "2020-02-01",
+                "remoteIds": [{"sourceName": "IMDB", "id": "tt0000123"}, {"sourceName":"IMDB","id":"tt12"}],
+            }
+        }),
+    );
+    let present = Observation::project(&native, &raw).unwrap();
+    assert_eq!(
+        present.titles,
+        [
+            Title {
+                kind: TitleKind::Native,
+                text: "Original title"
+            },
+            Title {
+                kind: TitleKind::Alias,
+                text: "Other title"
+            },
+        ]
+    );
+    assert_eq!(
+        present.source_url.as_deref(),
+        Some("https://thetvdb.com/dereferrer/series/4")
+    );
+    assert_eq!(present.status, Some("Ended"));
+    assert_eq!(present.year, Some(2020));
+    assert_eq!(
+        present.poster_url.as_deref(),
+        Some("https://artworks.thetvdb.com/banners/series/4/poster.jpg")
+    );
+    assert_eq!(present.links.len(), 1);
+    assert_eq!(
+        present.links[0].reference.as_str(),
+        "com.imdb://title/tt0000123"
+    );
+    raw.payload = Value::Null;
+    raw.deleted = true;
+    raw.metadata["parent"] = json!("series:1");
+    let deleted = Observation::project(&native, &raw).unwrap();
+    assert_eq!(deleted.state, State::Deleted);
+    assert!(deleted.targets.is_empty());
+    assert!(deleted.parent.is_none());
+    assert!(deleted.poster_url.is_none());
+    assert!(deleted.source_url.is_none());
+}

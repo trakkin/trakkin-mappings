@@ -18,39 +18,26 @@ fn publication_continues_past_uncertain_entries() {
     let directory = fixture.root();
     initialize_collection(&fixture);
     publish_source(url, "net.myanimelist", &["anime"], &[]);
-    for id in 1..=8 {
-        let imdb = format!("tt{id:07}");
-        publish_source(
-            url,
-            "org.themoviedb",
-            &["movie"],
-            &[(
-                &format!("movie:{id}"),
-                json!({"id": id, "title": "Film", "imdb_id": imdb}),
-                json!({}),
-            )],
-        );
-        publish_source(
-            url,
-            "net.anidb",
-            &["anime"],
-            &[(
-                &format!("anime:{id}"),
-                json!({
-                    "id": id,
-                    "title": "Movie",
-                    "enddate": "2025-01-01",
-                    "episodecount": 1,
-                    "episodes": [{"id": id, "episode_type": "regular", "number": 1}],
-                    "resources": {"43": [[imdb]]}
-                }),
-                json!({}),
-            )],
-        );
-    }
-    for (id, title, episodes, listed) in [
-        (1, "ファースト・ラン", json!(null), 1),
-        (2, "遠い海岸の物語", json!(30), 30),
+    let movies = |source, movie: fn(u32) -> serde_json::Value| {
+        for id in 1..=8 {
+            let key = format!("movie:{id}");
+            publish_source(url, source, &["movie"], &[(&key, movie(id), json!({}))]);
+        }
+    };
+    movies(
+        "org.themoviedb",
+        |id| json!({"id": id, "title": "Film", "imdb_id": format!("tt{id:07}")}),
+    );
+    movies("com.thetvdb", |id| {
+        json!({
+            "id": id,
+            "name": "Movie",
+            "remoteIds": [{"sourceName": "IMDB", "id": format!("tt{id:07}")}]
+        })
+    });
+    for (id, title, episodes, complete) in [
+        (1, "ファースト・ラン", json!(null), true),
+        (2, "遠い海岸の物語", json!(30), false),
     ] {
         publish_source(
             url,
@@ -71,29 +58,24 @@ fn publication_continues_past_uncertain_entries() {
         );
         publish_source(
             url,
-            "org.themoviedb",
-            &["tv", "season"],
-            &[
-                (
-                    &format!("tv:{id}"),
-                    json!({
+            "com.thetvdb",
+            &["series"],
+            &[(
+                &format!("series:{id}"),
+                json!({
+                    "series": {
                         "id": id,
-                        "original_name": title,
-                        "first_air_date": "2025-01-01",
-                        "seasons": [{"id": id, "season_number": 1, "episode_count": listed}]
-                    }),
-                    json!({}),
-                ),
-                (
-                    &format!("season:{id}"),
-                    json!({
-                        "id": id,
-                        "season_number": 1,
-                        "episodes": [{"id": id, "season_number": 1, "episode_number": 1}]
-                    }),
-                    json!({"parent": format!("tv:{id}")}),
-                ),
-            ],
+                        "name": title,
+                        "firstAired": "2025-01-01",
+                        "seasonTypes": [{"id": 1, "type": "official"}]
+                    },
+                    "episode_orders": {
+                        "official": [{"id": id, "seasonNumber": 1, "number": 1}]
+                    },
+                    "episode_order_complete": {"official": complete}
+                }),
+                json!({}),
+            )],
         );
     }
     let cli = RUNNER.cli(url);
@@ -110,7 +92,7 @@ fn publication_continues_past_uncertain_entries() {
     assert_eq!(first.unavailable, 1);
     assert!(first.commit.is_some());
 
-    let mut store = PostgresStore::connect(url, "net.anidb", &["anime"]).unwrap();
+    let mut store = PostgresStore::connect(url, "com.thetvdb", &["movie"]).unwrap();
     store.begin().unwrap();
     store
         .commit(Commit {
@@ -119,14 +101,14 @@ fn publication_continues_past_uncertain_entries() {
             run_id: "deletion",
             batch: &Batch {
                 updates: std::collections::BTreeMap::from([(
-                    "anime:1".into(),
+                    "movie:1".into(),
                     Update::deletion(&json!({"id": 1}), json!({})).unwrap(),
                 )]),
             },
         })
         .unwrap();
     store.finish().unwrap();
-    index_native(url, "net.anidb").unwrap();
+    index_native(url, "com.thetvdb").unwrap();
     let routine = discover();
     assert_eq!(routine.withdraw, 1);
     assert!(routine.commit.is_some());

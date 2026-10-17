@@ -26,6 +26,7 @@ fn invalid_domains_and_keys_fail_before_connecting() {
         ("co.anilist", "episode"),
         ("net.myanimelist", "episodes"),
         ("org.themoviedb", "season"),
+        ("com.thetvdb", "episode"),
     ] {
         let output = RUNNER
             .source()

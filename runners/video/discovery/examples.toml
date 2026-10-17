@@ -17,5 +17,10 @@ reason = "TMDB dates Your Name by its festival premiere, weeks before its Japane
 [[examples]]
 rule = "match"
 expect = "match"
+pair = ["co.anilist://media/21519", "com.thetvdb://movie/197"]
+
+[[examples]]
+rule = "match"
+expect = "match"
 pair = ["co.anilist://media/127400", "org.themoviedb://tv/61628"]
 reason = "World Trigger's third season begins with the series' title and premiered as its season 3"
