@@ -706,7 +706,8 @@ mod tests {
             storage.ready_roots().unwrap(),
             vec![super::super::work::ReadyRoot {
                 key: "media:1".into(),
-                generation
+                generation,
+                verification: None
             }]
         );
         assert!(storage.complete_root("media:1", generation).unwrap());

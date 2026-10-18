@@ -18,7 +18,8 @@ pub use requests::RequestCounter;
 pub use source::{
     Acquired, AcquisitionRequest, Discovered, Discovery, FetchRequest, Membership, Mode,
     ObservedRecord, Page, ParentBinding, RefreshPolicy, Resume, Snapshot, Source,
-    SupplementalOutcome, TaskDescriptor, TaskObservation, TaskRequest, TaskTrigger, WorkRequest,
+    SupplementalOutcome, TaskDescriptor, TaskObservation, TaskRequest, TaskTrigger,
+    VerificationKind, WorkRequest,
 };
 pub use sync::{
     ObservationCount, Phase, Report, RunProgress, RunStatus, RunSummary, ScopeStatus, Status,

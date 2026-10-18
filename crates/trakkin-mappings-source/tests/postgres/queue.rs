@@ -237,7 +237,7 @@ fn queued_acquisition_keeps_its_domain_scope_exclusive_after_completion() {
 }
 
 #[test]
-fn newer_hints_wait_for_inflight_progress() {
+fn newer_hints_wait_for_inflight_progress_and_verification_is_revision_fenced() {
     let (_database, _, mut store) = database("work_progress");
     store.begin().unwrap();
     let work = [WorkRequest {
@@ -268,6 +268,37 @@ fn newer_hints_wait_for_inflight_progress() {
     assert!(newer.generation > first.generation);
     assert_eq!(newer.key, "media:1");
     assert!(!store.finish_task(&child, Acquired::default()).unwrap());
+    store.request_verification("first", &["media"]).unwrap();
+    let boundary = store.verification().unwrap().requested;
+    store
+        .capture(
+            &json!({}),
+            "needs-proof",
+            &[WorkRequest {
+                root: "media:2".into(),
+                descriptor: TaskDescriptor::default(),
+            }],
+        )
+        .unwrap();
+    assert!(
+        store
+            .tasks(10)
+            .unwrap()
+            .iter()
+            .any(|task| task.root == "media:2" && task.descriptor.trigger.verification.is_some())
+    );
+    store.request_verification("first", &["media"]).unwrap();
+    assert_eq!(store.verification().unwrap().requested, boundary);
+    store
+        .verification_progress(Some(""), boundary, &["media"], 100)
+        .unwrap();
+    store.request_verification("newer", &["media"]).unwrap();
+    store
+        .verification_progress(None, boundary, &["media"], 200)
+        .unwrap();
+    let verification = store.verification().unwrap();
+    assert_eq!(verification.completed, boundary);
+    assert!(verification.requested > boundary);
 }
 
 #[test]

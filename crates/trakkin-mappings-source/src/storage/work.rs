@@ -9,7 +9,17 @@ use serde_json::{Value, json};
 use sqlx::{Row, types::Json};
 
 use super::{PostgresStore, postgres::SAVE_STATE};
-use crate::{Acquired, TaskDescriptor, WorkRequest};
+use crate::{Acquired, TaskDescriptor, VerificationKind, WorkRequest};
+
+const REQUEST_VERIFICATION: &str = "INSERT INTO ingestion.verification(source,scope,requested,reason,hints,domains)
+             VALUES($1,$2,nextval('ingestion.acquisition_generation'),$3,jsonb_build_array($3::text),$4)
+             ON CONFLICT(source,scope) DO UPDATE SET requested=nextval('ingestion.acquisition_generation'),
+                reason=EXCLUDED.reason,domains=EXCLUDED.domains,
+                hints=(SELECT jsonb_agg(value ORDER BY position) FROM
+                    jsonb_array_elements(ingestion.verification.hints || EXCLUDED.hints)
+                    WITH ORDINALITY values(value,position)
+                    WHERE position>GREATEST(0,jsonb_array_length(ingestion.verification.hints)-1023))
+             WHERE NOT ingestion.verification.hints ? $3";
 
 const SAVE_PARENT_HINTS: &str =
     "INSERT INTO ingestion.acquisition_parent_hints AS current(source,key,parent)
@@ -40,6 +50,7 @@ pub struct TaskCompletion {
 pub(crate) struct ReadyRoot {
     pub key: String,
     pub generation: i64,
+    pub verification: Option<VerificationKind>,
 }
 
 pub struct RootCompletion {
@@ -47,10 +58,21 @@ pub struct RootCompletion {
     pub generation: i64,
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Verification {
+    pub requested: i64,
+    pub completed: i64,
+    pub cursor: Option<String>,
+    pub boundary: Option<i64>,
+    pub reason: Option<String>,
+    pub last_completed_at: Option<i64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 struct QueuedRequirement {
     token: String,
     descriptor: TaskDescriptor,
+    verification: i64,
 }
 
 struct Outstanding {
@@ -80,6 +102,7 @@ fn parent_hint_document(hints: &[(String, String)]) -> Result<Value> {
 impl QueuedRequirement {
     fn merged(mut self, next: Self) -> Self {
         self.token = next.token;
+        self.verification = self.verification.max(next.verification);
         self.descriptor.merge_pending(&next.descriptor);
         self
     }
@@ -90,6 +113,7 @@ impl Outstanding {
         if !self.pending {
             let covered = incoming.descriptor.trigger.parent_refresh
                 && self.current.token == incoming.token
+                && self.current.verification >= incoming.verification
                 && self.current.descriptor.covers(&incoming.descriptor);
             return (!covered && self.current != incoming).then_some((incoming, false));
         }
@@ -131,7 +155,7 @@ impl PostgresStore {
         token: &str,
         work: &[WorkRequest],
     ) -> Result<()> {
-        self.capture_page(state, token, work, &[])
+        self.capture_page(state, token, work, &[], &[], &[])
     }
 
     pub(crate) fn capture_page(
@@ -139,15 +163,20 @@ impl PostgresStore {
         state: &impl Serialize,
         token: &str,
         work: &[WorkRequest],
+        repairs: &[String],
+        domains: &[&str],
         parent_hints: &[(String, String)],
     ) -> Result<()> {
         ensure!(
             self.locked,
             "Acquire the source writer lock before capturing work"
         );
+        let verification_statement =
+            "SELECT requested,CASE WHEN requested>completed THEN domains ELSE '{}'::text[] END
+             FROM ingestion.verification WHERE source=$1 AND scope=$2";
         let capture = "WITH incoming AS (
                 SELECT root, requirement, preserve, requirement->>'token' token,
-                       requirement->'descriptor' descriptor
+                       requirement->'descriptor' descriptor, (requirement->>'verification')::bigint required_verification
                 FROM json_to_recordset($3::text::json) input(root text,requirement json,preserve boolean)
              ), updated AS (
                 UPDATE ingestion.acquisitions work SET
@@ -156,13 +185,15 @@ impl PostgresStore {
                         ELSE nextval('ingestion.acquisition_generation') END,
                     token=CASE WHEN incoming.preserve THEN work.token ELSE incoming.token END,
                     descriptor=CASE WHEN incoming.preserve THEN work.descriptor ELSE incoming.descriptor END,
+                    required_verification=CASE WHEN incoming.preserve THEN work.required_verification
+                        ELSE incoming.required_verification END,
                     unfinished=CASE WHEN incoming.preserve THEN work.unfinished ELSE 1 END,
                     scheduled_at=CASE WHEN work.pending THEN work.scheduled_at ELSE clock_timestamp() END,
                     pending=true
                 FROM incoming WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root
              )
-             INSERT INTO ingestion.acquisitions(source,scope,root,token,descriptor)
-             SELECT $1,$2,root,token,descriptor FROM incoming
+             INSERT INTO ingestion.acquisitions(source,scope,root,token,descriptor,required_verification)
+             SELECT $1,$2,root,token,descriptor,required_verification FROM incoming
              WHERE NOT EXISTS (SELECT 1 FROM ingestion.acquisitions work
                 WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root)";
         let discard =
@@ -177,27 +208,44 @@ impl PostgresStore {
                     WHERE task.source=work.source AND task.scope=work.scope AND task.root=work.root)";
         let checkpoint = SAVE_STATE;
         let mut transaction = self.client.transaction()?;
+        for hint in repairs {
+            transaction.execute(
+                REQUEST_VERIFICATION,
+                &[&self.source, &self.scope, &hint, &domains],
+            )?;
+        }
         if !parent_hints.is_empty() {
             transaction.execute(
                 SAVE_PARENT_HINTS,
                 &[&self.source, &parent_hint_document(parent_hints)?],
             )?;
         }
+        let (verification, uncertain): (i64, Vec<String>) = transaction
+            .query_opt(verification_statement, &[&self.source, &self.scope])?
+            .map_or((0, Vec::new()), |row| (row.get(0), row.get(1)));
         let mut incoming = BTreeMap::<String, TaskDescriptor>::new();
         for request in work {
             ensure!(!request.root.is_empty(), "Empty acquisition root");
+            let mut descriptor = request.descriptor.clone();
+            if request
+                .root
+                .split_once(':')
+                .is_some_and(|(domain, _)| uncertain.iter().any(|kind| kind == domain))
+            {
+                descriptor.trigger.verification = Some(VerificationKind::Repair);
+            }
             incoming
                 .entry(request.root.clone())
-                .and_modify(|current| current.merge_pending(&request.descriptor))
-                .or_insert_with(|| request.descriptor.clone());
+                .and_modify(|current| current.merge_pending(&descriptor))
+                .or_insert(descriptor);
         }
         if !incoming.is_empty() {
             let keys: Vec<_> = incoming.keys().cloned().collect();
             let mut existing: BTreeMap<String, Outstanding> = transaction
                 .query(
                     "SELECT
-                         work.root, work.token, work.descriptor, work.next_requirement,
-                         work.pending,
+                         work.root, work.token, work.descriptor, work.required_verification,
+                         work.next_requirement, work.pending,
                          work.pending AND EXISTS (
                              SELECT 1 FROM ingestion.acquisition_tasks task
                              WHERE task.source = $1 AND task.scope = $2 AND task.root = work.root
@@ -215,10 +263,11 @@ impl PostgresStore {
                             current: QueuedRequirement {
                                 token: row.try_get(1)?,
                                 descriptor: row.try_get::<Json<_>, _>(2)?.0,
+                                verification: row.try_get(3)?,
                             },
-                            next: row.try_get::<Option<Json<_>>, _>(3)?.map(|json| json.0),
-                            pending: row.try_get(4)?,
-                            frozen: row.try_get(5)?,
+                            next: row.try_get::<Option<Json<_>>, _>(4)?.map(|json| json.0),
+                            pending: row.try_get(5)?,
+                            frozen: row.try_get(6)?,
                         },
                     ))
                 })
@@ -229,6 +278,7 @@ impl PostgresStore {
                 let incoming = QueuedRequirement {
                     token: token.into(),
                     descriptor,
+                    verification,
                 };
                 let planned = if let Some(old) = existing.remove(&root) {
                     old.plan(incoming)
@@ -271,7 +321,7 @@ impl PostgresStore {
                     AND result IS NULL AND error IS NULL ORDER BY key LIMIT $3
              ) task WHERE work.source=$1 AND work.scope=$2 AND work.pending AND work.unfinished>0
                 AND ($4::text IS NULL OR work.root=$4)
-             ORDER BY work.scheduled_at,work.root,task.key LIMIT $3";
+             ORDER BY work.verification_priority,work.scheduled_at,work.root,task.key LIMIT $3";
         self.client
             .query(
                 statement,
@@ -415,14 +465,32 @@ impl PostgresStore {
         Ok(())
     }
 
-    pub fn scope_progress(&mut self, scope: &str) -> Result<(u64, Vec<String>)> {
+    pub fn root_states(&mut self, roots: &[String]) -> Result<BTreeMap<String, (bool, String)>> {
+        ensure!(roots.len() <= 1000, "Acquisition lookup exceeds 1000 roots");
+        if roots.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let statement = "SELECT root,pending,token FROM ingestion.acquisitions
+             WHERE source=$1 AND scope=$2 AND root=ANY($3)";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &self.scope, &roots])?
+            .into_iter()
+            .map(|row| (row.get(0), (row.get(1), row.get(2))))
+            .collect())
+    }
+
+    pub fn scope_progress(&mut self, scope: &str) -> Result<(u64, Verification, Vec<String>)> {
         let pending = self.client.query_one("SELECT count(*) FROM ingestion.acquisitions WHERE source=$1 AND scope=$2 AND pending", &[&self.source,&scope])?.get::<i64, _>(0) as u64;
         let errors = self.client.query("SELECT root || ': ' || error FROM ingestion.acquisition_tasks WHERE source=$1 AND scope=$2 AND error IS NOT NULL ORDER BY root,key LIMIT 32", &[&self.source,&scope])?.into_iter().map(|row|row.get(0)).collect();
-        Ok((pending, errors))
+        let verification = self.client.query_opt("SELECT requested,completed,cursor,boundary,reason,last_completed_at FROM ingestion.verification WHERE source=$1 AND scope=$2", &[&self.source,&scope])?.map(|row| Verification {
+            requested:row.get(0),completed:row.get(1),cursor:row.get::<Option<Value>, _>(2).and_then(|value| value.as_str().map(str::to_owned)),boundary:row.get(3),reason:row.get(4),last_completed_at:row.get(5),
+        }).unwrap_or_default();
+        Ok((pending, verification, errors))
     }
 
     pub(crate) fn ready_roots(&mut self) -> Result<Vec<ReadyRoot>> {
-        let statement = "SELECT root,generation
+        let statement = "SELECT root,generation,descriptor->'trigger'->'verification'
              FROM ingestion.acquisitions WHERE source=$1 AND scope=$2 AND pending AND unfinished=0
              ORDER BY scheduled_at,root LIMIT 64";
         self.client
@@ -432,6 +500,7 @@ impl PostgresStore {
                 Ok(ReadyRoot {
                     key: row.try_get(0)?,
                     generation: row.try_get(1)?,
+                    verification: row.try_get::<Option<Json<_>>, _>(2)?.map(|json| json.0),
                 })
             })
             .collect()
@@ -481,7 +550,8 @@ impl PostgresStore {
                 .map(|(root, generation)| json!({"root":root,"generation":generation}))
                 .collect(),
         );
-        let complete = "UPDATE ingestion.acquisitions work SET pending=false
+        let complete = "UPDATE ingestion.acquisitions work SET pending=false,
+                verification=GREATEST(verification,required_verification)
              FROM jsonb_to_recordset($3) incoming(root text,generation bigint)
              WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root
                 AND work.generation=incoming.generation AND work.pending AND work.unfinished=0
@@ -491,6 +561,7 @@ impl PostgresStore {
         let requeue = "WITH scheduled AS (
                 UPDATE ingestion.acquisitions SET token=next_requirement->>'token',
                     descriptor=next_requirement->'descriptor',next_requirement=NULL,
+                    required_verification=(next_requirement->>'verification')::bigint,
                     pending=true,unfinished=1,generation=nextval('ingestion.acquisition_generation'),
                     scheduled_at=clock_timestamp()
                 WHERE source=$1 AND scope=$2 AND root=ANY($3) AND next_requirement IS NOT NULL
@@ -528,17 +599,148 @@ impl PostgresStore {
         Ok(())
     }
 
+    pub fn request_verification(&mut self, hint: &str, domains: &[&str]) -> Result<()> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before requesting verification"
+        );
+        self.client.execute(
+            REQUEST_VERIFICATION,
+            &[&self.source, &self.scope, &hint, &domains],
+        )?;
+        Ok(())
+    }
+
+    pub fn verification(&mut self) -> Result<Verification> {
+        let statement = "SELECT requested,completed,cursor,boundary,reason,last_completed_at
+             FROM ingestion.verification WHERE source=$1 AND scope=$2";
+        Ok(self
+            .client
+            .query_opt(statement, &[&self.source, &self.scope])?
+            .map(|row| Verification {
+                requested: row.get(0),
+                completed: row.get(1),
+                cursor: row
+                    .get::<Option<Value>, _>(2)
+                    .and_then(|value| value.as_str().map(str::to_owned)),
+                boundary: row.get(3),
+                reason: row.get(4),
+                last_completed_at: row.get(5),
+            })
+            .unwrap_or_default())
+    }
+
+    pub fn verification_roots(
+        &mut self,
+        after: &str,
+        domains: &[&str],
+        limit: usize,
+    ) -> Result<Vec<String>> {
+        let statement = "SELECT root FROM (
+                SELECT key root FROM ingestion.records WHERE source=$1 AND NOT deleted AND domain=ANY($3)
+                UNION SELECT root FROM ingestion.acquisitions WHERE source=$1 AND scope=$2
+                    AND domain=ANY($3)
+             ) roots WHERE root>$4 ORDER BY root LIMIT $5";
+        Ok(self
+            .client
+            .query(
+                statement,
+                &[&self.source, &self.scope, &domains, &after, &(limit as i64)],
+            )?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect())
+    }
+
+    pub(crate) fn repair_roots(
+        &mut self,
+        after: &str,
+        domains: &[&str],
+        boundary: i64,
+        limit: usize,
+    ) -> Result<Vec<String>> {
+        let statement = "SELECT root FROM ingestion.acquisitions
+             WHERE source=$1 AND scope=$2 AND domain=ANY($3) AND root>$4 AND verification<$5
+             ORDER BY root LIMIT $6";
+        Ok(self
+            .client
+            .query(
+                statement,
+                &[
+                    &self.source,
+                    &self.scope,
+                    &domains,
+                    &after,
+                    &boundary,
+                    &(limit as i64),
+                ],
+            )?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect())
+    }
+
+    pub fn seed_verification_roots(&mut self, domains: &[&str]) -> Result<()> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before preparing verification"
+        );
+        if domains.is_empty() {
+            return Ok(());
+        }
+        let statement = "INSERT INTO ingestion.acquisitions(source,scope,root,token,descriptor,required_verification,pending,unfinished)
+             SELECT $1,$2,record.key,'verification:seed','{}',0,false,0
+             FROM ingestion.records record WHERE record.source=$1 AND record.domain=ANY($3)
+                AND NOT record.deleted AND NOT EXISTS(SELECT 1 FROM ingestion.acquisitions work
+                    WHERE work.source=$1 AND work.scope=$2 AND work.domain=ANY($3) AND work.root=record.key)
+             ON CONFLICT(source,scope,root) DO NOTHING";
+        self.client
+            .execute(statement, &[&self.source, &self.scope, &domains])?;
+        Ok(())
+    }
+
     pub fn reset_pending(&mut self, state: &impl Serialize) -> Result<()> {
         ensure!(
             self.locked,
             "Acquire the source writer lock before resetting pending work"
         );
         let discard = "DELETE FROM ingestion.acquisitions WHERE source=$1 AND scope=$2 AND pending";
+        let verification = "UPDATE ingestion.verification SET cursor=NULL,boundary=NULL WHERE source=$1 AND scope=$2";
         let checkpoint = SAVE_STATE;
         let mut transaction = self.client.transaction()?;
         transaction.execute(discard, &[&self.source, &self.scope])?;
+        transaction.execute(verification, &[&self.source, &self.scope])?;
         transaction.execute(checkpoint, &[&self.source, &self.scope, &Json(state)])?;
         transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn verification_progress(
+        &mut self,
+        cursor: Option<&str>,
+        boundary: i64,
+        domains: &[&str],
+        now: i64,
+    ) -> Result<()> {
+        let cursor = cursor.map(|value| json!(value));
+        let statement = "INSERT INTO ingestion.verification(source,scope,cursor,boundary,domains,last_completed_at)
+             VALUES($1,$2,$3,$4,$5,CASE WHEN $3::jsonb IS NULL THEN $6::bigint ELSE NULL END)
+             ON CONFLICT(source,scope) DO UPDATE SET cursor=EXCLUDED.cursor,
+                boundary=CASE WHEN EXCLUDED.cursor IS NULL THEN NULL ELSE EXCLUDED.boundary END,
+                completed=CASE WHEN EXCLUDED.cursor IS NULL THEN GREATEST(ingestion.verification.completed,$4) ELSE ingestion.verification.completed END,
+                domains=EXCLUDED.domains,
+                last_completed_at=CASE WHEN EXCLUDED.cursor IS NULL THEN $6 ELSE ingestion.verification.last_completed_at END";
+        self.client.execute(
+            statement,
+            &[
+                &self.source,
+                &self.scope,
+                &cursor,
+                &boundary,
+                &domains,
+                &now,
+            ],
+        )?;
         Ok(())
     }
 

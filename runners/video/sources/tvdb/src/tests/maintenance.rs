@@ -1,6 +1,6 @@
 use serde_json::json;
 use trakkin_mappings_source::{
-    SyncOptions, TaskDescriptor,
+    SyncOptions, TaskDescriptor, status,
     storage::PostgresStore,
     sync,
     testing::{Database, reply, server},
@@ -59,10 +59,123 @@ fn deleted_children_retain_known_parent_metadata_after_a_current_lookup() {
     .unwrap();
     handle.join().unwrap();
     assert!(summary.report.complete);
+    assert!(!summary.report.verification_pending);
     let record = store.get("episode:10").unwrap().unwrap();
     assert!(record.deleted);
     assert_eq!(record.metadata["parent"], "series:1");
     assert!(store.parents(&["episode:10".into()]).unwrap().is_empty());
+}
+
+#[test]
+fn verification_resumes_failed_order_pages_and_finishes_in_the_next_invocation() {
+    let database = Database::start();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), "com.thetvdb", &["series"]).unwrap();
+    store.begin().unwrap();
+    let batch = trakkin_mappings_source::storage::Batch {
+        updates: std::collections::BTreeMap::from([(
+            "series:1".into(),
+            trakkin_mappings_source::storage::Update::record(
+                &json!({"series":{"id":1},"episode_orders":{}}),
+                json!({}),
+            )
+            .unwrap(),
+        )]),
+    };
+    store
+        .commit(trakkin_mappings_source::storage::Commit {
+            state: &json!({"version":1,"watermark":100000}),
+            batch: &batch,
+            seen: &[],
+            run_id: "seed",
+        })
+        .unwrap();
+    store
+        .request_verification("repair-one", &["series"])
+        .unwrap();
+    let boundary = store.verification().unwrap().requested;
+    let options = SyncOptions::default();
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/series/1/extended",
+            json!({"status":"success","data":{"id":1,"defaultSeasonType":1,"seasonTypes":[{"id":1,"type":"official"}],"seasons":[]}}),
+        ),
+        reply(
+            "/series/1/episodes/official?page=0",
+            json!({"status":"success","data":{"series":{"id":1},"episodes":[]},"links":{"next":"?page=1"}}),
+        ),
+        reply(
+            "/updates?",
+            json!({"status":"success","data":[],"links":{"next":null}}),
+        ),
+        reply(
+            "/series/1/episodes/official?page=1",
+            json!({"status":"failure"}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+    assert!(sync(&mut provider, &mut store, options, 200000, |_, _| {}).is_err());
+    handle.join().unwrap();
+    let first = status(&mut store).unwrap().scopes.remove(0).active.unwrap();
+    assert!(!first.report.complete);
+    assert!(first.report.verification_pending);
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/series/1/episodes/official?page=1",
+            json!({"status":"success","data":{"series":{"id":1},"episodes":[]},"links":{"next":null}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+    let second = sync(&mut provider, &mut store, options, 300000, |_, _| {}).unwrap();
+    handle.join().unwrap();
+    assert_eq!(second.id, first.id);
+    assert!(second.report.complete);
+    assert!(!second.report.verification_pending);
+    assert_eq!(store.verification().unwrap().completed, boundary);
+}
+
+#[test]
+fn parentless_deletions_do_not_reverify_unrelated_series() {
+    let database = Database::start();
+    let domains = ["series", "episode"];
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", &domains).unwrap();
+    seed_two_series(&mut store);
+    let unrelated = store.get("series:1").unwrap().unwrap();
+
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?",
+            json!({"status":"success","data":[{"recordType":"episodes","recordId":99,"methodInt":3}],"links":{"next":null}}),
+        ),
+        missing_record("/episodes/99/extended"),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &domains, &endpoint).unwrap();
+    let run = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        100001,
+        |_, _| {},
+    )
+    .unwrap();
+    handle.join().unwrap();
+    assert!(run.report.complete);
+    assert!(!run.report.verification_pending);
+    assert_eq!(store.verification().unwrap().requested, 0);
+    assert_eq!(store.state().unwrap()["watermark"], 100001);
+    let deleted = store.get("episode:99").unwrap().unwrap();
+    assert!(deleted.deleted);
+    assert!(deleted.metadata["parent"].is_null());
+    assert_eq!(deleted.metadata["parent_unresolved"], true);
+    let unchanged = store.get("series:1").unwrap().unwrap();
+    assert_eq!(unchanged.payload, unrelated.payload);
+    assert_eq!(unchanged.metadata, unrelated.metadata);
 }
 
 #[test]
@@ -125,10 +238,13 @@ fn queued_deletion_refreshes_a_parent_learned_after_discovery() {
     .unwrap();
     handle.join().unwrap();
     assert!(run.report.complete);
+    assert!(!run.report.verification_pending);
+    assert_eq!(store.verification().unwrap().requested, 0);
     let deleted = store.get("episode:99").unwrap().unwrap();
     assert!(deleted.deleted);
     assert_eq!(deleted.metadata["parent"], "series:1");
     assert!(store.parents(&["episode:99".into()]).unwrap().is_empty());
+    assert!(deleted.metadata["parent_unresolved"].is_null());
     let unchanged = store.get("series:2").unwrap().unwrap();
     assert_eq!(unrelated.metadata, unchanged.metadata);
 }
@@ -173,6 +289,7 @@ fn series_only_maintenance_uses_acquisition_hints_for_season_deletions() {
     handle.join().unwrap();
     assert!(run.report.complete);
     assert_eq!(run.report.requests, 4);
+    assert_eq!(store.verification().unwrap().requested, 0);
     assert_eq!(
         store.get("series:1").unwrap().unwrap().payload["series"]["seasons"],
         json!([])
@@ -375,6 +492,7 @@ fn confirmed_child_deletions_refresh_stored_and_event_parents() {
         store.parent_hints(&["episode:10".into()]).unwrap()["episode:10"],
         "series:1"
     );
+    assert_eq!(store.verification().unwrap().requested, 0);
     assert_eq!(
         store.get("series:1").unwrap().unwrap().payload["episode_orders"]["official"],
         json!([])

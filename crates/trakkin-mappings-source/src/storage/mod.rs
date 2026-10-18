@@ -20,7 +20,7 @@ pub use observations::{
     OBSERVATION_CONNECTIONS, ObservationReader, with_observation_batches, with_observations,
 };
 pub use postgres::PostgresStore;
-pub use work::{RootCompletion, Task, TaskCompletion};
+pub use work::{RootCompletion, Task, TaskCompletion, Verification};
 
 use std::collections::BTreeMap;
 

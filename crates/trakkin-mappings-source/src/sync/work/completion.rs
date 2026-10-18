@@ -145,6 +145,7 @@ pub(super) fn parent_work(parent: String, child: &str, moved: Option<&str>) -> W
             trigger: crate::TaskTrigger {
                 parent_refresh: true,
                 parent_move: moved.map(str::to_owned),
+                verification: None,
             },
             ..TaskDescriptor::default()
         },

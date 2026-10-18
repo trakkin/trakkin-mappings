@@ -495,6 +495,7 @@ fn a_routing_hint_cannot_supply_the_parent_of_a_live_episode() {
     server.join().unwrap();
     assert!(acquired.records[0].descriptor.parent.is_none());
     assert!(acquired.parents.is_empty());
+    assert!(acquired.repair.is_some());
 }
 
 #[test]

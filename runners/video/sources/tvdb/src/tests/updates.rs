@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    AcquisitionRequest, Discovered, Mode, Source, SyncOptions, TaskRequest,
+    AcquisitionRequest, Discovered, Mode, Source, SyncOptions, TaskRequest, status,
     storage::PostgresStore,
     sync,
     testing::{Database, reply, server},
@@ -8,6 +8,112 @@ use trakkin_mappings_source::{
 
 use super::fixtures::{ordered_fixture, routed_fixture, seed_two_series, series_fixture};
 use crate::Tvdb;
+
+#[test]
+fn season_type_events_queue_verification_without_scanning_the_catalogue() {
+    let database = Database::start();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), "com.thetvdb", &["series"]).unwrap();
+    store.begin().unwrap();
+    store
+        .commit(trakkin_mappings_source::storage::Commit {
+            state: &json!({"version":1,"watermark":100000}),
+            batch: &Default::default(),
+            seen: &[],
+            run_id: "seed",
+        })
+        .unwrap();
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?since=96400&page=0",
+            json!({"status":"success","data":[{"recordType":"seasontypes","recordId":1,"methodInt":2}],"links":{"next":null}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+    let error = sync(
+        &mut provider,
+        &mut store,
+        SyncOptions::default(),
+        200000,
+        |_, _| {},
+    )
+    .unwrap_err();
+    handle.join().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("Cannot verify an empty catalogue")
+    );
+    let run = status(&mut store).unwrap().scopes.remove(0).active.unwrap();
+    assert!(run.report.feed_complete);
+    assert!(run.report.verification_pending);
+    assert_eq!(run.report.requests, 1);
+    assert_eq!(store.state().unwrap()["watermark"], 200000);
+    assert_eq!(
+        status(&mut store).unwrap().scopes[0]
+            .verification
+            .reason
+            .as_ref()
+            .unwrap()
+            .split(':')
+            .next(),
+        Some("season-types")
+    );
+}
+
+#[test]
+fn repeated_global_events_do_not_reopen_repairs_and_empty_inventory_cannot_verify_them() {
+    let database = Database::start();
+    let mut store =
+        PostgresStore::connect(database.url.as_str(), "com.thetvdb", &["series"]).unwrap();
+    store.begin().unwrap();
+    store
+        .commit(trakkin_mappings_source::storage::Commit {
+            state: &json!({"version":1,"watermark":100000}),
+            batch: &Default::default(),
+            seen: &[],
+            run_id: "seed",
+        })
+        .unwrap();
+    let mut requested = 0;
+    for now in [200000, 300000] {
+        let mut replies = vec![
+            reply("/login", json!({"data":{"token":"fixture"}})),
+            reply(
+                "/updates?",
+                json!({"status":"success","data":[{"recordType":"seasontypes","recordId":1,"methodInt":2,"timeStamp":123}],"links":{"next":null}}),
+            ),
+        ];
+        if now != 200000 {
+            replies.pop();
+        }
+        let (endpoint, handle) = server(replies);
+        let mut provider =
+            Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+        let error = sync(
+            &mut provider,
+            &mut store,
+            SyncOptions::default(),
+            now,
+            |_, _| {},
+        )
+        .unwrap_err();
+        handle.join().unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("Cannot verify an empty catalogue")
+        );
+        let verification = store.verification().unwrap();
+        if requested == 0 {
+            requested = verification.requested;
+        }
+        assert_eq!(verification.requested, requested);
+        assert_eq!(verification.completed, 0);
+    }
+}
 
 #[test]
 fn incremental_updates_use_entity_type_when_record_type_is_empty() {
@@ -88,6 +194,40 @@ fn child_updates_defer_parent_resolution_until_acquisition() {
     let stage = page.changes[0].task().unwrap().stage.as_ref().unwrap();
     assert_eq!(stage["stage"], "update");
     assert_eq!(stage["deletion"]["parent"], "series:1");
+    handle.join().unwrap();
+}
+
+#[test]
+fn season_type_changes_continue_the_feed_without_a_catalogue_sweep() {
+    let (endpoint, handle) = server(vec![
+        reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?since=96400&page=0",
+            json!({"status":"success","data":[{"recordType":"seasontypes","recordId":1,"methodInt":2}],"links":{"next":"?page=1"}}),
+        ),
+        reply(
+            "/updates?since=96400&page=1",
+            json!({"status":"success","data":[{"recordType":"series","recordId":3,"methodInt":3}],"links":{"next":null}}),
+        ),
+    ]);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();
+    let first = provider
+        .discover(Mode::Incremental, Some(100000), &Value::Null, 200000)
+        .unwrap();
+    assert!(first.changes.is_empty());
+    assert_eq!(first.repairs.len(), 1);
+    assert_eq!(first.next, Some(json!({"page":1,"since":96400})));
+    let last = provider
+        .discover(
+            Mode::Incremental,
+            Some(100000),
+            &first.next.unwrap(),
+            200000,
+        )
+        .unwrap();
+    assert!(last.changes[0].key() == "series:3");
+    assert!(last.next.is_none());
     handle.join().unwrap();
 }
 
@@ -276,6 +416,7 @@ fn moved_children_refresh_both_series_with_and_without_update_parent_hints() {
             store.get("series:2").unwrap().unwrap().payload["episode_orders"]["official"][0]["id"],
             10
         );
+        assert_eq!(store.verification().unwrap().requested, 0);
     }
 }
 

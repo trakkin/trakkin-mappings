@@ -57,6 +57,9 @@ pub struct Report {
     pub verification_changes: u64,
     #[serde(default)]
     pub verification_availability_changes: u64,
+    #[serde(default)]
+    pub repair_changes: u64,
+    pub verification_pending: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub acquisition_reasons: BTreeMap<String, ObservationCount>,
 }
@@ -90,6 +93,7 @@ pub struct ScopeStatus {
     pub last_run: Option<RunSummary>,
     pub captured_through: Option<i64>,
     pub pending_work: u64,
+    pub verification: crate::storage::Verification,
     pub overdue_refresh_records: u64,
     pub oldest_refresh_due_at: Option<i64>,
     pub errors: Vec<String>,
@@ -193,7 +197,7 @@ pub fn status(storage: &mut PostgresStore) -> Result<Status> {
         .read_states::<Checkpoint>()?
         .into_iter()
         .map(|(scope, checkpoint)| {
-            let (pending_work, errors) = storage.scope_progress(&scope)?;
+            let (pending_work, verification, errors) = storage.scope_progress(&scope)?;
             let domains: Vec<_> = scope.split(',').map(str::to_owned).collect();
             let (overdue_refresh_records, oldest_refresh_due_at) =
                 storage.overdue_record_refresh(&domains, now)?;
@@ -211,6 +215,7 @@ pub fn status(storage: &mut PostgresStore) -> Result<Status> {
                 last_run: checkpoint.last_run,
                 captured_through: checkpoint.captured_through,
                 pending_work,
+                verification,
                 overdue_refresh_records,
                 oldest_refresh_due_at,
                 errors,

@@ -247,6 +247,7 @@ impl Tvdb {
     }
 
     fn changes(&mut self, watermark: i64, cursor: &Value) -> Result<Page> {
+        let mut repairs = Vec::new();
         let UpdatesCursor { page, since } = if cursor.is_null() {
             UpdatesCursor {
                 page: 0,
@@ -269,6 +270,15 @@ impl Tvdb {
         let mut events = BTreeMap::<String, Vec<UpdateEvent>>::new();
         let mut merges = BTreeSet::new();
         for update in array(&result, "data")? {
+            if self.domains.contains("series")
+                && (update["recordType"] == "seasontypes" || update["entityType"] == "seasontypes")
+            {
+                repairs.push(format!(
+                    "season-types:{}",
+                    trakkin_mappings_source::content_hash(update)?
+                ));
+                continue;
+            }
             let Some(kind) = update["recordType"]
                 .as_str()
                 .and_then(record_kind)
@@ -325,6 +335,7 @@ impl Tvdb {
                 .map(|(key, task)| Discovered::acquire(key, task))
                 .collect(),
             next,
+            repairs,
             ..Page::default()
         })
     }
@@ -418,16 +429,20 @@ impl Tvdb {
         {
             return self.acquire_order_page(*series, order, *page);
         }
-        let (catalogue_record, deletion) = match &stage {
-            TaskStage::Record => (None, None),
+        let (catalogue_record, fingerprint, deletion) = match &stage {
+            TaskStage::Record => (None, "catalogue", None),
             TaskStage::CatalogueSeason { record } => (
                 Some(
                     serde_json::from_str::<Value>(record)
                         .context("Decode cached TVDB catalogue record")?,
                 ),
+                "catalogue",
                 None,
             ),
-            TaskStage::Update { deletion, .. } => (None, deletion.as_ref()),
+            TaskStage::Update {
+                fingerprint,
+                deletion,
+            } => (None, fingerprint.as_str(), deletion.as_ref()),
             _ => anyhow::bail!("Invalid TVDB task kind"),
         };
         let record = if task.descriptor.observation.deletion.is_some() {
@@ -483,6 +498,21 @@ impl Tvdb {
                         ),
                     });
                 }
+                if descriptor.metadata.get("parent_unresolved") == Some(&Value::Bool(true)) {
+                    descriptor
+                        .metadata
+                        .insert("parent_unresolved".into(), Value::Bool(false));
+                }
+            } else if record.is_none() {
+                descriptor
+                    .metadata
+                    .insert("parent_unresolved".into(), Value::Bool(true));
+                eprintln!(
+                    "Warning: TVDB deleted {} without identifying its parent series",
+                    task.key
+                );
+            } else if self.domains.contains("series") {
+                acquired.repair = Some(format!("unknown-parent:{}:{fingerprint}", task.key));
             }
         }
         if task.key.starts_with("series:")
@@ -531,6 +561,14 @@ impl Source for Tvdb {
 
     fn max_incremental_age(&self) -> Option<i64> {
         Some(90 * 86400 - UPDATE_OVERLAP - 300)
+    }
+
+    fn verification_domains(&self) -> Vec<&str> {
+        if self.domains.contains("series") {
+            vec!["series"]
+        } else {
+            Vec::new()
+        }
     }
 
     fn parent_domain(&self, key: &str) -> Option<&str> {

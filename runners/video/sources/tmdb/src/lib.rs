@@ -303,6 +303,17 @@ impl Source for Tmdb {
         http::is_fatal(error)
     }
 
+    fn verification_domains(&self) -> Vec<&str> {
+        let mut domains = Vec::new();
+        if self.domains.contains("movie") {
+            domains.push("movie");
+        }
+        if self.domains.contains("tv") || self.hierarchy() {
+            domains.push("tv");
+        }
+        domains
+    }
+
     fn acquisition(&self) -> Option<Acquisition<'_>> {
         Some(Acquisition::new(
             16,

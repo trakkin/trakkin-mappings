@@ -33,6 +33,12 @@ pub struct ParentBinding {
     pub require_current_parent: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationKind {
+    Repair,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TaskTrigger {
@@ -40,6 +46,8 @@ pub struct TaskTrigger {
     pub parent_refresh: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_move: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification: Option<VerificationKind>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -72,7 +80,7 @@ impl ParentBinding {
 
 impl TaskTrigger {
     fn is_empty(&self) -> bool {
-        !self.parent_refresh && self.parent_move.is_none()
+        !self.parent_refresh && self.parent_move.is_none() && self.verification.is_none()
     }
 }
 
@@ -114,6 +122,7 @@ impl TaskDescriptor {
                 .get_or_insert_with(BTreeSet::new)
                 .extend(parents.iter().cloned());
         }
+        self.trigger.verification = self.trigger.verification.or(next.trigger.verification);
         self.trigger.parent_refresh |= next.trigger.parent_refresh;
         self.binding.resolve_parent |= next.binding.resolve_parent;
         self.binding.require_current_parent |= next.binding.require_current_parent;

@@ -165,12 +165,18 @@ CREATE TABLE ingestion.acquisitions (
     source text NOT NULL REFERENCES ingestion.sources (source),
     scope text NOT NULL,
     root text NOT NULL,
+    domain text GENERATED ALWAYS AS (split_part(root, ':', 1)) STORED,
     generation bigint NOT NULL DEFAULT nextval(
         'ingestion.acquisition_generation'
     ),
     token text NOT NULL,
     descriptor json NOT NULL,
     next_requirement json,
+    verification bigint NOT NULL DEFAULT 0,
+    required_verification bigint NOT NULL,
+    verification_priority boolean GENERATED ALWAYS AS (
+        starts_with(token, 'verification:')
+    ) STORED,
     pending boolean NOT NULL DEFAULT TRUE,
     unfinished integer NOT NULL DEFAULT 1 CHECK (unfinished >= 0),
     scheduled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -179,12 +185,15 @@ CREATE TABLE ingestion.acquisitions (
 
 CREATE INDEX acquisitions_pending
 ON ingestion.acquisitions (
-    source, scope, scheduled_at, root
+    source, scope, verification_priority, scheduled_at, root
 ) WHERE pending;
 
 CREATE INDEX acquisitions_ready
 ON ingestion.acquisitions (source, scope, scheduled_at, root)
 WHERE pending AND unfinished = 0;
+
+CREATE INDEX acquisitions_verification
+ON ingestion.acquisitions (source, scope, domain, verification, root);
 
 CREATE TABLE ingestion.acquisition_tasks (
     source text NOT NULL,
@@ -203,6 +212,20 @@ CREATE TABLE ingestion.acquisition_tasks (
 CREATE INDEX acquisition_tasks_available
 ON ingestion.acquisition_tasks (source, scope, root, generation, key)
 WHERE result IS NULL AND error IS NULL;
+
+CREATE TABLE ingestion.verification (
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    scope text NOT NULL,
+    requested bigint NOT NULL DEFAULT 0,
+    completed bigint NOT NULL DEFAULT 0,
+    cursor jsonb,
+    boundary bigint,
+    reason text,
+    hints jsonb NOT NULL DEFAULT '[]',
+    domains text [] NOT NULL DEFAULT '{}',
+    last_completed_at bigint,
+    PRIMARY KEY (source, scope)
+);
 
 CREATE TABLE ingestion.projection_cursor (
     source text PRIMARY KEY REFERENCES ingestion.sources (source),

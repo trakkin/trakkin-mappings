@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use self::completion::{parent_work, task_metadata};
 use super::*;
-use crate::{TaskDescriptor, WorkRequest, storage::Task};
+use crate::{TaskDescriptor, VerificationKind, WorkRequest, storage::Task};
+
+const VERIFICATION_WINDOW: usize = 64;
 
 struct Execution<'a> {
     now: i64,
@@ -302,7 +304,14 @@ pub(super) fn sync(
                 };
                 execution.notify(storage, &mut next_active.report, Phase::Preparing)?;
                 let state = saved(&next_checkpoint, Some(&next_active));
-                storage.capture_page(&state, &next_active.id, &work, &parent_hints)?;
+                storage.capture_page(
+                    &state,
+                    &next_active.id,
+                    &work,
+                    &page.repairs,
+                    &provider.verification_domains(),
+                    &parent_hints,
+                )?;
                 active = next_active;
                 checkpoint = next_checkpoint;
                 execution.pending_checked = None;
@@ -377,6 +386,8 @@ pub(super) fn sync(
                 )?;
             }
         }
+        execution.request_reason = "verification";
+        verify(provider, storage, &checkpoint, &mut active, &mut execution)?;
         ensure!(
             storage.pending_work()? == 0,
             "Acquisition work remains unfinished"
@@ -384,7 +395,9 @@ pub(super) fn sync(
         Ok(())
     })();
     execution.notify(storage, &mut active.report, Phase::Committed)?;
-    active.report.complete = result.is_ok();
+    let verification = storage.verification()?;
+    active.report.verification_pending = verification.requested > verification.completed;
+    active.report.complete = result.is_ok() && !active.report.verification_pending;
     let summary = RunSummary {
         id: active.id.clone(),
         mode,
@@ -405,6 +418,10 @@ pub(super) fn sync(
         &[],
     )?;
     result?;
+    ensure!(
+        summary.report.complete,
+        "Source verification remains unfinished"
+    );
     (execution.progress)(Phase::Complete, &summary.report);
     Ok(summary)
 }
@@ -420,11 +437,13 @@ fn drain(
     execution
         .requests
         .update(&mut active.report, execution.request_reason);
-    execution.request_reason = if matches!(active.progress, RunProgress::Absence { .. }) {
-        "confirm_absence"
-    } else {
-        "acquisition"
-    };
+    if execution.request_reason != "verification" {
+        execution.request_reason = if matches!(active.progress, RunProgress::Absence { .. }) {
+            "confirm_absence"
+        } else {
+            "acquisition"
+        };
+    }
     provider
         .acquisition()
         .context("Queued source must supply an acquisition worker")?
@@ -433,4 +452,77 @@ fn drain(
                 provider, storage, checkpoint, active, root, execution, queue,
             )
         })
+}
+
+fn verify(
+    provider: &mut (impl Source + ?Sized),
+    storage: &mut PostgresStore,
+    checkpoint: &Checkpoint,
+    active: &mut ActiveRun,
+    execution: &mut Execution<'_>,
+) -> Result<()> {
+    let owned_domains: Vec<String> = provider
+        .verification_domains()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let domains: Vec<_> = owned_domains.iter().map(String::as_str).collect();
+    if domains.is_empty() {
+        return Ok(());
+    }
+    let verification = storage.verification()?;
+    if verification.requested <= verification.completed && verification.boundary.is_none() {
+        return Ok(());
+    }
+    storage.seed_verification_roots(&domains)?;
+    loop {
+        let verification = storage.verification()?;
+        let boundary = verification.boundary.unwrap_or(verification.requested);
+        let mut cursor = verification.cursor.unwrap_or_default();
+        let token = format!("verification:{}:{boundary}", active.id);
+        storage.verification_progress(Some(&cursor), boundary, &domains, execution.now)?;
+        loop {
+            let roots = storage.repair_roots(&cursor, &domains, boundary, VERIFICATION_WINDOW)?;
+            if roots.is_empty() {
+                break;
+            }
+            let work: Vec<_> = roots
+                .iter()
+                .map(|root| {
+                    let mut descriptor = TaskDescriptor::default();
+                    descriptor.trigger.verification = Some(VerificationKind::Repair);
+                    WorkRequest {
+                        root: root.clone(),
+                        descriptor,
+                    }
+                })
+                .collect();
+            storage.capture(&saved(checkpoint, Some(active)), &token, &work)?;
+            execution.pending_checked = None;
+            let result = drain(provider, storage, checkpoint, active, None, execution);
+            let states = storage.root_states(&roots)?;
+            for root in &roots {
+                if !states.get(root).is_some_and(|(pending, _)| !pending) {
+                    break;
+                }
+                cursor = root.clone();
+            }
+            storage.verification_progress(Some(&cursor), boundary, &domains, execution.now)?;
+            result?;
+            ensure!(
+                roots.last() == Some(&cursor),
+                "Verification work remains unfinished"
+            );
+        }
+        ensure!(
+            verification.requested <= verification.completed
+                || !storage.verification_roots("", &domains, 1)?.is_empty(),
+            "Cannot verify an empty catalogue"
+        );
+        storage.verification_progress(None, boundary, &domains, execution.now)?;
+        let verification = storage.verification()?;
+        if verification.requested <= verification.completed {
+            return Ok(());
+        }
+    }
 }

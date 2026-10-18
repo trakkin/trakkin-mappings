@@ -37,6 +37,7 @@ pub struct Page {
     pub changes: Vec<Discovered>,
     pub next: Option<Value>,
     pub feed_gap: Option<String>,
+    pub repairs: Vec<String>,
     pub memberships: Vec<Membership>,
 }
 
@@ -101,6 +102,7 @@ pub struct Acquired {
     pub verified_at: Option<i64>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub retained: std::collections::BTreeSet<String>,
+    pub repair: Option<String>,
     #[serde(default)]
     pub parents: Vec<(String, String)>,
 }
@@ -127,6 +129,10 @@ pub trait Source {
 
     fn is_fatal_error(&self, _error: &anyhow::Error) -> bool {
         false
+    }
+
+    fn verification_domains(&self) -> Vec<&str> {
+        Vec::new()
     }
 
     fn refresh_policy(&self, _domain: &str) -> RefreshPolicy {

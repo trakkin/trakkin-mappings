@@ -275,9 +275,10 @@ fn child_moves_survive_parent_updates_in_either_page_order() {
 
 #[test]
 fn deleted_roots_resume_normal_updates_when_they_reappear() {
-    let (_database, source, mut store) = database("lifecycle");
+    let (_database, source, mut store) = database("verification_lifecycle");
     let mut fixture = Fixture::new(&source, &["media:1"]);
     fixture.queued = true;
+    fixture.verification_domains = vec!["media".into()];
     fixture
         .sync(&mut store, SyncOptions::default(), 100)
         .unwrap();

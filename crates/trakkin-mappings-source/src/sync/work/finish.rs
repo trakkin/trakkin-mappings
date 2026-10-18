@@ -1,5 +1,5 @@
 use super::{Execution, completion::parent_work};
-use crate::{Snapshot, TaskDescriptor, storage::RootCompletion, sync::*};
+use crate::{Snapshot, TaskDescriptor, VerificationKind, storage::RootCompletion, sync::*};
 
 pub(super) fn finalize(
     provider: &(impl Source + ?Sized),
@@ -21,15 +21,20 @@ pub(super) fn finalize(
         let mut moved_links = Vec::new();
         let mut completions = Vec::with_capacity(ready.len());
         for completed in &ready {
-            let (root, generation) = (&completed.key, completed.generation);
+            let (root, generation, verification) =
+                (&completed.key, completed.generation, completed.verification);
             let pieces = storage.pieces(root, generation)?;
             completions.push(RootCompletion {
                 root: root.clone(),
                 generation,
             });
             for piece in &pieces {
+                if let Some(hint) = &piece.repair {
+                    storage.request_verification(hint, &provider.verification_domains())?;
+                }
                 related.extend(piece.related.iter().cloned().map(|mut request| {
                     request.descriptor.trigger.parent_refresh = true;
+                    request.descriptor.trigger.verification = verification;
                     request
                 }));
                 for (child, parent) in &piece.parents {
@@ -101,7 +106,7 @@ pub(super) fn finalize(
                     pending_keys.clear();
                 }
                 pending_keys.insert(snapshot.key.clone());
-                pending.push(snapshot);
+                pending.push((snapshot, verification));
             }
         }
         let keys: Vec<_> = moved_links.iter().map(|(child, _)| child.clone()).collect();
@@ -139,13 +144,17 @@ pub(super) fn commit_snapshots(
     checkpoint: &Checkpoint,
     active: &mut ActiveRun,
     execution: &mut Execution<'_>,
-    snapshots: &[Snapshot],
+    snapshots: &[(Snapshot, Option<VerificationKind>)],
 ) -> Result<()> {
     for chunk in snapshots.chunks(BATCH_SIZE) {
-        let keys: Vec<_> = chunk.iter().map(|snapshot| snapshot.key.clone()).collect();
+        let keys: Vec<_> = chunk
+            .iter()
+            .map(|(snapshot, _)| snapshot.key.clone())
+            .collect();
         let entries = storage.entries(&keys)?;
         let mut batch = Batch::default();
         let mut unchanged = 0;
+        let mut repair_changes = 0;
         let observation = Observation {
             now: execution.now,
             started: active.started_at,
@@ -153,7 +162,7 @@ pub(super) fn commit_snapshots(
             mode: active.mode,
             source: provider.source(),
         };
-        for snapshot in chunk {
+        for (snapshot, kind) in chunk {
             let entry = entries.get(&snapshot.key);
             if snapshot.descriptor.binding.require_current_parent {
                 let parent = snapshot
@@ -191,6 +200,9 @@ pub(super) fn commit_snapshots(
             )?;
             let changed = !entry.is_some_and(|entry| entry.matches(&content));
             unchanged += u64::from(!changed);
+            if changed && active.mode == Mode::Incremental && kind.is_some() {
+                repair_changes += 1;
+            }
             let mut supplied = snapshot.descriptor.record_metadata();
             if snapshot.value.is_none()
                 && let Some(entry) = entry
@@ -223,6 +235,7 @@ pub(super) fn commit_snapshots(
         saved_run.report.unchanged += unchanged;
         let changes = batch.content_changes() as u64;
         saved_run.report.changed += changes;
+        saved_run.report.repair_changes += repair_changes;
         execution.notify(storage, &mut saved_run.report, Phase::Committing)?;
         persist(storage, checkpoint, Some(&saved_run), &batch, &keys)?;
         *active = saved_run;

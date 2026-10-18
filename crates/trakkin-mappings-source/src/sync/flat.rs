@@ -115,6 +115,10 @@ pub(super) fn sync_flat(
                     page.next.as_ref() != Some(cursor),
                     "Source pagination did not advance"
                 );
+                ensure!(
+                    page.repairs.is_empty(),
+                    "Unexpected hierarchical repairs for a batch source"
+                );
                 let reason = shared_reason(
                     page.changes
                         .iter()
