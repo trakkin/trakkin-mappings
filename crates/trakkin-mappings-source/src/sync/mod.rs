@@ -169,6 +169,7 @@ struct ActiveRun {
 pub enum RunProgress {
     Discover { cursor: Value },
     Reconcile { cursor: Value },
+    DrainDiscovery { cursor: Value },
     Refresh { remaining: usize },
     Batch { next: Option<Value> },
     Acquire,

@@ -24,6 +24,31 @@ pub(super) fn ordered_fixture(series: u64, episodes: Value) -> Value {
     json!({"status":"success","data":{"series":{"id":series},"episodes":episodes},"links":{"next":null}})
 }
 
+pub(super) fn run_order_fixture(
+    store: &mut PostgresStore,
+    domains: &[&str],
+    now: i64,
+    mut replies: Vec<testing::Reply>,
+) -> trakkin_mappings_source::Report {
+    replies.insert(0, reply("/login", json!({"data":{"token":"fixture"}})));
+    let (endpoint, handle) = server(replies);
+    let mut provider =
+        Tvdb::with_fixture_endpoint("fixture".into(), None, domains, &endpoint).unwrap();
+    let report = sync(&mut provider, store, SyncOptions::default(), now, |_, _| {})
+        .unwrap()
+        .report;
+    handle.join().unwrap();
+    assert!(report.complete);
+    report
+}
+
+pub(super) fn updates(event: Value) -> testing::Reply {
+    reply(
+        "/updates?",
+        json!({"status":"success","data":[event],"links":{"next":null}}),
+    )
+}
+
 pub(super) fn seed_two_series(store: &mut PostgresStore) {
     let (endpoint, handle) = server(vec![
         reply("/login", json!({"data":{"token":"fixture"}})),

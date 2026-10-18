@@ -10,14 +10,16 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Acquired, Acquisition, AcquisitionRequest, Discovered, FetchRequest, Mode, ObservedRecord,
-    Page, RequestCounter, Resume, Snapshot, Source, TaskDescriptor, TaskRequest, WorkRequest,
+    Acquired, Acquisition, AcquisitionIntent, AcquisitionRequest, Discovered, FetchRequest, Mode,
+    ObservedRecord, Page, RequestCounter, Resume, Snapshot, Source, TaskDescriptor, TaskRequest,
+    WorkRequest,
     http::{self, Http, array, id},
     parallel_map,
     registry::{Attribution, Catalogue, Scope, SourceDefinition, numeric_key, required_env},
+    storage::Record,
 };
 
-use self::orders::Part;
+use self::orders::{Part, SeriesOrders, episode_membership};
 
 pub const DEFINITION: SourceDefinition = SourceDefinition {
     namespace: Tvdb::NAMESPACE,
@@ -70,6 +72,7 @@ struct UpdatesCursor {
 enum TaskStage {
     #[default]
     Record,
+    CatalogueChild,
     CatalogueSeason {
         record: String,
     },
@@ -103,6 +106,12 @@ impl Tvdb {
     pub const DOMAINS: &[&str] = &["movie", "series", "season", "episode"];
     pub const MOVIES: Catalogue = Catalogue::new("movie", &["movie"]);
     pub const TELEVISION: Catalogue = Catalogue::new("series", &["series", "season", "episode"]);
+
+    fn observe_episode(&self, key: &str) -> bool {
+        key.starts_with("episode:")
+            && self.domains.contains("episode")
+            && self.domains.contains("series")
+    }
 
     fn single_domain(&self) -> Option<&str> {
         let mut domains = self.domains.iter();
@@ -226,6 +235,8 @@ impl Tvdb {
                 descriptor.stage = Some(json!(TaskStage::CatalogueSeason {
                     record: serde_json::to_string(record)?,
                 }));
+            } else if matches!(prefix, "season" | "episode") {
+                descriptor.stage = Some(json!(TaskStage::CatalogueChild));
             }
             changes.push(Discovered::acquire(key, descriptor));
         }
@@ -241,6 +252,8 @@ impl Tvdb {
             });
         Ok(Page {
             changes,
+            drain_before_next: prefix == "series"
+                && next.as_ref().is_some_and(|next| next.kind != kind),
             next: next.map(serde_json::to_value).transpose()?,
             ..Page::default()
         })
@@ -430,7 +443,7 @@ impl Tvdb {
             return self.acquire_order_page(*series, order, *page);
         }
         let (catalogue_record, fingerprint, deletion) = match &stage {
-            TaskStage::Record => (None, "catalogue", None),
+            TaskStage::Record | TaskStage::CatalogueChild => (None, "catalogue", None),
             TaskStage::CatalogueSeason { record } => (
                 Some(
                     serde_json::from_str::<Value>(record)
@@ -457,6 +470,19 @@ impl Tvdb {
             self.fetch_record(&task.key)?
         };
         let mut descriptor = task.descriptor.clone();
+        let deferred_episode = !descriptor.requires_full() && self.observe_episode(&task.key);
+        let membership = task
+            .key
+            .starts_with("episode:")
+            .then(|| record.as_ref().and_then(episode_membership))
+            .flatten();
+        if let Some(signature) = &membership {
+            descriptor
+                .metadata
+                .insert("episode_membership".into(), json!(signature));
+        } else {
+            descriptor.metadata.remove("episode_membership");
+        }
         if record.is_none()
             && let Some(deletion) = deletion
         {
@@ -472,6 +498,7 @@ impl Tvdb {
                         descriptor: parent_requirement(
                             &task.key,
                             descriptor.observation.observed_at,
+                            false,
                         ),
                     });
                 }
@@ -489,12 +516,20 @@ impl Tvdb {
             }
             if let Some(parent) = descriptor.parent.as_deref() {
                 acquired.parents.push((task.key.clone(), parent.to_owned()));
-                if self.domains.contains("series") {
+                let unchanged_membership = deferred_episode
+                    && membership.as_ref().is_some_and(|fingerprint| {
+                        request.stored.as_ref().is_some_and(|stored| {
+                            stored["parent"].as_str() == Some(parent)
+                                && stored["episode_membership"].as_str() == Some(fingerprint)
+                        })
+                    });
+                if self.domains.contains("series") && !unchanged_membership {
                     acquired.related.push(WorkRequest {
                         root: parent.into(),
                         descriptor: parent_requirement(
                             &task.key,
                             descriptor.observation.observed_at,
+                            deferred_episode,
                         ),
                     });
                 }
@@ -527,10 +562,19 @@ impl Tvdb {
                     ));
                 }
             }
-            for order in orders::names(&record)? {
+            let orders = SeriesOrders::read(&record)?;
+            let retained_orders = orders.reusable(&descriptor, request.stored.as_ref());
+            for order in orders
+                .names
+                .iter()
+                .filter(|order| !retained_orders.contains_key(*order))
+            {
                 acquired.tasks.push(order_task(series, order, 0));
             }
-            acquired.part = Some(json!(Part::Series { record }));
+            acquired.part = Some(json!(Part::Series {
+                record,
+                retained_orders
+            }));
         } else if task
             .key
             .split_once(':')
@@ -577,6 +621,43 @@ impl Source for Tvdb {
         .then_some("series")
     }
 
+    fn defer_parent(&self, discovery: &Discovered, mode: Mode) -> bool {
+        match mode {
+            Mode::Incremental => self.observe_episode(discovery.key()),
+            Mode::Full => discovery.task().is_some_and(catalogue_child),
+        }
+    }
+
+    fn related_work(
+        &self,
+        piece: &Acquired,
+        current_parent: &mut dyn FnMut(&str) -> Result<Option<std::sync::Arc<Record>>>,
+    ) -> Result<Vec<WorkRequest>> {
+        let mut work = Vec::new();
+        for request in &piece.related {
+            let child = piece.records.iter().find(|snapshot| {
+                catalogue_child(&snapshot.descriptor)
+                    && snapshot.descriptor.parent.as_ref() == Some(&request.root)
+                    && request
+                        .descriptor
+                        .requirements
+                        .affected
+                        .contains(&snapshot.key)
+            });
+            if request.descriptor.trigger.parent_move.is_none()
+                && request.descriptor.requirements.affected.len() == 1
+                && let Some(child) = child
+                && let Some(payload) = child.value.as_ref()
+                && let Some(parent) = current_parent(&request.root)?
+                && orders::covers_catalogue_child(&child.key, payload, &parent.payload)
+            {
+                continue;
+            }
+            work.push(request.clone());
+        }
+        Ok(work)
+    }
+
     fn acquisition(&self) -> Option<Acquisition<'_>> {
         Some(Acquisition::new(
             12,
@@ -585,13 +666,18 @@ impl Source for Tvdb {
         ))
     }
 
-    fn assemble(
+    fn assemble(&self, root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>> {
+        orders::assemble(root, pieces, &mut |_| Ok(None))
+    }
+
+    fn assemble_with_saved(
         &self,
         root: &str,
         pieces: &[Acquired],
+        saved: &mut dyn FnMut(&str) -> Result<Option<Record>>,
         _retained: &mut BTreeSet<String>,
     ) -> Result<Vec<Snapshot>> {
-        orders::assemble(root, pieces)
+        orders::assemble(root, pieces, saved)
     }
 
     fn required_catalogue_domains(&self) -> Vec<&str> {
@@ -697,6 +783,15 @@ fn next_page(result: &Value, page: u64) -> Result<Option<u64>> {
     Ok(Some(next))
 }
 
+fn catalogue_child(task: &TaskDescriptor) -> bool {
+    matches!(
+        task.stage
+            .as_ref()
+            .and_then(|value| value["stage"].as_str()),
+        Some("catalogue_child" | "catalogue_season")
+    )
+}
+
 fn complete_season_base(record: &Value) -> bool {
     id(record, "id").is_ok()
         && id(record, "seriesId").is_ok()
@@ -721,15 +816,21 @@ fn order_task(series: u64, order: &str, page: u64) -> TaskRequest {
     }
 }
 
-fn parent_requirement(child: &str, observed_at: Option<i64>) -> TaskDescriptor {
-    TaskDescriptor {
-        affected: [child.into()].into(),
+fn parent_requirement(child: &str, observed_at: Option<i64>, order_only: bool) -> TaskDescriptor {
+    let mut descriptor = TaskDescriptor {
         observation: trakkin_mappings_source::TaskObservation {
             observed_at,
             ..Default::default()
         },
         ..TaskDescriptor::default()
-    }
+    };
+    descriptor.require(if order_only {
+        AcquisitionIntent::Ordering
+    } else {
+        AcquisitionIntent::Full
+    });
+    descriptor.requirements.affected.insert(child.into());
+    descriptor
 }
 
 fn record_kind(kind: &str) -> Option<&'static str> {

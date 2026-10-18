@@ -75,6 +75,7 @@ impl Source for ScopedSource {
                     }),
                     "media:2" => {
                         assert_eq!(task.descriptor.metadata["route"], "fresh");
+                        assert_eq!(request.stored.as_ref().unwrap()["route"], "previous");
                         assert_eq!(request.root, "media:1");
                         Ok(Acquired {
                             records: vec![Snapshot {

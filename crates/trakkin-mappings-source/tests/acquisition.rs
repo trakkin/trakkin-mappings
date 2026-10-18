@@ -126,6 +126,11 @@ impl Source for Fixture {
                         vec![WorkRequest {
                             root: "media:000".into(),
                             descriptor: TaskDescriptor {
+                                requirements: trakkin_mappings_source::AcquisitionRequirements {
+                                    intents: [trakkin_mappings_source::AcquisitionIntent::Full]
+                                        .into(),
+                                    ..Default::default()
+                                },
                                 trigger: trakkin_mappings_source::TaskTrigger {
                                     parent_move: Some("media:001:media:000".into()),
                                     ..Default::default()

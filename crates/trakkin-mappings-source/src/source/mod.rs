@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Acquisition, inventory::InventoryDiscovery};
+use crate::{Acquisition, inventory::InventoryDiscovery, storage::Record};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Discovered {
@@ -39,6 +39,7 @@ pub struct Page {
     pub feed_gap: Option<String>,
     pub repairs: Vec<String>,
     pub memberships: Vec<Membership>,
+    pub drain_before_next: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -182,20 +183,37 @@ pub trait Source {
         anyhow::bail!("Source does not implement queued acquisition")
     }
 
-    fn assemble(
-        &self,
-        _root: &str,
-        pieces: &[Acquired],
-        _retained: &mut std::collections::BTreeSet<String>,
-    ) -> Result<Vec<Snapshot>> {
+    fn assemble(&self, _root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>> {
         Ok(pieces
             .iter()
             .flat_map(|piece| piece.records.clone())
             .collect())
     }
 
+    fn assemble_with_saved(
+        &self,
+        root: &str,
+        pieces: &[Acquired],
+        _saved: &mut dyn FnMut(&str) -> Result<Option<Record>>,
+        _retained: &mut std::collections::BTreeSet<String>,
+    ) -> Result<Vec<Snapshot>> {
+        self.assemble(root, pieces)
+    }
+
     fn parent_domain(&self, _key: &str) -> Option<&str> {
         None
+    }
+
+    fn defer_parent(&self, _discovery: &Discovered, _mode: Mode) -> bool {
+        false
+    }
+
+    fn related_work(
+        &self,
+        piece: &Acquired,
+        _current_parent: &mut dyn FnMut(&str) -> Result<Option<std::sync::Arc<Record>>>,
+    ) -> Result<Vec<WorkRequest>> {
+        Ok(piece.related.clone())
     }
 
     fn membership_scope(

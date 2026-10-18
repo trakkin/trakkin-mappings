@@ -32,7 +32,7 @@ pub fn fetch(provider: &mut impl Source, key: &str) -> Result<Option<Value>> {
             }
         }
         return Ok(provider
-            .assemble(key, &pieces, &mut Default::default())?
+            .assemble(key, &pieces)?
             .into_iter()
             .find(|record| record.key == key)
             .and_then(|record| record.value));

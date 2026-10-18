@@ -85,7 +85,9 @@ pub(super) fn sync_flat(
         let mut refreshing = false;
         let mut consumed = None;
         let changes = match &active.progress {
-            RunProgress::Acquire | RunProgress::Reconcile { .. } => {
+            RunProgress::Acquire
+            | RunProgress::Reconcile { .. }
+            | RunProgress::DrainDiscovery { .. } => {
                 anyhow::bail!("Unexpected hierarchical acquisition progress for a batch source")
             }
             RunProgress::Discover { cursor } => {

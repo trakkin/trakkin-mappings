@@ -1,5 +1,7 @@
 use serde_json::json;
-use trakkin_mappings_source::{Acquired, SyncOptions, TaskDescriptor, TaskRequest, WorkRequest};
+use trakkin_mappings_source::{
+    Acquired, AcquisitionIntent, SyncOptions, TaskDescriptor, TaskRequest, WorkRequest,
+};
 
 use super::{Fixture, database, reopen};
 
@@ -62,31 +64,37 @@ fn durable_work_coalesces_and_fences_stale_task_completions() {
 fn pending_and_successor_requirements_merge_without_overwriting_saved_results() {
     let (_database, _, mut store) = database("merged_work");
     store.begin().unwrap();
-    let request = |id: &str| WorkRequest {
-        root: "media:1".into(),
-        descriptor: TaskDescriptor {
-            affected: [id.into()].into(),
-            ..TaskDescriptor::default()
-        },
+    let request = |intent, id: &str| {
+        let mut descriptor = TaskDescriptor::default();
+        descriptor.require(intent);
+        descriptor.requirements.affected.insert(id.into());
+        WorkRequest {
+            root: "media:1".into(),
+            descriptor,
+        }
     };
-    let initial = request("episode:101");
-    let addition = request("episode:102");
+    let initial = request(AcquisitionIntent::Metadata, "episode:101");
+    let membership = request(AcquisitionIntent::Membership, "episode:102");
     store
         .capture(&json!({}), "first", std::slice::from_ref(&initial))
         .unwrap();
     let old = store.tasks(1).unwrap().remove(0);
     store
-        .capture(&json!({}), "first", std::slice::from_ref(&addition))
+        .capture(&json!({}), "first", std::slice::from_ref(&membership))
         .unwrap();
     let task = store.tasks(1).unwrap().remove(0);
     assert_ne!(task.generation, old.generation);
     assert!(!store.finish_task(&old, Acquired::default()).unwrap());
     assert_eq!(
-        task.descriptor.affected,
+        task.descriptor.requirements.intents,
+        [AcquisitionIntent::Metadata, AcquisitionIntent::Membership].into()
+    );
+    assert_eq!(
+        task.descriptor.requirements.affected,
         ["episode:101".into(), "episode:102".into()].into()
     );
     store
-        .capture(&json!({}), "first", &[initial, addition])
+        .capture(&json!({}), "first", &[initial, membership])
         .unwrap();
     assert_eq!(store.tasks(1).unwrap()[0].generation, task.generation);
 
@@ -103,13 +111,13 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
             },
         )
         .unwrap();
-    let later = request("episode:103");
-    let latest = request("episode:104");
+    let later = request(AcquisitionIntent::Membership, "episode:103");
+    let order = request(AcquisitionIntent::Ordering, "episode:104");
     store
         .capture(&json!({}), "second", std::slice::from_ref(&later))
         .unwrap();
     store
-        .capture(&json!({}), "second", std::slice::from_ref(&latest))
+        .capture(&json!({}), "second", std::slice::from_ref(&order))
         .unwrap();
     store.capture(&json!({}), "second", &[later]).unwrap();
     let child = store.tasks(1).unwrap().remove(0);
@@ -129,7 +137,11 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
     let successor = store.tasks(1).unwrap().remove(0);
     assert_ne!(successor.generation, task.generation);
     assert_eq!(
-        successor.descriptor.affected,
+        successor.descriptor.requirements.intents,
+        [AcquisitionIntent::Membership, AcquisitionIntent::Ordering].into()
+    );
+    assert_eq!(
+        successor.descriptor.requirements.affected,
         ["episode:103".into(), "episode:104".into()].into()
     );
 }
@@ -285,7 +297,7 @@ fn newer_hints_wait_for_inflight_progress_and_verification_is_revision_fenced() 
             .tasks(10)
             .unwrap()
             .iter()
-            .any(|task| task.root == "media:2" && task.descriptor.trigger.verification.is_some())
+            .any(|task| task.root == "media:2" && task.descriptor.requires_full())
     );
     store.request_verification("first", &["media"]).unwrap();
     assert_eq!(store.verification().unwrap().requested, boundary);

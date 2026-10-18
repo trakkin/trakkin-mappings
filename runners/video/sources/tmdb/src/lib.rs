@@ -21,6 +21,7 @@ use trakkin_mappings_source::{
     inventory::InventoryDiscovery,
     parallel_map,
     registry::{Attribution, Catalogue, Scope, SourceDefinition, numeric_key, required_env},
+    storage::Record,
 };
 
 pub const DEFINITION: SourceDefinition = SourceDefinition {
@@ -329,10 +330,15 @@ impl Source for Tmdb {
         self.membership_scope_for(task)
     }
 
-    fn assemble(
+    fn assemble(&self, root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>> {
+        assembly::assemble(root, pieces, &mut BTreeSet::new())
+    }
+
+    fn assemble_with_saved(
         &self,
         root: &str,
         pieces: &[Acquired],
+        _: &mut dyn FnMut(&str) -> Result<Option<Record>>,
         retained: &mut BTreeSet<String>,
     ) -> Result<Vec<Snapshot>> {
         assembly::assemble(root, pieces, retained)

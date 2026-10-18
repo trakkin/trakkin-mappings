@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use sqlx::{Row, types::Json};
 
 use super::{PostgresStore, postgres::SAVE_STATE};
-use crate::{Acquired, TaskDescriptor, VerificationKind, WorkRequest};
+use crate::{Acquired, AcquisitionIntent, TaskDescriptor, VerificationKind, WorkRequest};
 
 const REQUEST_VERIFICATION: &str = "INSERT INTO ingestion.verification(source,scope,requested,reason,hints,domains)
              VALUES($1,$2,nextval('ingestion.acquisition_generation'),$3,jsonb_build_array($3::text),$4)
@@ -232,6 +232,7 @@ impl PostgresStore {
                 .split_once(':')
                 .is_some_and(|(domain, _)| uncertain.iter().any(|kind| kind == domain))
             {
+                descriptor.require(AcquisitionIntent::Full);
                 descriptor.trigger.verification = Some(VerificationKind::Repair);
             }
             incoming
@@ -775,6 +776,19 @@ impl PostgresStore {
             )?;
         }
         Ok(())
+    }
+
+    pub(crate) fn current_run_record(
+        &mut self,
+        run: &str,
+        key: &str,
+    ) -> Result<Option<super::Record>> {
+        let ready: bool = self.client.query_one(
+            "SELECT EXISTS(SELECT 1 FROM ingestion.records WHERE source=$1 AND key=$2 AND NOT deleted AND seen_run=$3)
+                AND NOT EXISTS(SELECT 1 FROM ingestion.acquisitions WHERE source=$1 AND scope=$4 AND root=$2 AND pending)",
+            &[&self.source, &key, &run, &self.scope],
+        )?.try_get(0)?;
+        if ready { self.get(key) } else { Ok(None) }
     }
 
     pub(crate) fn acquisition_contexts(

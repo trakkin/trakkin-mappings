@@ -6,6 +6,7 @@ use trakkin_mappings_source::{
     testing::{self, Database, reply, server},
 };
 
+use super::fixtures::{ordered_fixture, run_order_fixture, series_fixture};
 use crate::Tvdb;
 
 #[test]
@@ -304,6 +305,58 @@ fn catalogue_season_records_and_parent_hints_survive_later_discovery_pages() {
     );
     assert_eq!(provider.request_counter().unwrap().used(), 4);
     handle.join().unwrap();
+}
+
+#[test]
+fn bootstrap_verifies_a_child_that_is_missing_from_the_parent_order() {
+    let database = Database::start();
+    let domains = &["series", "episode"];
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", domains).unwrap();
+    let season = json!({"id":20,"seriesId":1,"number":1,"type":{"id":1,"type":"official"}});
+    let series = series_fixture(1, "official", json!([season]));
+    let ordered = json!([{"id":10,"seriesId":1,"seasonNumber":1,"number":1}]);
+    let episode = json!({"id":11,"seriesId":1,"seasonNumber":1,"number":2,"seasons":[season],"remoteIds":[{"id":"tt1234"}]});
+    let report = run_order_fixture(
+        &mut store,
+        domains,
+        100000,
+        vec![
+            reply(
+                "/series?page=0",
+                json!({"status":"success","data":[{"id":1}],"links":{"next":null}}),
+            ),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+            reply(
+                "/series/1/episodes/official?page=0",
+                ordered_fixture(1, ordered.clone()),
+            ),
+            reply(
+                "/episodes?page=0",
+                json!({"status":"success","data":[{"id":11,"seriesId":1}],"links":{"next":null}}),
+            ),
+            reply(
+                "/episodes/11/extended",
+                json!({"status":"success","data":episode}),
+            ),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+            reply(
+                "/series/1/episodes/official?page=0",
+                ordered_fixture(1, ordered.clone()),
+            ),
+        ],
+    );
+    assert_eq!(report.requests, 7);
+    assert_eq!(store.get("episode:11").unwrap().unwrap().payload, episode);
+    assert_eq!(
+        store.get("series:1").unwrap().unwrap().payload["episode_orders"]["official"],
+        ordered
+    );
 }
 
 #[test]

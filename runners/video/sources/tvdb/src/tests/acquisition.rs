@@ -14,7 +14,7 @@ use trakkin_mappings_source::{
     testing::{self, Database, FetchPayloads, reply, server},
 };
 
-use super::fixtures::{ordered_fixture, series_fixture};
+use super::fixtures::{ordered_fixture, run_order_fixture, series_fixture, updates};
 use crate::Tvdb;
 
 #[test]
@@ -470,6 +470,97 @@ fn authentication_errors_are_reported_as_fatal() {
 }
 
 #[test]
+fn series_metadata_reuses_orders_and_changed_definitions_refresh_only_the_affected_order() {
+    let database = Database::start();
+    let domains = &["series"];
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", domains).unwrap();
+    let mut series = json!({
+        "id":1,"name":"Old title","defaultSeasonType":1,
+        "seasonTypes":[{"id":1,"type":"official"},{"id":2,"type":"dvd"}],
+        "seasons":[
+            {"id":20,"seriesId":1,"number":1,"type":{"id":1,"type":"official"}},
+            {"id":30,"seriesId":1,"number":1,"type":{"id":2,"type":"dvd"}}
+        ]
+    });
+    let official = json!([{"id":10,"seriesId":1,"seasonNumber":1,"number":1}]);
+    let dvd = json!([{"id":10,"seriesId":1,"seasonNumber":1,"number":4}]);
+    run_order_fixture(
+        &mut store,
+        domains,
+        100000,
+        vec![
+            reply(
+                "/series?page=0",
+                json!({"status":"success","data":[{"id":1}],"links":{"next":null}}),
+            ),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+            reply(
+                "/series/1/episodes/official?page=0",
+                ordered_fixture(1, official.clone()),
+            ),
+            reply(
+                "/series/1/episodes/dvd?page=0",
+                ordered_fixture(1, dvd.clone()),
+            ),
+        ],
+    );
+
+    series["name"] = json!("Corrected title");
+    series["seasons"].as_array_mut().unwrap().reverse();
+    let metadata = run_order_fixture(
+        &mut store,
+        domains,
+        100001,
+        vec![
+            updates(json!({"recordType":"series","recordId":1,"methodInt":2})),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+        ],
+    );
+    assert_eq!(metadata.requests, 2);
+    let record = store.get("series:1").unwrap().unwrap();
+    assert_eq!(record.payload["series"]["name"], "Corrected title");
+    assert_eq!(record.payload["episode_orders"]["official"], official);
+    assert_eq!(record.payload["episode_orders"]["dvd"], dvd);
+    assert_eq!(
+        record.payload["episode_order_complete"],
+        json!({"official":true,"dvd":true})
+    );
+
+    series["seasons"][0]["number"] = json!(2);
+    let changed_dvd = json!([{"id":10,"seriesId":1,"seasonNumber":2,"number":4}]);
+    let structural = run_order_fixture(
+        &mut store,
+        domains,
+        100002,
+        vec![
+            updates(json!({"recordType":"series","recordId":1,"methodInt":2})),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+            reply(
+                "/series/1/episodes/dvd?page=0",
+                ordered_fixture(1, changed_dvd.clone()),
+            ),
+        ],
+    );
+    assert_eq!(structural.requests, 3);
+    let record = store.get("series:1").unwrap().unwrap();
+    assert_eq!(record.payload["episode_orders"]["official"], official);
+    assert_eq!(record.payload["episode_orders"]["dvd"], changed_dvd);
+    assert_eq!(
+        record.payload["episode_order_complete"],
+        json!({"official":true,"dvd":true})
+    );
+}
+
+#[test]
 fn a_routing_hint_cannot_supply_the_parent_of_a_live_episode() {
     let (endpoint, server) = server(vec![
         reply("/login", json!({"data":{"token":"fixture"}})),
@@ -496,6 +587,106 @@ fn a_routing_hint_cannot_supply_the_parent_of_a_live_episode() {
     assert!(acquired.records[0].descriptor.parent.is_none());
     assert!(acquired.parents.is_empty());
     assert!(acquired.repair.is_some());
+}
+
+#[test]
+fn known_episode_metadata_skips_parent_fetch_but_number_changes_verify_orders() {
+    let database = Database::start();
+    let domains = &["series", "episode"];
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", domains).unwrap();
+    let season = json!({"id":20,"seriesId":1,"number":1,"type":{"id":1,"type":"official"}});
+    let series = series_fixture(1, "official", json!([season]));
+    let mut episode = json!({"id":10,"seriesId":1,"number":1,"seasonNumber":1,"name":"Old title","seasons":[season]});
+    let bootstrap = run_order_fixture(
+        &mut store,
+        domains,
+        100000,
+        vec![
+            reply(
+                "/series?page=0",
+                json!({"status":"success","data":[{"id":1}],"links":{"next":null}}),
+            ),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+            reply(
+                "/series/1/episodes/official?page=0",
+                ordered_fixture(1, json!([episode])),
+            ),
+            reply(
+                "/episodes?page=0",
+                json!({"status":"success","data":[{"id":10,"seriesId":1}],"links":{"next":null}}),
+            ),
+            reply(
+                "/episodes/10/extended",
+                json!({"status":"success","data":episode}),
+            ),
+        ],
+    );
+    assert_eq!(bootstrap.requests, 5);
+    let parent_revision = store.get("series:1").unwrap().unwrap().revision;
+    let update = json!({"recordType":"episodes","recordId":10,"seriesId":1,"methodInt":2});
+    episode["name"] = json!("Corrected title");
+    episode["remoteIds"] = json!([{"id":"tt1234","sourceName":"IMDB"}]);
+    let metadata = run_order_fixture(
+        &mut store,
+        domains,
+        100001,
+        vec![
+            updates(update.clone()),
+            reply(
+                "/episodes/10/extended",
+                json!({"status":"success","data":episode}),
+            ),
+        ],
+    );
+    assert_eq!(metadata.requests, 2);
+    let saved = store.get("episode:10").unwrap().unwrap();
+    assert_eq!(saved.payload["name"], "Corrected title");
+    assert_eq!(
+        store.parents(&["episode:10".into()]).unwrap()["episode:10"],
+        "series:1"
+    );
+    assert_eq!(saved.payload["remoteIds"][0]["id"], "tt1234");
+    let parent = store.get("series:1").unwrap().unwrap();
+    assert_eq!(parent.revision, parent_revision);
+    assert!(
+        parent.payload["episode_orders"]["official"][0]
+            .get("name")
+            .is_none()
+    );
+    assert_eq!(
+        parent.payload["episode_order_details"]["official"]["10"]["name"],
+        "Old title"
+    );
+
+    episode["number"] = json!(2);
+    let structural = run_order_fixture(
+        &mut store,
+        domains,
+        100002,
+        vec![
+            updates(update),
+            reply(
+                "/episodes/10/extended",
+                json!({"status":"success","data":episode}),
+            ),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+            reply(
+                "/series/1/episodes/official?page=0",
+                ordered_fixture(1, json!([episode])),
+            ),
+        ],
+    );
+    assert_eq!(structural.requests, 4);
+    assert_eq!(
+        store.get("series:1").unwrap().unwrap().payload["episode_orders"]["official"][0]["number"],
+        2
+    );
 }
 
 #[test]
@@ -608,7 +799,7 @@ fn rejects_invalid_durable_stages_and_parts() {
     };
     assert!(
         provider
-            .assemble("series:1", &[piece], &mut Default::default())
+            .assemble("series:1", &[piece])
             .unwrap_err()
             .to_string()
             .contains("Invalid TVDB acquisition part")

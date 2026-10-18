@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use trakkin_mappings_source::{Acquired, Snapshot, TaskDescriptor};
+use trakkin_mappings_source::{
+    Acquired, AcquisitionIntent, Snapshot, TaskDescriptor, content_hash, storage::Record,
+};
 
 use crate::{array, id};
 
@@ -12,6 +14,8 @@ use crate::{array, id};
 pub(super) enum Part {
     Series {
         record: Value,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        retained_orders: BTreeMap<String, String>,
     },
     Order {
         order: String,
@@ -20,48 +24,147 @@ pub(super) enum Part {
     },
 }
 
+pub(super) struct SeriesOrders {
+    pub names: Vec<String>,
+    signatures: BTreeMap<String, String>,
+}
+
 struct FilteredOrder {
     members: Vec<Value>,
     disagreements: BTreeMap<String, Vec<Value>>,
     complete: bool,
 }
 
-pub(super) fn names(series: &Value) -> Result<Vec<&str>> {
-    let default_type = id(series, "defaultSeasonType")?;
-    let mut types = BTreeSet::new();
-    let mut names = Vec::new();
-    let mut seen = BTreeSet::new();
-    for kind in array(series, "seasonTypes")? {
-        let order = kind["type"].as_str().context("Missing TVDB season type")?;
+impl SeriesOrders {
+    pub fn read(series: &Value) -> Result<Self> {
+        let default_type = id(series, "defaultSeasonType")?;
+        let mut types = BTreeMap::new();
+        let mut names = Vec::new();
+        let mut seen = BTreeSet::new();
+        for kind in array(series, "seasonTypes")? {
+            let order = kind["type"].as_str().context("Missing TVDB season type")?;
+            ensure!(
+                !order.is_empty()
+                    && order
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'),
+                "Invalid TVDB season type"
+            );
+            ensure!(seen.insert(order), "Duplicate TVDB season type");
+            names.push(order.to_owned());
+            ensure!(
+                types.insert(id(kind, "id")?, order).is_none(),
+                "Duplicate TVDB season type ID"
+            );
+        }
         ensure!(
-            !order.is_empty()
-                && order
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'),
-            "Invalid TVDB season type"
+            types.is_empty() || types.contains_key(&default_type),
+            "TVDB default season type is missing from available orders"
         );
-        ensure!(seen.insert(order), "Duplicate TVDB season type");
-        names.push(order);
-        ensure!(
-            types.insert(id(kind, "id")?),
-            "Duplicate TVDB season type ID"
-        );
+        let signatures = order_signatures(series, default_type, &types)?;
+        Ok(Self { names, signatures })
     }
-    ensure!(
-        types.is_empty() || types.contains(&default_type),
-        "TVDB default season type is missing from available orders"
-    );
-    Ok(names)
+
+    pub fn reusable(
+        &self,
+        descriptor: &TaskDescriptor,
+        stored: Option<&Value>,
+    ) -> BTreeMap<String, String> {
+        if descriptor.requires_full()
+            || descriptor
+                .requirements
+                .intents
+                .contains(&AcquisitionIntent::Ordering)
+            || descriptor
+                .requirements
+                .intents
+                .contains(&AcquisitionIntent::Membership)
+        {
+            return BTreeMap::new();
+        }
+        let Some(stored) = stored else {
+            return BTreeMap::new();
+        };
+        self.signatures
+            .iter()
+            .filter(|(order, signature)| {
+                stored["order_signatures"][*order].as_str() == Some(signature.as_str())
+            })
+            .map(|(order, signature)| (order.clone(), signature.clone()))
+            .collect()
+    }
 }
 
-pub(super) fn assemble(root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>> {
+fn order_signatures(
+    series: &Value,
+    default_type: u64,
+    types: &BTreeMap<u64, &str>,
+) -> Result<BTreeMap<String, String>> {
+    if series["isOrderRandomized"] == true {
+        return Ok(BTreeMap::new());
+    }
+    let Some(seasons) = series["seasons"].as_array() else {
+        return Ok(BTreeMap::new());
+    };
+    let series_id = id(series, "id")?;
+    let mut by_type = BTreeMap::<u64, BTreeMap<u64, (u64, &Value)>>::new();
+    let mut incomplete = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    for season in seasons {
+        let Some(kind) = season["type"]["id"]
+            .as_u64()
+            .filter(|kind| types.contains_key(kind))
+        else {
+            return Ok(BTreeMap::new());
+        };
+        let season_id = id(season, "id")?;
+        if !seen.insert(season_id) {
+            return Ok(BTreeMap::new());
+        }
+        let Some(number) = season["number"].as_u64() else {
+            incomplete.insert(kind);
+            continue;
+        };
+        if !season["seriesId"].is_null() && season["seriesId"].as_u64() != Some(series_id)
+            || !season["type"]["type"].is_null()
+                && season["type"]["type"].as_str() != Some(types[&kind])
+            || by_type
+                .entry(kind)
+                .or_default()
+                .insert(number, (season_id, &season["lastUpdated"]))
+                .is_some()
+        {
+            incomplete.insert(kind);
+        }
+    }
+    by_type
+        .into_iter()
+        .filter(|(kind, _)| !incomplete.contains(kind))
+        .map(|(kind, seasons)| {
+            let signature = content_hash(&json!({
+                "version":1,"kind":kind,"default":kind == default_type,
+                "randomized":series["isOrderRandomized"],"seasons":seasons,
+            }))?;
+            Ok((types[&kind].into(), signature))
+        })
+        .collect()
+}
+
+pub(super) fn assemble(
+    root: &str,
+    pieces: &[Acquired],
+    saved: &mut dyn FnMut(&str) -> Result<Option<Record>>,
+) -> Result<Vec<Snapshot>> {
     let mut series = None;
     let mut parts = BTreeMap::new();
     for part in pieces.iter().filter_map(|piece| piece.part.as_ref()) {
         match Part::deserialize(part).context("Invalid TVDB acquisition part")? {
-            Part::Series { record } => {
+            Part::Series {
+                record,
+                retained_orders,
+            } => {
                 ensure!(
-                    series.replace(record).is_none(),
+                    series.replace((record, retained_orders)).is_none(),
                     "Duplicate TVDB series outcome"
                 );
             }
@@ -77,7 +180,7 @@ pub(super) fn assemble(root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>>
             }
         }
     }
-    let Some(series) = series else {
+    let Some((series, retained_orders)) = series else {
         ensure!(parts.is_empty(), "TVDB order outcome lacks its series");
         return Ok(pieces
             .iter()
@@ -85,6 +188,7 @@ pub(super) fn assemble(root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>>
             .collect());
     };
     let series_id = id(&series, "id")?;
+    let definitions = SeriesOrders::read(&series)?;
     let mut orders = BTreeMap::<String, Vec<Value>>::new();
     for ((order, _), episodes) in parts {
         orders.entry(order).or_default().extend(episodes);
@@ -99,10 +203,47 @@ pub(super) fn assemble(root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>>
             disagreements.insert(order.clone(), json!(filtered.disagreements));
         }
     }
-    let mut order_details = BTreeMap::<String, serde_json::Map<String, Value>>::new();
-    let names = names(&series)?;
+    let mut order_details = BTreeMap::new();
+    if !retained_orders.is_empty() {
+        let Some(previous) = saved(root)? else {
+            anyhow::bail!("Missing saved TVDB series orders")
+        };
+        ensure!(
+            !previous.deleted && id(&previous.payload["series"], "id")? == series_id,
+            "Saved TVDB orders belong to a different series"
+        );
+        for (order, signature) in retained_orders {
+            ensure!(
+                definitions.signatures.get(&order) == Some(&signature)
+                    && previous.metadata["order_signatures"][&order].as_str() == Some(&signature)
+                    && previous.payload["episode_order_complete"][&order] == true,
+                "Saved TVDB {order} order no longer matches the acquisition plan"
+            );
+            let episodes = previous.payload["episode_orders"][&order]
+                .as_array()
+                .context("Missing retained TVDB order membership")?;
+            ensure!(
+                orders.insert(order.clone(), episodes.clone()).is_none(),
+                "TVDB order both acquired and retained"
+            );
+            if let Some(details) = previous.payload["episode_order_details"].get(&order) {
+                let details = details
+                    .as_object()
+                    .context("Invalid saved TVDB order details")?;
+                order_details.insert(order.clone(), details.clone());
+            }
+            if let Some(raw) = previous.payload["episode_order_disagreements"].get(&order) {
+                disagreements.insert(order.clone(), raw.clone());
+            }
+            complete.insert(order, true);
+        }
+    }
     ensure!(
-        orders.len() == names.len() && names.iter().all(|order| orders.contains_key(*order)),
+        orders.len() == definitions.names.len()
+            && definitions
+                .names
+                .iter()
+                .all(|order| orders.contains_key(order)),
         "Missing or unexpected TVDB order outcome"
     );
     for (order, episodes) in &mut orders {
@@ -132,6 +273,15 @@ pub(super) fn assemble(root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>>
             }
         }
     }
+    let signatures: BTreeMap<_, _> = definitions
+        .signatures
+        .into_iter()
+        .filter(|(order, _)| complete.get(order) == Some(&true))
+        .collect();
+    let mut descriptor = TaskDescriptor::default();
+    descriptor
+        .metadata
+        .insert("order_signatures".into(), json!(signatures));
     let mut payload =
         json!({"series":series,"episode_orders":orders,"episode_order_complete":complete});
     if !order_details.is_empty() {
@@ -143,7 +293,7 @@ pub(super) fn assemble(root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>>
     Ok(vec![Snapshot {
         key: root.into(),
         value: Some(payload),
-        descriptor: TaskDescriptor::default(),
+        descriptor,
     }])
 }
 
@@ -227,4 +377,88 @@ fn filter_ordered_episodes(
         disagreements,
         complete: skipped == 0,
     })
+}
+
+pub(super) fn covers_catalogue_child(key: &str, record: &Value, parent: &Value) -> bool {
+    let series = &parent["series"];
+    let Ok(series_id) = id(series, "id") else {
+        return false;
+    };
+    if series["isOrderRandomized"] == true || record["seriesId"].as_u64() != Some(series_id) {
+        return false;
+    }
+    let contains_season = |season: &Value| {
+        let Ok(season_id) = id(season, "id") else {
+            return false;
+        };
+        series["seasons"].as_array().is_some_and(|seasons| {
+            let mut candidates = seasons
+                .iter()
+                .filter(|entry| entry["id"].as_u64() == Some(season_id));
+            candidates.next().is_some_and(|entry| {
+                season["number"].is_u64()
+                    && season["type"]["id"].is_u64()
+                    && season["type"]["type"].is_string()
+                    && entry["number"] == season["number"]
+                    && entry["type"]["id"] == season["type"]["id"]
+                    && entry["type"]["type"] == season["type"]["type"]
+                    && (entry["seriesId"].is_null() || entry["seriesId"] == series["id"])
+            }) && candidates.next().is_none()
+        })
+    };
+    if key.starts_with("season:") {
+        return contains_season(record);
+    }
+    if !key.starts_with("episode:")
+        || episode_membership(record).is_none()
+        || !contains_season(&record["seasons"][0])
+        || parent["episode_order_complete"]["official"] != true
+        || parent["episode_orders"]
+            .as_object()
+            .is_none_or(|orders| orders.len() != 1)
+    {
+        return false;
+    }
+    parent["episode_orders"]["official"]
+        .as_array()
+        .is_some_and(|episodes| {
+            episodes.iter().any(|entry| {
+                [
+                    "id",
+                    "seriesId",
+                    "seasonNumber",
+                    "number",
+                    "absoluteNumber",
+                    "airsBeforeSeason",
+                    "airsAfterSeason",
+                    "airsBeforeEpisode",
+                ]
+                .iter()
+                .all(|key| entry[*key] == record[*key])
+            })
+        })
+}
+
+pub(super) fn episode_membership(record: &Value) -> Option<String> {
+    let [season] = record["seasons"].as_array()?.as_slice() else {
+        return None;
+    };
+    let series = id(record, "seriesId").ok()?;
+    let season_id = id(season, "id").ok()?;
+    let kind = id(&season["type"], "id").ok()?;
+    let number = record["number"].as_u64()?;
+    let season_number = record["seasonNumber"].as_u64()?;
+    if season["type"]["type"] != "official"
+        || season["seriesId"].as_u64() != Some(series)
+        || season["number"].as_u64() != Some(season_number)
+    {
+        return None;
+    }
+    content_hash(&json!({
+        "version":1,"series":series,"season_id":season_id,"type_id":kind,
+        "season_number":season_number,"number":number,"absolute":record["absoluteNumber"],
+        "before_season":record["airsBeforeSeason"],"after_season":record["airsAfterSeason"],
+        "before_episode":record["airsBeforeEpisode"],
+    }))
+    .ok()
 }

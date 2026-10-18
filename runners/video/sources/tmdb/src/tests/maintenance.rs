@@ -226,7 +226,7 @@ fn rejects_invalid_durable_stages_and_parts() {
     };
     assert!(
         provider
-            .assemble("tv:1", &[piece], &mut Default::default())
+            .assemble("tv:1", &[piece])
             .unwrap_err()
             .to_string()
             .contains("Invalid TMDB acquisition part")

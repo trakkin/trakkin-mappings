@@ -1,5 +1,7 @@
 use super::{Execution, completion::parent_work};
-use crate::{Snapshot, TaskDescriptor, VerificationKind, storage::RootCompletion, sync::*};
+use crate::{
+    AcquisitionIntent, Snapshot, TaskDescriptor, VerificationKind, storage::RootCompletion, sync::*,
+};
 
 pub(super) fn finalize(
     provider: &(impl Source + ?Sized),
@@ -20,6 +22,7 @@ pub(super) fn finalize(
         let mut parent_hints = Vec::new();
         let mut moved_links = Vec::new();
         let mut completions = Vec::with_capacity(ready.len());
+        let mut current_parents = BTreeMap::new();
         for completed in &ready {
             let (root, generation, verification) =
                 (&completed.key, completed.generation, completed.verification);
@@ -32,7 +35,17 @@ pub(super) fn finalize(
                 if let Some(hint) = &piece.repair {
                     storage.request_verification(hint, &provider.verification_domains())?;
                 }
-                related.extend(piece.related.iter().cloned().map(|mut request| {
+                let work = provider.related_work(piece, &mut |key| {
+                    if !current_parents.contains_key(key) {
+                        let record = storage.current_run_record(&active.id, key)?;
+                        current_parents.insert(key.to_owned(), record.map(std::sync::Arc::new));
+                    }
+                    Ok(current_parents[key].clone())
+                })?;
+                related.extend(work.into_iter().map(|mut request| {
+                    if request.descriptor.requirements.intents.is_empty() {
+                        request.descriptor.require(AcquisitionIntent::Full);
+                    }
                     request.descriptor.trigger.parent_refresh = true;
                     request.descriptor.trigger.verification = verification;
                     request
@@ -49,7 +62,12 @@ pub(super) fn finalize(
                 .flat_map(|piece| piece.retained.iter().cloned())
                 .collect();
             let mut snapshots = BTreeMap::<String, Snapshot>::new();
-            for snapshot in provider.assemble(root, &pieces, &mut retained)? {
+            for snapshot in provider.assemble_with_saved(
+                root,
+                &pieces,
+                &mut |key| storage.get(key),
+                &mut retained,
+            )? {
                 if let Some(previous) = snapshots.get(&snapshot.key) {
                     if previous.value.is_some() && snapshot.value.is_none() {
                         continue;

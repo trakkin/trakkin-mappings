@@ -6,7 +6,9 @@ use trakkin_mappings_source::{
     testing::{Database, reply, server},
 };
 
-use super::fixtures::{ordered_fixture, routed_fixture, seed_two_series, series_fixture};
+use super::fixtures::{
+    ordered_fixture, routed_fixture, run_order_fixture, seed_two_series, series_fixture,
+};
 use crate::Tvdb;
 
 #[test]
@@ -280,6 +282,70 @@ fn multi_domain_updates_coalesce_child_events_and_preserve_parent_hints() {
             .is_none()
     );
     handle.join().unwrap();
+}
+
+#[test]
+fn later_season_event_reopens_a_series_after_metadata_only_acquisition() {
+    let database = Database::start();
+    let domains = &["series"];
+    let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", domains).unwrap();
+    let season = json!({"id":20,"seriesId":1,"number":1,"type":{"id":1,"type":"official"}});
+    let mut series = series_fixture(1, "official", json!([season]));
+    run_order_fixture(
+        &mut store,
+        domains,
+        100000,
+        vec![
+            reply(
+                "/series?page=0",
+                json!({"status":"success","data":[{"id":1}],"links":{"next":null}}),
+            ),
+            reply(
+                "/series/1/extended?short=true",
+                json!({"status":"success","data":series}),
+            ),
+            reply(
+                "/series/1/episodes/official?page=0",
+                ordered_fixture(
+                    1,
+                    json!([{"id":10,"seriesId":1,"seasonNumber":1,"number":1}]),
+                ),
+            ),
+        ],
+    );
+    let mut replies: Vec<_> = (0..=32).map(|page| {
+        let data = match page {
+            0 => json!([{"recordType":"series","recordId":1,"methodInt":2,"timeStamp":100001}]),
+            32 => json!([{"recordType":"seasons","recordId":20,"seriesId":1,"methodInt":2,"timeStamp":100002}]),
+            _ => json!([]),
+        };
+        let next = (page < 32).then(|| format!("?page={}", page + 1));
+        reply("/updates?", json!({"status":"success","data":data,"links":{"next":next}}))
+    }).collect();
+    series["name"] = json!("Updated series");
+    replies.extend([
+        reply(
+            "/series/1/extended?short=true",
+            json!({"status":"success","data":series}),
+        ),
+        reply(
+            "/series/1/extended?short=true",
+            json!({"status":"success","data":series}),
+        ),
+        reply(
+            "/series/1/episodes/official?page=0",
+            ordered_fixture(
+                1,
+                json!([{"id":10,"seriesId":1,"seasonNumber":1,"number":2}]),
+            ),
+        ),
+    ]);
+    let report = run_order_fixture(&mut store, domains, 100003, replies);
+    assert_eq!(report.requests, 36);
+    assert_eq!(
+        store.get("series:1").unwrap().unwrap().payload["episode_orders"]["official"][0]["number"],
+        2
+    );
 }
 
 #[test]

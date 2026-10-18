@@ -1,6 +1,6 @@
 use super::Execution;
 use crate::{
-    Acquired, AcquisitionRequest, TaskDescriptor, TaskRequest, WorkRequest,
+    Acquired, AcquisitionIntent, AcquisitionRequest, TaskDescriptor, TaskRequest, WorkRequest,
     storage::{Task, TaskCompletion},
     sync::*,
 };
@@ -47,24 +47,29 @@ pub(super) fn prepare_requests(
             descriptor: task.descriptor.clone(),
         })
         .collect();
+    let keys: Vec<_> = staged.iter().map(|task| task.key.clone()).collect();
+    let entries = storage.entries(&keys)?;
     let unresolved: Vec<_> = tasks
         .iter()
         .filter(|task| task.descriptor.binding.resolve_parent && task.descriptor.parent.is_none())
         .map(|task| task.key.clone())
         .collect();
-    let entries = storage.entries(&unresolved)?;
     let hints = storage.parent_hints(&unresolved)?;
     let mut requests = Vec::with_capacity(tasks.len());
     let mut scopes = Vec::new();
     for (index, (task, staged)) in tasks.iter().zip(staged).enumerate() {
         let mut request = AcquisitionRequest::new(task.root.clone(), staged);
+        request.stored = entries
+            .get(&keys[index])
+            .filter(|entry| !entry.deleted)
+            .map(|entry| descriptor(entry.metadata.clone()));
         if request.task.descriptor.binding.resolve_parent
             && request.task.descriptor.parent.is_none()
         {
-            request.task.descriptor.parent = entries
-                .get(&task.key)
-                .filter(|entry| !entry.deleted)
-                .and_then(|entry| entry.metadata["parent"].as_str())
+            request.task.descriptor.parent = request
+                .stored
+                .as_ref()
+                .and_then(|metadata| metadata["parent"].as_str())
                 .map(str::to_owned)
                 .or_else(|| hints.get(&task.key).cloned());
         }
@@ -138,16 +143,18 @@ pub(super) fn save_completions(
 }
 
 pub(super) fn parent_work(parent: String, child: &str, moved: Option<&str>) -> WorkRequest {
+    let mut descriptor = TaskDescriptor {
+        trigger: crate::TaskTrigger {
+            parent_refresh: true,
+            parent_move: moved.map(str::to_owned),
+            verification: None,
+        },
+        ..TaskDescriptor::default()
+    };
+    descriptor.require(AcquisitionIntent::Full);
+    descriptor.requirements.affected.insert(child.into());
     WorkRequest {
         root: parent,
-        descriptor: TaskDescriptor {
-            affected: [child.into()].into(),
-            trigger: crate::TaskTrigger {
-                parent_refresh: true,
-                parent_move: moved.map(str::to_owned),
-                verification: None,
-            },
-            ..TaskDescriptor::default()
-        },
+        descriptor,
     }
 }

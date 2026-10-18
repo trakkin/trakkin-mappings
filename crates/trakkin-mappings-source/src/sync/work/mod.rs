@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use self::completion::{parent_work, task_metadata};
 use super::*;
-use crate::{TaskDescriptor, VerificationKind, WorkRequest, storage::Task};
+use crate::{AcquisitionIntent, TaskDescriptor, VerificationKind, WorkRequest, storage::Task};
 
 const VERIFICATION_WINDOW: usize = 64;
 
@@ -213,7 +213,7 @@ pub(super) fn sync(
                         let key = change.key();
                         let context = contexts.remove(key).unwrap_or_default();
                         let mut supplied = task_metadata(context.metadata);
-                        let fresh = match &change.action {
+                        let mut fresh = match &change.action {
                             Discovery::Acquire { task } => task.as_ref().clone(),
                             Discovery::Absent { evidence } => TaskDescriptor {
                                 observation: crate::TaskObservation {
@@ -236,22 +236,36 @@ pub(super) fn sync(
                             supplied.binding.previous_parents = Some(old_parents.clone());
                             supplied.parent = supplied.parent.or(context.parent_hint);
                         }
+                        if matches!(change.action, Discovery::ConfirmAbsent { .. }) {
+                            fresh.require(AcquisitionIntent::Full);
+                        }
                         let absent = fresh.observation.deletion.is_some();
                         supplied.apply_observation(&fresh);
+                        if mode == Mode::Full {
+                            supplied.require(AcquisitionIntent::Full);
+                        } else if supplied.requirements.intents.is_empty() {
+                            supplied.require(AcquisitionIntent::Metadata);
+                        }
                         if tracks_parent && let Some(parent) = &supplied.parent {
                             old_parents.remove(parent);
-                            let reason =
-                                (!old_parents.is_empty()).then(|| format!("{key}:{parent}"));
-                            if fresh.parent.is_some() || absent {
-                                for target in std::iter::once(parent.clone()).chain(old_parents) {
-                                    let mut request = parent_work(target, key, reason.as_deref());
-                                    request.descriptor.observation.observed_at =
-                                        supplied.observation.observed_at;
-                                    work.push(request);
+                            let defer_parent =
+                                storage.selected(key) && provider.defer_parent(change, mode);
+                            if !defer_parent {
+                                let reason =
+                                    (!old_parents.is_empty()).then(|| format!("{key}:{parent}"));
+                                if fresh.parent.is_some() || absent {
+                                    for target in std::iter::once(parent.clone()).chain(old_parents)
+                                    {
+                                        let mut request =
+                                            parent_work(target, key, reason.as_deref());
+                                        request.descriptor.observation.observed_at =
+                                            supplied.observation.observed_at;
+                                        work.push(request);
+                                    }
                                 }
-                            }
-                            if let Some(parent) = &fresh.parent {
-                                parent_hints.push((key.to_owned(), parent.clone()));
+                                if let Some(parent) = &fresh.parent {
+                                    parent_hints.push((key.to_owned(), parent.clone()));
+                                }
                             }
                             if !storage.selected(key) && (fresh.parent.is_some() || absent) {
                                 continue;
@@ -281,6 +295,9 @@ pub(super) fn sync(
                 next_active.provider = provider.checkpoint();
                 next_active.progress = match page.next {
                     Some(cursor) if reconciling => RunProgress::Reconcile { cursor },
+                    Some(cursor) if page.drain_before_next => {
+                        RunProgress::DrainDiscovery { cursor }
+                    }
                     Some(cursor) => RunProgress::Discover { cursor },
                     None if reconciling => RunProgress::Acquire,
                     None => {
@@ -327,6 +344,12 @@ pub(super) fn sync(
                 None,
                 &mut execution,
             )?;
+            if let RunProgress::DrainDiscovery { cursor } = &active.progress {
+                active.progress = RunProgress::Discover {
+                    cursor: cursor.clone(),
+                };
+                persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
+            }
             if !matches!(
                 active.progress,
                 RunProgress::Discover { .. } | RunProgress::Reconcile { .. }
@@ -364,6 +387,7 @@ pub(super) fn sync(
                     if let Discovery::Absent { evidence } = provider.absence(key.clone()).action {
                         supplied.observation.deletion = Some(evidence);
                     }
+                    supplied.require(AcquisitionIntent::Full);
                     work.push(WorkRequest {
                         root: key.clone(),
                         descriptor: supplied,
@@ -491,6 +515,7 @@ fn verify(
                 .map(|root| {
                     let mut descriptor = TaskDescriptor::default();
                     descriptor.trigger.verification = Some(VerificationKind::Repair);
+                    descriptor.require(AcquisitionIntent::Full);
                     WorkRequest {
                         root: root.clone(),
                         descriptor,

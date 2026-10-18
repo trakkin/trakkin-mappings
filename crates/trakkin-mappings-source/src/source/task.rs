@@ -3,11 +3,29 @@ use std::{cmp::Ordering, collections::BTreeSet};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcquisitionIntent {
+    Metadata,
+    Membership,
+    Ordering,
+    Full,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AcquisitionRequirements {
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub intents: BTreeSet<AcquisitionIntent>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub affected: BTreeSet<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TaskDescriptor {
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub affected: BTreeSet<String>,
+    #[serde(skip_serializing_if = "AcquisitionRequirements::is_empty")]
+    pub requirements: AcquisitionRequirements,
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub metadata: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,7 +87,28 @@ pub struct TaskRequest {
 pub struct AcquisitionRequest {
     pub task: TaskRequest,
     pub root: String,
+    pub stored: Option<Value>,
     pub members: Option<Vec<String>>,
+}
+
+impl AcquisitionRequirements {
+    fn is_empty(&self) -> bool {
+        self.intents.is_empty() && self.affected.is_empty()
+    }
+
+    fn covers(&self, other: &Self) -> bool {
+        (self.intents.contains(&AcquisitionIntent::Full) || other.intents.is_subset(&self.intents))
+            && other.affected.is_subset(&self.affected)
+    }
+
+    fn merge(&mut self, other: &Self) {
+        self.intents.extend(&other.intents);
+        if self.intents.contains(&AcquisitionIntent::Full) {
+            self.intents
+                .retain(|intent| *intent == AcquisitionIntent::Full);
+        }
+        self.affected.extend(other.affected.iter().cloned());
+    }
 }
 
 impl ParentBinding {
@@ -114,8 +153,21 @@ impl TaskDescriptor {
         Value::Object(metadata)
     }
 
+    pub fn require(&mut self, intent: AcquisitionIntent) {
+        if intent == AcquisitionIntent::Full {
+            self.requirements.intents.clear();
+        }
+        if !self.requirements.intents.contains(&AcquisitionIntent::Full) {
+            self.requirements.intents.insert(intent);
+        }
+    }
+
+    pub fn requires_full(&self) -> bool {
+        self.requirements.intents.contains(&AcquisitionIntent::Full)
+    }
+
     fn merge_common(&mut self, next: &Self) {
-        self.affected.extend(next.affected.iter().cloned());
+        self.requirements.merge(&next.requirements);
         if let Some(parents) = &next.binding.previous_parents {
             self.binding
                 .previous_parents
@@ -174,7 +226,7 @@ impl TaskDescriptor {
             (None, Some(_)) => false,
         };
         boundary_covers
-            && next.affected.is_subset(&self.affected)
+            && self.requirements.covers(&next.requirements)
             && self.stage == next.stage
             && self.observation.deletion == next.observation.deletion
             && next
@@ -250,6 +302,7 @@ impl AcquisitionRequest {
         Self {
             task,
             root: root.into(),
+            stored: None,
             members: None,
         }
     }
@@ -272,16 +325,22 @@ mod tests {
             },
             ..TaskDescriptor::default()
         };
-        first.affected.insert("episode:101".into());
+        first.require(AcquisitionIntent::Metadata);
+        first.requirements.affected.insert("episode:101".into());
         let mut second = TaskDescriptor {
             parent: Some("tv:new".into()),
             stage: Some(json!({"route":"new"})),
             ..TaskDescriptor::default()
         };
-        second.affected.insert("episode:102".into());
+        second.require(AcquisitionIntent::Membership);
+        second.requirements.affected.insert("episode:102".into());
         first.merge_pending(&second);
         assert_eq!(
-            first.affected,
+            first.requirements.intents,
+            [AcquisitionIntent::Metadata, AcquisitionIntent::Membership].into()
+        );
+        assert_eq!(
+            first.requirements.affected,
             ["episode:101".into(), "episode:102".into()].into()
         );
         assert_eq!(
@@ -290,6 +349,9 @@ mod tests {
         );
         assert!(first.stage.is_none());
         assert!(first.observation.deletion.is_none());
+        first.require(AcquisitionIntent::Full);
+        first.merge_pending(&second);
+        assert_eq!(first.requirements.intents, [AcquisitionIntent::Full].into());
     }
 
     #[test]
@@ -332,17 +394,19 @@ mod tests {
     #[test]
     fn completed_acquisition_requires_scope_and_observation_coverage() {
         let mut completed = TaskDescriptor::default();
-        completed.affected.insert("season:1".into());
+        completed.require(AcquisitionIntent::Full);
+        completed.requirements.affected.insert("season:1".into());
         completed.observation.observed_at = Some(25);
 
         let mut requested = completed.clone();
+        requested.requirements.intents = [AcquisitionIntent::Membership].into();
         requested.observation.observed_at = Some(24);
         assert!(completed.covers(&requested));
 
         requested.observation.observed_at = Some(26);
         assert!(!completed.covers(&requested));
         requested.observation.observed_at = None;
-        requested.affected.insert("season:2".into());
+        requested.requirements.affected.insert("season:2".into());
         assert!(!completed.covers(&requested));
     }
 
