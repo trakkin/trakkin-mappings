@@ -208,6 +208,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     let indexed = cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     assert_eq!(indexed["revision"], revision);
     let web = runtime.block_on(Server::start(url));
+    runtime.block_on(web.check_login());
     runtime.block_on(web.check_search());
     drop(web);
     execute("UPDATE ingestion.projection_cursor SET rebuilding=TRUE");

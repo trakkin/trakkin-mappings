@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["mappings_web"]
+table-name = "mappings_web._sqlx_migrations"

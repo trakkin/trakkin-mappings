@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use axum::{
     Router,
     http::{HeaderValue, header},
-    routing::get,
+    routing::{get, post},
 };
 use sqlx::postgres::PgPoolOptions;
 #[cfg(unix)]
@@ -14,7 +14,9 @@ use trakkin_mappings_index::Index;
 use trakkin_web::PublicUrl;
 
 use crate::{
-    explore, health,
+    auth, explore,
+    github::GitHub,
+    health,
     state::{App, WebState},
 };
 
@@ -28,6 +30,10 @@ pub struct Server {
 pub(crate) fn router(app: WebState) -> Router {
     let definitions = trakkin_mappings_source::registry::Definitions::current();
     let router = Router::new()
+        .route("/login", get(auth::login))
+        .route(auth::CALLBACK_PATH, get(auth::callback))
+        .route("/logout", post(auth::logout))
+        .route("/api/session", get(auth::session))
         .route("/api/explore", get(explore::explore))
         .route("/api/entity", get(explore::entity))
         .route("/api/mapping/{id}", get(explore::mapping))
@@ -38,7 +44,7 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/readyz", get(health::readyz))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
-            HeaderValue::from_static("no-store"),
+            HeaderValue::from_static("private, no-store"),
         ))
         .layer(SetResponseHeaderLayer::overriding(
             header::REFERRER_POLICY,
@@ -50,7 +56,9 @@ pub(crate) fn router(app: WebState) -> Router {
         ))
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("base-uri 'none'; frame-ancestors 'none'; form-action 'self'"),
+            HeaderValue::from_static(
+                "base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://github.com",
+            ),
         ))
         .layer(axum::middleware::from_fn(
             move |request: axum::extract::Request, next: axum::middleware::Next| {
@@ -60,27 +68,36 @@ pub(crate) fn router(app: WebState) -> Router {
         .with_state(app)
 }
 
-fn public_url() -> Result<PublicUrl> {
-    match env::var(PUBLIC_URL) {
-        Ok(value) => PublicUrl::parse(&value).with_context(|| {
+pub(crate) fn public_url(default: Option<&str>) -> Result<PublicUrl> {
+    let configured = match env::var(PUBLIC_URL) {
+        Ok(value) => Some(value),
+        Err(env::VarError::NotPresent) => None,
+        Err(error) => return Err(error).context(PUBLIC_URL),
+    };
+    match configured.as_deref().or(default) {
+        Some(value) => PublicUrl::parse(value).with_context(|| {
             format!("Invalid {PUBLIC_URL}: expected an HTTP(S) origin and optional path prefix")
         }),
-        Err(env::VarError::NotPresent) => Ok(PublicUrl::default()),
-        Err(error) => Err(error).context(PUBLIC_URL),
+        None => Ok(PublicUrl::default()),
     }
 }
 
 impl Server {
     pub async fn bind(database_url: String) -> Result<Self> {
         let bind = health::bind_address()?;
-        let public_url = public_url()?;
+        let public_url = public_url(None)?;
+        let github = GitHub::from_env(&public_url)?;
         let pool = PgPoolOptions::new()
             .max_connections(16)
             .connect(&database_url)
             .await?;
         Index::install(&pool).await?;
         trakkin_mappings_source::storage::install(&pool).await?;
-        let app = Arc::new(App::new(pool, public_url));
+        sqlx::migrate!().run(&pool).await?;
+        let app = Arc::new(App::new(pool, public_url, github));
+        if app.github.is_none() {
+            eprintln!("GitHub is not configured; sign-in is disabled");
+        }
         let listener = tokio::net::TcpListener::bind(bind).await?;
         Ok(Self { listener, app })
     }

@@ -1,0 +1,143 @@
+mod oauth;
+mod session;
+
+use std::time::Duration;
+
+use anyhow::Result;
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::Response,
+};
+use trakkin_mappings_language::Digest;
+use trakkin_web::PublicUrl;
+
+use crate::{
+    response::{WebError, WebResult},
+    state::{App, WebState},
+};
+
+pub(crate) use oauth::{CALLBACK_PATH, OAuth, callback, login, logout};
+
+#[derive(Clone, Debug)]
+pub(crate) struct Account {
+    pub id: i64,
+    pub login: String,
+    pub csrf: String,
+    session: String,
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct Session {
+    sign_in: bool,
+    #[schema(required = true)]
+    account: Option<SessionAccount>,
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct SessionAccount {
+    id: i64,
+    login: String,
+    csrf: String,
+}
+
+#[utoipa::path(
+    get, path = "/api/session",
+    operation_id = "getSession",
+    summary = "Get the current account and available sign-in options",
+    responses(
+        (status = 200, description = "Get the current account and available sign-in options", body = Session),
+        (status = "default", description = "Request failed", body = crate::response::Problem)
+    )
+)]
+pub(crate) async fn session(
+    State(app): State<WebState>,
+    headers: HeaderMap,
+) -> WebResult<Json<Session>> {
+    let account = account(&app, &headers).await?.map(|user| SessionAccount {
+        id: user.id,
+        login: user.login,
+        csrf: user.csrf,
+    });
+    Ok(Json(Session {
+        sign_in: app.github.is_some(),
+        account,
+    }))
+}
+
+pub(crate) async fn account(app: &App, headers: &HeaderMap) -> WebResult<Option<Account>> {
+    match (&app.github, cookie(headers, session::COOKIE)) {
+        (Some(_), Some(session)) => session::resolve(&app.pool, session).await,
+        _ => Ok(None),
+    }
+}
+
+pub(crate) async fn required(app: &App, headers: &HeaderMap) -> WebResult<Account> {
+    account(app, headers)
+        .await?
+        .ok_or_else(|| WebError::new(StatusCode::UNAUTHORIZED, "Sign in with GitHub to continue."))
+}
+
+pub(crate) fn check_csrf(account: &Account, csrf: &str) -> WebResult<()> {
+    if csrf == account.csrf {
+        Ok(())
+    } else {
+        Err(WebError::new(
+            StatusCode::FORBIDDEN,
+            "Invalid form token. Reload the page and try again.",
+        ))
+    }
+}
+
+pub(crate) fn token() -> Result<String> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|error| anyhow::anyhow!("{error}"))?;
+    Ok(hex::encode(bytes))
+}
+
+fn hash(value: &str) -> String {
+    Digest::of_bytes(value.as_bytes()).to_string()
+}
+
+fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|header| header.to_str().ok())
+        .flat_map(|header| header.split(';'))
+        .filter_map(|part| part.trim().split_once('='))
+        .find(|(key, value)| {
+            *key == name && value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .map(|(_, value)| hash(value))
+}
+
+fn set_cookie(
+    mut response: Response,
+    name: &str,
+    value: &str,
+    lifetime: Duration,
+    public_url: &PublicUrl,
+) -> WebResult {
+    let path = match public_url.prefix() {
+        "" => "/",
+        prefix => prefix,
+    };
+    let flag = if public_url.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
+    let age = lifetime.as_secs();
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&format!(
+            "{name}={value}; Path={path}; HttpOnly; SameSite=Lax; Max-Age={age}{flag}"
+        ))?,
+    );
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests;

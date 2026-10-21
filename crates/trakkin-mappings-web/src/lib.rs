@@ -1,4 +1,6 @@
+mod auth;
 mod explore;
+mod github;
 mod health;
 mod openapi;
 mod presentation;

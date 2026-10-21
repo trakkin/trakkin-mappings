@@ -1,19 +1,23 @@
 <script lang="ts">
+import type { Session } from "$/lib/api/generated/client";
+import { signInHref } from "$/lib/components/account/sign-in";
+import AccountControls from "$/lib/components/layout/AccountControls.svelte";
 import { resultsKey, scrollPosition } from "$/lib/state/scroll";
 import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
-import { Compass, Database } from "@lucide/svelte";
+import { Compass, Database, LogIn } from "@lucide/svelte";
 import icon from "@trakkin/brand/alternate/icon.svg";
-import { WorkspaceShell } from "@trakkin/svelte";
+import { Button, WorkspaceShell } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
 
-type Props = { children: Snippet };
+type Props = { children: Snippet; session: Session };
 
-let { children }: Props = $props();
+let { children, session }: Props = $props();
 
 let workspace = $state<HTMLElement>();
 const root = resolve("/");
+const account = $derived(session.account);
 const navigation = [
   { label: "Explore", href: root, icon: Compass },
   { label: "Sources", href: resolve("/sources"), icon: Database },
@@ -46,6 +50,23 @@ afterNavigate(({ from, to, type }) => {
 });
 </script>
 
+{#snippet accountControls(compact: boolean)}
+  {#if account}
+    <AccountControls
+      {account}
+      {compact}
+    />
+  {:else if session.sign_in}
+    <Button
+      href={signInHref()}
+      data-sveltekit-reload
+      icon={LogIn}>{compact ? "Sign in" : "Sign in with GitHub"}</Button
+    >
+  {:else}
+    <span class="text-meta text-text-muted">Read only</span>
+  {/if}
+{/snippet}
+
 <WorkspaceShell
   brand={{ icon, name: "Trakkin", section: "Mappings", href: root, loading: !!navigating.to }}
   formatTitle={(title) => [title, "Trakkin Mappings"].filter(Boolean).join(" \u00b7 ")}
@@ -56,7 +77,10 @@ afterNavigate(({ from, to, type }) => {
   bind:workspace
 >
   {#snippet sidebarFooter()}
-    <span class="text-meta text-text-muted">Read only</span>
+    <div class="flex flex-col">{@render accountControls(false)}</div>
+  {/snippet}
+  {#snippet mobileActions()}
+    {@render accountControls(true)}
   {/snippet}
   {@render children()}
 </WorkspaceShell>

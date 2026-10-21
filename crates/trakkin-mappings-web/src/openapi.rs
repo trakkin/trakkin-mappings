@@ -1,6 +1,6 @@
 use utoipa::OpenApi;
 
-use crate::explore;
+use crate::{auth, explore};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -8,7 +8,13 @@ use crate::explore;
         title = "Trakkin Mappings API",
         description = "Browse catalog entries and mappings."
     ),
-    paths(explore::explore, explore::entity, explore::mapping, explore::sources,)
+    paths(
+        auth::session,
+        explore::explore,
+        explore::entity,
+        explore::mapping,
+        explore::sources,
+    )
 )]
 struct Api;
 
@@ -18,10 +24,20 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use trakkin_fixtures::assert_openapi;
 
     #[test]
-    fn clients_can_resolve_the_api() {
-        assert_openapi(&serde_json::to_value(super::openapi()).unwrap());
+    fn clients_can_resolve_the_api_without_access_to_session_secrets() {
+        let document = serde_json::to_value(super::openapi()).unwrap();
+        assert_openapi(&document);
+        let fields = document["components"]["schemas"]["SessionAccount"]["properties"]
+            .as_object()
+            .unwrap();
+        assert_eq!(
+            fields.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+            ["csrf", "id", "login"].into()
+        );
     }
 }

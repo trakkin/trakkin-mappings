@@ -1,20 +1,29 @@
 <script lang="ts">
+import { signInHref } from "$/lib/components/account/sign-in";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { CircleAlert } from "@lucide/svelte";
+import { CircleAlert, LogIn } from "@lucide/svelte";
 import { Button, EmptyState, PageTitle } from "@trakkin/svelte";
 
-const title = $derived(page.status === 404 ? "Not found" : "Request failed");
+const signIn = $derived(page.status === 401 && page.data.sign_in);
+const title = $derived(signIn ? "Sign in to continue" : page.status === 404 ? "Not found" : "Request failed");
 </script>
 
 <PageTitle {title} />
 <EmptyState
   class="min-h-full"
-  icon={CircleAlert}
+  icon={signIn ? LogIn : CircleAlert}
   {title}
-  description={page.error?.message}
+  description={signIn ? undefined : page.error?.message}
 >
   {#snippet actions()}
+    {#if signIn}
+      <Button
+        href={signInHref()}
+        data-sveltekit-reload
+        variant="primary">Sign in with GitHub</Button
+      >
+    {/if}
     <Button href={resolve("/")}>Explore</Button>
   {/snippet}
 </EmptyState>

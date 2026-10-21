@@ -4,8 +4,8 @@ use axum::{extract::State, http::StatusCode};
 
 use crate::state::WebState;
 
-const BIND_VARIABLE: &str = "TRAKKIN_MAPPINGS_WEB_BIND";
-const DEFAULT_BIND: &str = "127.0.0.1:8888";
+pub(crate) const BIND_VARIABLE: &str = "TRAKKIN_MAPPINGS_WEB_BIND";
+pub(crate) const DEFAULT_BIND: &str = "127.0.0.1:8888";
 
 pub(crate) async fn livez() -> StatusCode {
     StatusCode::OK

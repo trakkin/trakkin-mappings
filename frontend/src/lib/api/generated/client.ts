@@ -150,6 +150,17 @@ export interface Problem {
   message: string;
 }
 
+export interface SessionAccount {
+  csrf: string;
+  id: number;
+  login: string;
+}
+
+export interface Session {
+  account: SessionAccount | null;
+  sign_in: boolean;
+}
+
 export interface SourceSummary {
   attribution: Attribution | null;
   icon_url: string | null;
@@ -276,6 +287,20 @@ export const getMapping = async (
   options?: Parameters<typeof generatedFetch>[1],
 ): Promise<Explore> => {
   return generatedFetch<Explore>(getGetMappingUrl(id, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSessionUrl = () => {
+  return `/api/session`;
+};
+
+/**
+ * @summary Get the current account and available sign-in options
+ */
+export const getSession = async (options?: Parameters<typeof generatedFetch>[1]): Promise<Session> => {
+  return generatedFetch<Session>(getGetSessionUrl(), {
     ...options,
     method: "GET",
   });

@@ -587,7 +587,7 @@ mod tests {
                 Index::install(&pool).await.unwrap();
                 let public_url =
                     PublicUrl::parse("https://mappings.trakkin.dev/preview/reader").unwrap();
-                let app = WebState::new(App::new(pool, public_url));
+                let app = WebState::new(App::new(pool, public_url, None));
                 let get = async |path: &str| {
                     let query = Query::try_from_uri(&path.parse().unwrap()).unwrap();
                     let Json(response) = explore(State(app.clone()), query).await.unwrap();

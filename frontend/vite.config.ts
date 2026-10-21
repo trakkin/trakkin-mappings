@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
 const target = process.env.TRAKKIN_MAPPINGS_API_PROXY_TARGET ?? "http://127.0.0.1:8888";
+const routes = ["/api", "/login", "/logout", "/auth"];
 
 function publicBase(): "" | `/${string}` {
   const publicUrl = process.env.TRAKKIN_MAPPINGS_WEB_PUBLIC_URL;
@@ -13,7 +14,7 @@ function publicBase(): "" | `/${string}` {
 }
 
 const base = publicBase();
-const proxy = target ? { [`${base}/api`]: target } : undefined;
+const proxy = target ? Object.fromEntries(routes.map((path) => [base + path, target])) : undefined;
 
 export default defineConfig({
   plugins: [

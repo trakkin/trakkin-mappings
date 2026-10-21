@@ -6,7 +6,7 @@ import AppShell from "$/lib/components/layout/AppShell.svelte";
 import type { LayoutProps as Props } from "$/routes/$types";
 import favicon from "@trakkin/brand/alternate/icon.svg";
 
-let { children }: Props = $props();
+let { children, data }: Props = $props();
 </script>
 
 <svelte:head>
@@ -17,6 +17,6 @@ let { children }: Props = $props();
   />
 </svelte:head>
 
-<AppShell>
+<AppShell session={data}>
   {@render children()}
 </AppShell>

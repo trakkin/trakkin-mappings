@@ -22,6 +22,8 @@ impl Server {
             .env_clear()
             .env("TRAKKIN_MAPPINGS_DATABASE_URL", database)
             .env("TRAKKIN_MAPPINGS_WEB_BIND", "127.0.0.1:0")
+            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_ID", "fixture")
+            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_SECRET", "fixture")
             .env(
                 "TRAKKIN_MAPPINGS_WEB_PUBLIC_URL",
                 "https://mappings.trakkin.dev/video",
@@ -58,6 +60,27 @@ impl Server {
             .unwrap()
             .unwrap();
         web
+    }
+
+    pub(super) async fn check_login(&self) {
+        let login = self
+            .client
+            .get(format!("{}/login", self.url))
+            .send()
+            .await
+            .unwrap();
+        let authorize = reqwest::Url::parse(login.headers()["location"].to_str().unwrap()).unwrap();
+        assert_eq!(authorize.host_str(), Some("github.com"));
+        assert!(
+            authorize
+                .query_pairs()
+                .any(|(key, value)| key == "redirect_uri"
+                    && value == "https://mappings.trakkin.dev/video/auth/github/callback")
+        );
+        let cookie = login.headers()["set-cookie"].to_str().unwrap();
+        assert!(cookie.starts_with("trakkin_oauth="));
+        assert!(cookie.ends_with("; Path=/video; HttpOnly; SameSite=Lax; Max-Age=600; Secure"));
+        assert!(!cookie.contains("Domain="));
     }
 
     pub(super) async fn check_search(&self) {
