@@ -35,10 +35,25 @@ struct Credentials {
 }
 
 #[derive(Deserialize)]
-struct Grant {
-    access_token: String,
+pub(super) struct Grant {
+    pub(super) access_token: String,
     #[serde(default)]
     scope: String,
+    pub(super) refresh_token: Option<String>,
+    pub(super) expires_in: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Reply {
+    Failed { error: String },
+    Granted(Grant),
+}
+
+pub(super) enum Renewal {
+    Renewed(Grant),
+    Rejected,
+    Unavailable,
 }
 
 pub(crate) struct OAuth {
@@ -82,9 +97,15 @@ impl Credentials {
 
 impl Grant {
     fn valid(&self) -> bool {
+        let valid_token =
+            |token: &str| !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic());
         self.scope.is_empty()
-            && !self.access_token.is_empty()
-            && self.access_token.bytes().all(|b| b.is_ascii_graphic())
+            && valid_token(&self.access_token)
+            && match (&self.refresh_token, self.expires_in) {
+                (None, None) => true,
+                (Some(token), Some(1..)) => valid_token(token),
+                _ => false,
+            }
     }
 }
 
@@ -151,36 +172,68 @@ impl OAuth {
         )
     }
 
-    async fn exchange(&self, code: &str) -> WebResult<Grant> {
+    async fn request_token(&self, body: Value) -> WebResult<Reply> {
         let unavailable =
             || WebError::unavailable("GitHub authorization is unavailable. Try again shortly.");
         let response = self
             .client
             .post(&self.token_endpoint)
             .header(header::ACCEPT, "application/json")
-            .json(&json!({
-                "client_id": self.sign_in.id,
-                "client_secret": self.sign_in.secret,
-                "code": code,
-                "redirect_uri": self.callback_url.as_str(),
-            }))
+            .json(&body)
             .send()
             .await
             .map_err(|_| unavailable())?;
         let status = response.status();
-        let reply: Value = response.json().await.map_err(|_| unavailable())?;
-        if reply["error"].is_string()
-            && (status.is_success()
-                || matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED))
-        {
-            return Err(WebError::bad(
-                "GitHub could not authorize this request. Start sign-in again.",
-            ));
+        match response.json::<Reply>().await {
+            Ok(Reply::Granted(grant)) if status.is_success() && grant.valid() => {
+                Ok(Reply::Granted(grant))
+            }
+            Ok(error @ Reply::Failed { .. })
+                if status.is_success()
+                    || matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED) =>
+            {
+                Ok(error)
+            }
+            _ => Err(unavailable()),
         }
-        serde_json::from_value(reply)
-            .ok()
-            .filter(|grant: &Grant| status.is_success() && grant.valid())
-            .ok_or_else(unavailable)
+    }
+
+    async fn exchange(&self, code: &str) -> WebResult<Grant> {
+        let credentials = &self.sign_in;
+        let reply = self
+            .request_token(json!({
+                "client_id": credentials.id,
+                "client_secret": credentials.secret,
+                "code": code,
+                "redirect_uri": self.callback_url.as_str(),
+            }))
+            .await?;
+        match reply {
+            Reply::Granted(grant) => Ok(grant),
+            Reply::Failed { .. } => Err(WebError::bad(
+                "GitHub could not authorize this request. Start sign-in again.",
+            )),
+        }
+    }
+
+    pub(super) async fn renew(&self, refresh_token: &str) -> Renewal {
+        let reply = self
+            .request_token(json!({
+                "client_id": self.sign_in.id,
+                "client_secret": self.sign_in.secret,
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            }))
+            .await;
+        match reply {
+            Ok(Reply::Granted(grant)) if grant.refresh_token.is_some() => Renewal::Renewed(grant),
+            Ok(Reply::Failed { error })
+                if matches!(error.as_str(), "bad_refresh_token" | "invalid_grant") =>
+            {
+                Renewal::Rejected
+            }
+            _ => Renewal::Unavailable,
+        }
     }
 }
 
@@ -274,7 +327,7 @@ async fn sign_in(
         cookie(headers, SESSION_COOKIE).as_deref(),
         identity,
         role,
-        &grant.access_token,
+        grant,
     )
     .await?;
     set_cookie(

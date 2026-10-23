@@ -15,7 +15,10 @@ CREATE TABLE mappings_web.session (
     REFERENCES mappings_web.account (id) ON DELETE CASCADE,
     csrf text NOT NULL,
     token bytea NOT NULL,
-    expires_at timestamptz NOT NULL
+    refresh_token bytea,
+    token_expires_at timestamptz,
+    expires_at timestamptz NOT NULL,
+    CHECK ((refresh_token IS NULL) = (token_expires_at IS NULL))
 );
 CREATE INDEX session_account ON mappings_web.session (account);
 CREATE INDEX session_expiry ON mappings_web.session (expires_at);

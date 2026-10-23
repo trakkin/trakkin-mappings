@@ -2,7 +2,12 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 
-use super::{Account, Admins, Role, hash, oauth::OAuth, seal::Seal, token};
+use super::{
+    Account, Admins, Role, hash,
+    oauth::{Grant, OAuth, Renewal},
+    seal::{Purpose, Seal},
+    token,
+};
 use crate::{
     github::{Api, ApiError, Identity},
     response::WebResult,
@@ -12,6 +17,7 @@ pub(super) const COOKIE: &str = "trakkin_session";
 pub(super) const LIFETIME: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const ROLE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 const ROLE_RETRY: Duration = Duration::from_secs(5 * 60);
+const RENEWAL_MARGIN: Duration = Duration::from_secs(5 * 60);
 
 #[derive(sqlx::FromRow)]
 struct Stored {
@@ -26,6 +32,7 @@ struct Stored {
 struct Claimed {
     id: i64,
     token: Vec<u8>,
+    refresh_token: Option<Vec<u8>>,
 }
 
 pub(super) async fn resolve(
@@ -84,18 +91,48 @@ WHERE
     AND session.expires_at > now()
     AND account.id = session.account
     AND account.role_refresh_at <= now()
-RETURNING account.id, session.token
+RETURNING
+    account.id,
+    session.token,
+    CASE
+        WHEN session.token_expires_at <= now() + $3
+            THEN session.refresh_token
+    END AS refresh_token
 "#,
     )
     .bind(session)
     .bind(ROLE_RETRY)
+    .bind(RENEWAL_MARGIN)
     .fetch_optional(pool)
     .await?;
     let Some(claimed) = claimed else {
         return Ok(());
     };
-    let Some(token) = oauth.seal.open(session, &claimed.token) else {
-        return end(pool, session).await;
+    let token = if let Some(sealed) = &claimed.refresh_token {
+        let Some(refresh) = oauth.seal.open(Purpose::Refresh, session, sealed) else {
+            return end(pool, session).await;
+        };
+        match oauth.renew(&refresh).await {
+            Renewal::Renewed(grant) => {
+                if !store_renewal(pool, &oauth.seal, session, sealed, &grant).await? {
+                    return Ok(());
+                }
+                grant.access_token
+            }
+            Renewal::Rejected => return end(pool, session).await,
+            Renewal::Unavailable => {
+                eprintln!(
+                    "Sign-in token renewal unavailable for GitHub account {}",
+                    claimed.id
+                );
+                return Ok(());
+            }
+        }
+    } else {
+        let Some(token) = oauth.seal.open(Purpose::SignIn, session, &claimed.token) else {
+            return end(pool, session).await;
+        };
+        token
     };
     match api.role(&token).await {
         Ok(role) => {
@@ -125,16 +162,56 @@ WHERE
     Ok(())
 }
 
+fn renewal(
+    seal: &Seal,
+    session: &str,
+    grant: &Grant,
+) -> WebResult<(Option<Vec<u8>>, Option<Duration>)> {
+    Ok(match (&grant.refresh_token, grant.expires_in) {
+        (Some(refresh), Some(seconds)) => (
+            Some(seal.seal(Purpose::Refresh, session, refresh)?),
+            Some(Duration::from_secs(seconds.into())),
+        ),
+        _ => (None, None),
+    })
+}
+
+async fn store_renewal(
+    pool: &PgPool,
+    seal: &Seal,
+    session: &str,
+    previous: &[u8],
+    grant: &Grant,
+) -> WebResult<bool> {
+    let (refresh, expires_in) = renewal(seal, session, grant)?;
+    let updated = sqlx::query(
+        r#"
+UPDATE mappings_web.session
+SET token = $2, refresh_token = $3, token_expires_at = now() + $4
+WHERE hash = $1 AND expires_at > now() AND refresh_token = $5
+"#,
+    )
+    .bind(session)
+    .bind(seal.seal(Purpose::SignIn, session, &grant.access_token)?)
+    .bind(refresh)
+    .bind(expires_in)
+    .bind(previous)
+    .execute(pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
 pub(super) async fn start(
     pool: &PgPool,
     seal: &Seal,
     replaced: Option<&str>,
     identity: &Identity,
     role: Role,
-    access_token: &str,
+    grant: &Grant,
 ) -> WebResult<String> {
     let secret = token()?;
     let session = hash(&secret);
+    let (refresh, expires_in) = renewal(seal, &session, grant)?;
     let mut transaction = pool.begin().await?;
     sqlx::query(
         r#"
@@ -161,14 +238,17 @@ ON CONFLICT (id) DO UPDATE SET
         .await?;
     sqlx::query(
         r#"
-INSERT INTO mappings_web.session (hash, account, csrf, token, expires_at)
-VALUES ($1, $2, $3, $4, now() + $5)
+INSERT INTO mappings_web.session (
+    hash, account, csrf, token, refresh_token, token_expires_at, expires_at
+) VALUES ($1, $2, $3, $4, $5, now() + $6, now() + $7)
 "#,
     )
     .bind(&session)
     .bind(identity.id)
     .bind(token()?)
-    .bind(seal.seal(&session, access_token)?)
+    .bind(seal.seal(Purpose::SignIn, &session, &grant.access_token)?)
+    .bind(refresh)
+    .bind(expires_in)
     .bind(LIFETIME)
     .execute(&mut *transaction)
     .await?;
