@@ -22,6 +22,7 @@ impl Server {
             .env_clear()
             .env("TRAKKIN_MAPPINGS_DATABASE_URL", database)
             .env("TRAKKIN_MAPPINGS_WEB_BIND", "127.0.0.1:0")
+            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/mappings")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_ID", "fixture")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_SECRET", "fixture")
             .env(

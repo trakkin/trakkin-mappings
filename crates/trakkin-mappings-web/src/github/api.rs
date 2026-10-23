@@ -1,15 +1,17 @@
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
 use anyhow::Result;
 use reqwest::{Client, StatusCode};
 use serde_json::Value;
 
-use crate::response::WebError;
+use super::Repository;
+use crate::{auth::Role, response::WebError};
 
-const API: &str = "https://api.github.com";
-
+#[derive(Clone)]
 pub(crate) struct Api {
     client: Client,
+    base: String,
+    pub(crate) repository: Repository,
 }
 
 pub(crate) struct Identity {
@@ -28,35 +30,41 @@ pub(crate) enum ApiError {
 }
 
 impl Api {
-    pub(crate) fn new() -> Result<Self> {
+    pub(crate) fn new(base: &str, repository: Repository) -> Result<Self> {
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .user_agent("Trakkin-Mappings")
             .timeout(Duration::from_secs(20))
             .build()?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            base: base.into(),
+            repository,
+        })
     }
 
-    async fn get(&self, path: &str, token: &str) -> Result<Value, ApiError> {
+    async fn get(&self, path: &str, token: &str) -> Result<Option<Value>, ApiError> {
         let response = self
             .client
-            .get(format!("{API}{path}"))
+            .get(format!("{}{path}", self.base))
             .bearer_auth(token)
             .header("Accept", "application/vnd.github+json")
             .send()
             .await
             .map_err(|_| ApiError::Unreachable)?;
         match response.status() {
-            StatusCode::NOT_FOUND => Err(ApiError::Missing),
+            StatusCode::NOT_FOUND => Ok(None),
             StatusCode::UNAUTHORIZED => Err(ApiError::Unauthorized),
             StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => Err(ApiError::Denied),
             status if !status.is_success() => Err(ApiError::Failed(status)),
-            _ => response.json().await.map_err(|_| ApiError::Unreadable),
+            _ => Ok(Some(
+                response.json().await.map_err(|_| ApiError::Unreadable)?,
+            )),
         }
     }
 
     pub(crate) async fn identity(&self, token: &str) -> Result<Identity, ApiError> {
-        let identity = self.get("/user", token).await?;
+        let identity = self.get("/user", token).await?.ok_or(ApiError::Missing)?;
         let id = identity["id"].as_i64().ok_or(ApiError::Unreadable)?;
         let login = identity["login"]
             .as_str()
@@ -71,6 +79,27 @@ impl Api {
             id,
             login: login.to_owned(),
         })
+    }
+
+    pub(crate) async fn role(&self, token: &str) -> Result<Role, ApiError> {
+        let path = format!("/repos/{}", self.repository);
+        Ok(match self.get(&path, token).await? {
+            Some(repository) => Role::from_permissions(&repository["permissions"]),
+            None => Role::Contributor,
+        })
+    }
+}
+
+impl fmt::Display for ApiError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreachable => formatter.write_str("GitHub could not be reached"),
+            Self::Unauthorized => formatter.write_str("GitHub rejected the token"),
+            Self::Denied => formatter.write_str("GitHub denied or rate limited the request"),
+            Self::Missing => formatter.write_str("GitHub could not find the resource"),
+            Self::Failed(status) => write!(formatter, "GitHub returned {status}"),
+            Self::Unreadable => formatter.write_str("GitHub returned an unreadable response"),
+        }
     }
 }
 

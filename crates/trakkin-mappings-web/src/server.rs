@@ -14,7 +14,7 @@ use trakkin_mappings_index::Index;
 use trakkin_web::PublicUrl;
 
 use crate::{
-    auth, explore,
+    admin, auth, explore,
     github::GitHub,
     health,
     state::{App, WebState},
@@ -37,7 +37,8 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/explore", get(explore::explore))
         .route("/api/entity", get(explore::entity))
         .route("/api/mapping/{id}", get(explore::mapping))
-        .route("/api/sources", get(explore::sources));
+        .route("/api/sources", get(explore::sources))
+        .route("/api/admin", get(admin::admin));
     app.public_url
         .mount(router)
         .route("/livez", get(health::livez))
@@ -95,8 +96,12 @@ impl Server {
         trakkin_mappings_source::storage::install(&pool).await?;
         sqlx::migrate!().run(&pool).await?;
         let app = Arc::new(App::new(pool, public_url, github));
-        if app.github.is_none() {
-            eprintln!("GitHub is not configured; sign-in is disabled");
+        match &app.github {
+            Some(github) => eprintln!(
+                "Sign-in checks access to {}; admins are {}",
+                github.api.repository, github.admins
+            ),
+            None => eprintln!("GitHub is not configured; sign-in is disabled"),
         }
         let listener = tokio::net::TcpListener::bind(bind).await?;
         Ok(Self { listener, app })

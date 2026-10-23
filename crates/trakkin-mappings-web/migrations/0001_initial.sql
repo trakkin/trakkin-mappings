@@ -1,6 +1,12 @@
+CREATE TYPE mappings_web.role AS ENUM ('contributor', 'maintainer', 'admin');
+
 CREATE TABLE mappings_web.account (
     id bigint PRIMARY KEY,
-    login text NOT NULL
+    login text NOT NULL,
+    role mappings_web.role NOT NULL,
+    role_checked_at timestamptz NOT NULL,
+    role_refresh_at timestamptz NOT NULL,
+    signed_in_at timestamptz NOT NULL
 );
 
 CREATE TABLE mappings_web.session (
@@ -8,6 +14,7 @@ CREATE TABLE mappings_web.session (
     account bigint NOT NULL
     REFERENCES mappings_web.account (id) ON DELETE CASCADE,
     csrf text NOT NULL,
+    token bytea NOT NULL,
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX session_account ON mappings_web.session (account);

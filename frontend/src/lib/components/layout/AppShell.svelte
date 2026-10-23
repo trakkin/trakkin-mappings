@@ -6,7 +6,7 @@ import { resultsKey, scrollPosition } from "$/lib/state/scroll";
 import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
-import { Compass, Database, LogIn } from "@lucide/svelte";
+import { Compass, Database, LogIn, Settings } from "@lucide/svelte";
 import icon from "@trakkin/brand/alternate/icon.svg";
 import { Button, WorkspaceShell } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
@@ -18,10 +18,12 @@ let { children, session }: Props = $props();
 let workspace = $state<HTMLElement>();
 const root = resolve("/");
 const account = $derived(session.account);
-const navigation = [
+const navigation = $derived([
   { label: "Explore", href: root, icon: Compass },
+
   { label: "Sources", href: resolve("/sources"), icon: Database },
-];
+  ...(account?.can_administer ? [{ label: "Administration", href: resolve("/admin"), icon: Settings }] : []),
+]);
 
 const paged = $derived(page.route.id === "/" || page.route.id === "/entity" || page.route.id === "/mapping/[id]");
 

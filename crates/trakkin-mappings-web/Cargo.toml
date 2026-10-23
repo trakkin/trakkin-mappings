@@ -12,12 +12,15 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+chacha20poly1305 = "0.11.0"
 getrandom = "0.4.3"
 hex.workspace = true
+hkdf = "0.13.0"
 num-traits.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx = { workspace = true, features = [
   "json",
   "macros",

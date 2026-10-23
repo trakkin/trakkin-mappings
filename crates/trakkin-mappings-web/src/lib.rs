@@ -1,3 +1,4 @@
+mod admin;
 mod auth;
 mod explore;
 mod github;

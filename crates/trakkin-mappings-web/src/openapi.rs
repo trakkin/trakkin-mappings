@@ -1,6 +1,6 @@
 use utoipa::OpenApi;
 
-use crate::{auth, explore};
+use crate::{admin, auth, explore};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -10,6 +10,7 @@ use crate::{auth, explore};
     ),
     paths(
         auth::session,
+        admin::admin,
         explore::explore,
         explore::entity,
         explore::mapping,
@@ -37,7 +38,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             fields.keys().map(String::as_str).collect::<BTreeSet<_>>(),
-            ["csrf", "id", "login"].into()
+            ["can_administer", "csrf", "id", "login"].into()
         );
     }
 }

@@ -5,7 +5,7 @@ use axum::{
     Form,
     extract::{Query, State},
     http::{HeaderMap, StatusCode, header},
-    response::{IntoResponse, Redirect},
+    response::{IntoResponse, Redirect, Response},
 };
 use reqwest::Client;
 use serde::Deserialize;
@@ -14,18 +14,18 @@ use trakkin_web::{PublicUrl, with_query};
 
 use super::{
     check_csrf, cookie, hash, required,
+    seal::Seal,
     session::{self, COOKIE as SESSION_COOKIE, LIFETIME as SESSION_LIFETIME},
     set_cookie, token,
 };
 use crate::{
-    github::GitHub,
+    github::{GitHub, Identity},
     response::{WebError, WebResult},
     state::{App, WebState},
 };
 
 pub(crate) const CALLBACK_PATH: &str = "/auth/github/callback";
-const AUTHORIZE_URL: &str = "https://github.com/login/oauth/authorize";
-const TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
+const GITHUB: &str = "https://github.com";
 const STATE_COOKIE: &str = "trakkin_oauth";
 const ATTEMPT_LIFETIME: Duration = Duration::from_secs(10 * 60);
 
@@ -42,9 +42,12 @@ struct Grant {
 }
 
 pub(crate) struct OAuth {
+    authorize_endpoint: String,
+    token_endpoint: String,
     callback_url: String,
     sign_in: Credentials,
     client: Client,
+    pub(super) seal: Seal,
 }
 
 #[derive(Deserialize)]
@@ -86,24 +89,59 @@ impl Grant {
 }
 
 impl OAuth {
+    pub(crate) const AUTHORIZE_PATH: &str = "/login/oauth/authorize";
+    pub(crate) const TOKEN_PATH: &str = "/login/oauth/access_token";
+
     pub(crate) fn from_env(public_url: &PublicUrl) -> Result<Self> {
+        Self::new(
+            format!("{GITHUB}{}", Self::AUTHORIZE_PATH),
+            format!("{GITHUB}{}", Self::TOKEN_PATH),
+            public_url,
+            Credentials::from_env()?,
+        )
+    }
+
+    fn new(
+        authorize_endpoint: String,
+        token_endpoint: String,
+        public_url: &PublicUrl,
+        sign_in: Credentials,
+    ) -> Result<Self> {
         let client = Client::builder()
             .user_agent("Trakkin-Mappings")
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(Self {
+            authorize_endpoint,
+            token_endpoint,
             callback_url: public_url
                 .absolute(CALLBACK_PATH)
                 .context("TRAKKIN_MAPPINGS_WEB_PUBLIC_URL is required for GitHub")?,
-            sign_in: Credentials::from_env()?,
+            seal: Seal::derive(&sign_in.secret),
+            sign_in,
             client,
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn testing(origin: &str, public_url: &PublicUrl) -> Self {
+        let sign_in = Credentials {
+            id: "client-id".into(),
+            secret: "client-secret".into(),
+        };
+        Self::new(
+            public_url.absolute(Self::AUTHORIZE_PATH).unwrap(),
+            format!("{origin}{}", public_url.path(Self::TOKEN_PATH)),
+            public_url,
+            sign_in,
+        )
+        .unwrap()
+    }
+
     fn authorize_url(&self, state: &str) -> String {
         with_query(
-            AUTHORIZE_URL.into(),
+            self.authorize_endpoint.clone(),
             &[
                 ("client_id", &self.sign_in.id),
                 ("redirect_uri", self.callback_url.as_str()),
@@ -118,7 +156,7 @@ impl OAuth {
             || WebError::unavailable("GitHub authorization is unavailable. Try again shortly.");
         let response = self
             .client
-            .post(TOKEN_URL)
+            .post(&self.token_endpoint)
             .header(header::ACCEPT, "application/json")
             .json(&json!({
                 "client_id": self.sign_in.id,
@@ -217,16 +255,35 @@ RETURNING destination
         .ok_or_else(|| WebError::bad("GitHub authorization was not granted."))?;
     let grant = github.oauth.exchange(&code).await?;
     let identity = github.api.identity(&grant.access_token).await?;
-    let replaced = cookie(&headers, SESSION_COOKIE);
-    let secret = session::start(&app.pool, replaced.as_deref(), &identity).await?;
-    let response = set_cookie(
-        Redirect::to(&destination).into_response(),
+    let response = sign_in(&app, github, &headers, &identity, &grant, &destination).await?;
+    set_cookie(response, STATE_COOKIE, "", Duration::ZERO, &app.public_url)
+}
+
+async fn sign_in(
+    app: &App,
+    github: &GitHub,
+    headers: &HeaderMap,
+    identity: &Identity,
+    grant: &Grant,
+    destination: &str,
+) -> WebResult<Response> {
+    let role = github.api.role(&grant.access_token).await?;
+    let secret = session::start(
+        &app.pool,
+        &github.oauth.seal,
+        cookie(headers, SESSION_COOKIE).as_deref(),
+        identity,
+        role,
+        &grant.access_token,
+    )
+    .await?;
+    set_cookie(
+        Redirect::to(destination).into_response(),
         SESSION_COOKIE,
         &secret,
         SESSION_LIFETIME,
         &app.public_url,
-    )?;
-    set_cookie(response, STATE_COOKIE, "", Duration::ZERO, &app.public_url)
+    )
 }
 
 pub(crate) async fn logout(

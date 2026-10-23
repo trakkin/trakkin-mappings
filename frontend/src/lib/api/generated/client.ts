@@ -1,4 +1,31 @@
 import { generatedFetch } from "../client.ts";
+export type Role = (typeof Role)[keyof typeof Role];
+
+export const Role = {
+  Contributor: "Contributor",
+  Maintainer: "Maintainer",
+  Admin: "Admin",
+} as const;
+
+export interface Stored {
+  id: number;
+  login: string;
+  role: Role;
+  role_checked: string;
+  sessions: number;
+  signed_in: string;
+}
+
+export interface Listed {
+  account: Stored;
+  role: Role;
+}
+
+export interface Admin {
+  accounts: Listed[];
+  has_more: boolean;
+}
+
 export interface Attribution {
   name: string;
   note: string;
@@ -151,6 +178,7 @@ export interface Problem {
 }
 
 export interface SessionAccount {
+  can_administer: boolean;
   csrf: string;
   id: number;
   login: string;
@@ -174,6 +202,11 @@ export interface Sources {
   mappings: number | null;
   sources: SourceSummary[];
 }
+
+export type GetAdminParams = {
+  page?: number;
+  q?: string;
+};
 
 export type GetEntityParams = {
   q?: string;
@@ -206,6 +239,33 @@ export type GetMappingParams = {
   offset?: number;
   reference?: string;
   structure?: boolean;
+};
+
+export const getGetAdminUrl = (params?: GetAdminParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin?${stringifiedParams}` : `/api/admin`;
+};
+
+/**
+ * @summary List recent accounts and their effective repository roles
+ */
+export const getAdmin = async (
+  params?: GetAdminParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Admin> => {
+  return generatedFetch<Admin>(getGetAdminUrl(params), {
+    ...options,
+    method: "GET",
+  });
 };
 
 export const getGetEntityUrl = (params?: GetEntityParams) => {

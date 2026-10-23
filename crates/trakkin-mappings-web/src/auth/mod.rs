@@ -1,4 +1,6 @@
+mod access;
 mod oauth;
+mod seal;
 mod session;
 
 use std::time::Duration;
@@ -18,12 +20,14 @@ use crate::{
     state::{App, WebState},
 };
 
+pub(crate) use access::{Admins, Role};
 pub(crate) use oauth::{CALLBACK_PATH, OAuth, callback, login, logout};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Account {
     pub id: i64,
     pub login: String,
+    pub role: Role,
     pub csrf: String,
     session: String,
 }
@@ -39,7 +43,14 @@ pub(crate) struct Session {
 struct SessionAccount {
     id: i64,
     login: String,
+    can_administer: bool,
     csrf: String,
+}
+
+impl Account {
+    pub(crate) fn can_administer(&self) -> bool {
+        self.role == Role::Admin
+    }
 }
 
 #[utoipa::path(
@@ -56,6 +67,7 @@ pub(crate) async fn session(
     headers: HeaderMap,
 ) -> WebResult<Json<Session>> {
     let account = account(&app, &headers).await?.map(|user| SessionAccount {
+        can_administer: user.can_administer(),
         id: user.id,
         login: user.login,
         csrf: user.csrf,
@@ -68,7 +80,16 @@ pub(crate) async fn session(
 
 pub(crate) async fn account(app: &App, headers: &HeaderMap) -> WebResult<Option<Account>> {
     match (&app.github, cookie(headers, session::COOKIE)) {
-        (Some(_), Some(session)) => session::resolve(&app.pool, session).await,
+        (Some(github), Some(session)) => {
+            session::resolve(
+                &app.pool,
+                &github.api,
+                &github.oauth,
+                &github.admins,
+                session,
+            )
+            .await
+        }
         _ => Ok(None),
     }
 }
@@ -77,6 +98,18 @@ pub(crate) async fn required(app: &App, headers: &HeaderMap) -> WebResult<Accoun
     account(app, headers)
         .await?
         .ok_or_else(|| WebError::new(StatusCode::UNAUTHORIZED, "Sign in with GitHub to continue."))
+}
+
+pub(crate) async fn administrator(app: &App, headers: &HeaderMap) -> WebResult<Account> {
+    let account = required(app, headers).await?;
+    if account.can_administer() {
+        Ok(account)
+    } else {
+        Err(WebError::new(
+            StatusCode::FORBIDDEN,
+            "Your account does not have access to this page.",
+        ))
+    }
 }
 
 pub(crate) fn check_csrf(account: &Account, csrf: &str) -> WebResult<()> {
