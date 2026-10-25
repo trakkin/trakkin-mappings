@@ -29,7 +29,14 @@ pub fn with_observations<T>(
     url: &str,
     read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
 ) -> Result<T> {
-    read_snapshot(&mut Session::read_only(url)?, read)
+    read_snapshot(&mut Session::read_only(url)?, 4096, read)
+}
+
+pub fn with_read_only_observations<T>(
+    url: &str,
+    read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
+) -> Result<T> {
+    read_snapshot(&mut Session::read_only(url)?, 96, read)
 }
 
 pub fn with_observation_batches<B: Send, R: Send>(
@@ -52,8 +59,9 @@ pub fn with_observation_batches<B: Send, R: Send>(
             scope.spawn(crate::registry::inherit(move || {
                 let mut client = None;
                 while let Ok((index, batch)) = next_batch(queue) {
-                    let result = connect(&mut client, url)
-                        .and_then(|client| read_snapshot(client, |reader| read(reader, batch)));
+                    let result = connect(&mut client, url).and_then(|client| {
+                        read_snapshot(client, 4096, |reader| read(reader, batch))
+                    });
                     let failed = result.is_err();
                     if finished.send((index, result)).is_err() || failed {
                         break;
@@ -103,11 +111,12 @@ fn next_batch<B>(queue: &Mutex<mpsc::Receiver<(usize, B)>>) -> Result<(usize, B)
 
 fn read_snapshot<T>(
     client: &mut Session,
+    budget: usize,
     read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
 ) -> Result<T> {
     let mut transaction = client.snapshot(true)?;
     let (connection, runtime, decoders) = transaction.parts();
-    let mut reader = ObservationReader::new(connection, runtime, decoders);
+    let mut reader = ObservationReader::new(connection, runtime, decoders, budget);
     let result = read(&mut reader)?;
     transaction.commit()?;
     Ok(result)
@@ -118,13 +127,14 @@ impl ObservationReader<'_> {
         connection: &'a mut sqlx::PgConnection,
         runtime: &'a tokio::runtime::Runtime,
         decoders: &'a mut Decoders,
+        limit: usize,
     ) -> ObservationReader<'a> {
         ObservationReader {
             connection,
             runtime,
             decoders,
-            remaining: 4096,
-            remaining_bytes: 128 * 1024 * 1024,
+            remaining: limit.min(4096),
+            remaining_bytes: if limit <= 96 { 32 } else { 128 } * 1024 * 1024,
             inputs: None,
         }
     }
@@ -347,7 +357,7 @@ mod tests {
                 ("media:2", json!({"id": 2}), json!({})),
             ],
         );
-        with_observations(url, |reader| {
+        with_read_only_observations(url, |reader| {
             reader.remaining = 3;
             let mut rows = reader.get_many(source, &["media:2", "media:99", "media:1"])?;
             rows.sort_unstable_by(|a, b| a.key.cmp(&b.key));
@@ -359,7 +369,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        with_observations(url, |reader| {
+        with_read_only_observations(url, |reader| {
             let bytes = reader.remaining_bytes;
             reader.get(source, "media:1")?.unwrap();
             reader.remaining_bytes = bytes - reader.remaining_bytes;

@@ -231,6 +231,10 @@ impl Projection for NativeProjection {
         }
     }
 
+    fn member_details(&self, member: &Record) -> Option<UnitDetails> {
+        member_details(&member.payload)
+    }
+
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         vec![
             (

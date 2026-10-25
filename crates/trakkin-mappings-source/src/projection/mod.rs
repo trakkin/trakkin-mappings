@@ -1,3 +1,4 @@
+pub mod alignment;
 mod descriptor;
 mod item;
 mod observation;
@@ -67,6 +68,10 @@ pub trait Projection: Sync {
         Value::Null
     }
 
+    fn member_details(&self, _member: &Record) -> Option<UnitDetails> {
+        None
+    }
+
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)>;
 }
 
@@ -84,6 +89,16 @@ fn native_parts(reference: &NativeRef) -> Result<(&'static SourceDefinition, &st
 pub fn observation_key(reference: &NativeRef) -> Result<String> {
     let (source, kind, id) = native_parts(reference)?;
     source.key(kind, id)
+}
+
+pub fn selector_fields(
+    reference: &NativeRef,
+    target: &str,
+) -> &'static [(&'static str, DimensionRole)] {
+    native_parts(reference)
+        .ok()
+        .and_then(|(source, kind, _)| source.projection.target(kind, target))
+        .map_or(&[], |target| target.dimensions)
 }
 
 pub fn structural_fingerprint(source: &str, record: &Record) -> Result<String> {

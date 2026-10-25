@@ -2,14 +2,16 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use trakkin_mappings_source::{
-    projection::{structural_fingerprint, structure},
+    projection::{alignment, structural_fingerprint, structure},
     registry::install,
-    storage::{Batch, Commit, PostgresStore, Update, with_observations},
+    storage::{
+        Batch, Commit, PostgresStore, Update, with_observations, with_read_only_observations,
+    },
     testing::{Database, publish},
 };
 
 #[test]
-fn resolves_every_structural_view() {
+fn resolves_every_structural_view_and_preserves_listing_disagreement() {
     install(&[source_tmdb::DEFINITION]);
     let database = Database::start();
     let url = database.url.as_str();
@@ -31,6 +33,11 @@ fn resolves_every_structural_view() {
             ),
             ("season:10", season.clone(), json!({"parent":"tv:1"})),
             (
+                "episode:20",
+                json!({"id":20,"show_id":1,"season_number":1,"episode_number":1,"name":"Standalone first","runtime":24,"air_date":"2026-01-01"}),
+                json!({"parent":"tv:1","season_id":10}),
+            ),
+            (
                 "episode_group:alternate",
                 json!({"id":"alternate","groups":[{"order":0,"episodes":[{"id":20,"order":0,"name":"Alternative listing"}]}]}),
                 json!({"parent":"tv:1"}),
@@ -42,21 +49,39 @@ fn resolves_every_structural_view() {
             ),
         ],
     );
+    let revision = store.revision().unwrap();
     with_observations(url, |reader| {
         let target = "episode".parse()?;
-        let listed = structure(reader, &"org.themoviedb://season/10".parse()?, &target)?;
-        assert!(listed.complete);
+        let page = alignment::page(
+            reader,
+            &"org.themoviedb://season/10".parse()?,
+            &target,
+            None,
+        )?;
+        assert_eq!(page.revision, revision);
+        assert!(page.complete);
         assert_eq!(
-            listed.units[0].reference.as_ref().unwrap().as_str(),
+            page.rows[0].reference.as_ref().unwrap().as_str(),
             "org.themoviedb://episode/20"
         );
-        assert_eq!(listed.units[0].details.titles, ["First listing"]);
-        let group = structure(
+        assert_eq!(
+            page.rows[0].detail.as_ref().unwrap().duration_seconds,
+            Some(1440)
+        );
+        assert_eq!(
+            page.rows[0].listing.as_ref().unwrap().titles,
+            ["First listing"]
+        );
+        let group = alignment::page(
             reader,
             &"org.themoviedb://episode_group/alternate".parse()?,
             &target,
+            None,
         )?;
-        assert_eq!(group.units[0].details.titles, ["Alternative listing"]);
+        assert_eq!(
+            group.rows[0].listing.as_ref().unwrap().titles,
+            ["Alternative listing"]
+        );
         let between = structure(
             reader,
             &"org.themoviedb://episode_group/unlisted".parse()?,
@@ -107,25 +132,27 @@ fn resolves_every_structural_view() {
     );
     with_observations(url, |reader| {
         let target = "episode".parse()?;
-        let alternate = structure(
+        let alternate = alignment::page(
             reader,
             &"org.themoviedb://episode_group/alternate".parse()?,
             &target,
+            None,
         )?;
-        let emptied = structure(
+        let emptied = alignment::page(
             reader,
             &"org.themoviedb://episode_group/unlisted".parse()?,
             &target,
+            None,
         )?;
-        assert_eq!(alternate.units.len(), 1);
-        assert!(emptied.units.is_empty());
+        assert_eq!(alternate.rows.len(), 1);
+        assert!(emptied.rows.is_empty());
         Ok(())
     })
     .unwrap();
 }
 
 #[test]
-fn show_structures_skip_a_listed_season_that_is_stored_as_absent() {
+fn show_pages_skip_a_listed_season_that_is_stored_as_absent() {
     install(&[source_tmdb::DEFINITION]);
     let database = Database::start();
     let url = database.url.as_str();
@@ -178,12 +205,15 @@ fn show_structures_skip_a_listed_season_that_is_stored_as_absent() {
         ("episode", vec!["100", "300"]),
     ] {
         let target = target.parse().unwrap();
-        let structure = with_observations(url, |reader| structure(reader, &root, &target)).unwrap();
-        let units: Vec<_> = structure
-            .units
+        let page = with_read_only_observations(url, |reader| {
+            alignment::page(reader, &root, &target, None)
+        })
+        .unwrap();
+        let rows: Vec<_> = page
+            .rows
             .iter()
-            .map(|unit| {
-                unit.reference
+            .map(|row| {
+                row.reference
                     .as_ref()
                     .unwrap()
                     .as_str()
@@ -193,6 +223,70 @@ fn show_structures_skip_a_listed_season_that_is_stored_as_absent() {
                     .to_owned()
             })
             .collect();
-        assert_eq!(units, expected, "{target}");
+        assert_eq!(rows, expected, "{target}");
+        assert!(page.next.is_none(), "{target}");
     }
+}
+
+#[test]
+fn long_show_pages_fit_the_web_read_budget() {
+    install(&[source_tmdb::DEFINITION]);
+    let database = Database::start();
+    let url = database.url.as_str();
+    let mut store = PostgresStore::connect(
+        url,
+        "org.themoviedb",
+        &["tv", "season", "episode", "episode_group"],
+    )
+    .unwrap();
+    store.begin().unwrap();
+    let count = |season| if season == 1 { 45 } else { 10 };
+    let seasons: Vec<_> = (1..=60)
+        .map(|season| json!({"id":season,"season_number":season,"episode_count":count(season)}))
+        .collect();
+    let mut fixtures = vec![("tv:1".into(), json!({"id":1,"seasons":seasons}), json!({}))];
+    for season in 1..=60 {
+        let episodes: Vec<_> = (1..=count(season)).map(|episode| json!({
+            "id":season * 100 + episode,"season_number":season,"episode_number":episode,"name":format!("Episode {episode}")
+        })).collect();
+        fixtures.push((
+            format!("season:{season}"),
+            json!({"id":season,"season_number":season,"episodes":episodes}),
+            json!({"parent":"tv:1"}),
+        ));
+    }
+    publish(
+        &mut store,
+        &fixtures
+            .iter()
+            .map(|(key, payload, metadata)| (key.as_str(), payload.clone(), metadata.clone()))
+            .collect::<Vec<_>>(),
+    );
+    let root = "org.themoviedb://tv/1".parse().unwrap();
+    let target = "episode".parse().unwrap();
+    let first =
+        with_observations(url, |reader| alignment::page(reader, &root, &target, None)).unwrap();
+    assert_eq!(first.rows.len(), 40);
+    assert_eq!(
+        first.rows[0].reference.as_ref().unwrap().as_str(),
+        "org.themoviedb://episode/101"
+    );
+    assert_eq!(
+        first.rows[39].reference.as_ref().unwrap().as_str(),
+        "org.themoviedb://episode/140"
+    );
+    let second = with_observations(url, |reader| {
+        alignment::page(reader, &root, &target, first.next.as_deref())
+    })
+    .unwrap();
+    assert_eq!(second.rows.len(), 40);
+    assert_eq!(
+        second.rows[0].reference.as_ref().unwrap().as_str(),
+        "org.themoviedb://episode/141"
+    );
+    assert_eq!(
+        second.rows[0].listing.as_ref().unwrap().titles,
+        ["Episode 41"]
+    );
+    assert_eq!(first.revision, second.revision);
 }

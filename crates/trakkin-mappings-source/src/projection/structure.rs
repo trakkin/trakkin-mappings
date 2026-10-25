@@ -145,7 +145,7 @@ pub(super) fn build_structure(
     })
 }
 
-fn dimensions(fields: &[(&str, DimensionRole)]) -> Vec<(Identifier, DimensionRole)> {
+pub(super) fn dimensions(fields: &[(&str, DimensionRole)]) -> Vec<(Identifier, DimensionRole)> {
     let mut dimensions = fields
         .iter()
         .map(|(name, role)| (name.parse().expect("native dimension"), *role))

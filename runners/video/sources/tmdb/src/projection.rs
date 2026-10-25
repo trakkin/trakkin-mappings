@@ -150,7 +150,7 @@ impl Projection for NativeProjection {
         let mut complete = true;
         let mut add = |kind: &str, id: String, at, entry| -> Result<()> {
             let mut unit = Unit::new(at);
-            unit.details = member_details(entry);
+            unit.details = member_details(entry).unwrap_or_default();
             unit.reference = Some(format!("{source}://{kind}/{id}").parse()?);
             units.push(unit);
             Ok(())
@@ -317,6 +317,10 @@ impl Projection for NativeProjection {
         }
     }
 
+    fn member_details(&self, member: &Record) -> Option<UnitDetails> {
+        member_details(&member.payload)
+    }
+
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
         vec![
             (
@@ -393,7 +397,7 @@ fn poster_url(path: &str) -> Option<String> {
     public_https_url(&format!("https://image.tmdb.org/t/p/w500/{file}"))
 }
 
-fn member_details(payload: &Value) -> UnitDetails {
+fn member_details(payload: &Value) -> Option<UnitDetails> {
     UnitDetails::from_fields(
         payload,
         &["name"],
@@ -402,4 +406,5 @@ fn member_details(payload: &Value) -> UnitDetails {
             .as_u64()
             .and_then(|minutes| minutes.checked_mul(60)),
     )
+    .known()
 }

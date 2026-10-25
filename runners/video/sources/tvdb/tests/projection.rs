@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    projection::{Observation, State, Title, TitleKind},
+    projection::{DimensionRole, Observation, State, Title, TitleKind, selector_fields},
     registry::install,
     testing::record,
 };
@@ -53,6 +53,15 @@ fn projects_wrapped_metadata_but_does_not_read_tombstone_payloads() {
         present.links[0].reference.as_str(),
         "com.imdb://title/tt0000123"
     );
+    assert_eq!(
+        selector_fields(&native, "episode"),
+        [
+            ("order", DimensionRole::View),
+            ("season", DimensionRole::Segment),
+            ("episode", DimensionRole::Ordinal),
+        ]
+    );
+    assert!(selector_fields(&native, "chapter").is_empty());
     raw.payload = Value::Null;
     raw.deleted = true;
     raw.metadata["parent"] = json!("series:1");

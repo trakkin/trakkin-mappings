@@ -113,6 +113,10 @@ impl Projection for NativeProjection {
         Ok((self.complete(obs, target.as_str()), units))
     }
 
+    fn member_details(&self, member: &Record) -> Option<UnitDetails> {
+        episode_details(&member.payload).known()
+    }
+
     fn structural_routes(&self, kind: &str, record: &Record) -> Value {
         let payload = &record.payload;
         if kind == "episode" {

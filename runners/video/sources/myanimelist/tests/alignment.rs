@@ -1,6 +1,6 @@
 use serde_json::json;
 use trakkin_mappings_source::{
-    projection::structure,
+    projection::alignment,
     registry::install,
     storage::{PostgresStore, with_observations},
     testing::{Database, publish},
@@ -24,15 +24,16 @@ fn alignment_joins_details_to_the_numbered_sequence() {
     with_observations(url, |reader| {
         let root = "net.myanimelist://anime/1".parse()?;
         let target = "episode".parse()?;
-        let structure = structure(reader, &root, &target)?;
-        assert!(!structure.complete);
-        assert_eq!(structure.units.len(), 12);
-        let episode = &structure.units[2];
+        let page = alignment::page(reader, &root, &target, None)?;
+        assert!(!page.complete);
+        assert_eq!(page.rows.len(), 12);
+        let episode = &page.rows[2];
         assert_eq!(episode.native_id.as_deref(), Some("3"));
         assert!(episode.reference.is_none());
-        assert_eq!(episode.at[&target], "3");
-        assert_eq!(episode.details.date.as_deref(), Some("2026-02-01"));
-        assert_eq!(episode.details.duration_seconds, Some(1441));
+        assert_eq!(episode.coordinates[&target], "3");
+        let facts = episode.listing.as_ref().unwrap();
+        assert_eq!(facts.date.as_deref(), Some("2026-02-01"));
+        assert_eq!(facts.duration_seconds, Some(1441));
         Ok(())
     })
     .unwrap();
