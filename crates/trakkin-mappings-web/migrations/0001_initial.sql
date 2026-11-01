@@ -30,6 +30,13 @@ CREATE TABLE mappings_web.oauth_attempt (
 );
 CREATE INDEX oauth_attempt_expiry ON mappings_web.oauth_attempt (expires_at);
 
+CREATE TABLE mappings_web.dismissal (
+    account bigint NOT NULL
+    REFERENCES mappings_web.account (id) ON DELETE CASCADE,
+    proposal text COLLATE "C" NOT NULL,
+    PRIMARY KEY (account, proposal)
+);
+
 CREATE TABLE mappings_web.draft (
     account bigint PRIMARY KEY
     REFERENCES mappings_web.account (id) ON DELETE CASCADE,

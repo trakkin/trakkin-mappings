@@ -504,15 +504,16 @@ impl Index {
             let id = id.to_string();
             let indexed = indexed_references(&evaluated.assertion.record);
             references.extend(indexed.into_iter().map(|reference| {
+                let authored = facets.roots.contains(reference);
                 let whole = facets.whole.contains(reference);
-                (id.clone(), reference, whole)
+                (id.clone(), reference, authored, whole)
             }));
         }
         for batch in references.chunks(1024) {
             let mut query = QueryBuilder::new(
-                "INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, whole) ",
+                "INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole) ",
             );
-            query.push_values(batch, |mut row, (id, reference, whole)| {
+            query.push_values(batch, |mut row, (id, reference, authored, whole)| {
                 row.push_bind(generation)
                     .push_bind(id)
                     .push_bind(reference.as_str())
@@ -529,6 +530,7 @@ impl Index {
                         )
                         .to_string(),
                     )
+                    .push_bind(authored)
                     .push_bind(whole);
             });
             query.build().execute(&mut **transaction).await?;

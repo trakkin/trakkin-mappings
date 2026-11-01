@@ -3114,6 +3114,7 @@ dependencies = [
  "tokio",
  "tower-http 0.7.1",
  "trakkin-mappings-corpus",
+ "trakkin-mappings-discovery",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
  "trakkin-mappings-source",

@@ -1,20 +1,53 @@
 <script lang="ts">
-import type { Correspondence } from "$/lib/api/generated/client";
+import type { Comparison, Correspondence } from "$/lib/api/generated/client";
 import MappingRecord from "$/lib/components/catalog/MappingRecord.svelte";
 import PairDetails from "$/lib/components/catalog/PairDetails.svelte";
-import { GitCompareArrows } from "@lucide/svelte";
+import { GitCompareArrows, TableProperties } from "@lucide/svelte";
 import { Button, Notice, SectionHeading, Table } from "@trakkin/svelte";
+import type { Snippet } from "svelte";
 
-type Props = { view: Correspondence };
+type Props = { view: Correspondence; preview?: Comparison | null; children?: Snippet };
 
-let { view }: Props = $props();
+let { view, preview, children }: Props = $props();
 </script>
 
 <PairDetails
   pair={view}
-  label="Reviewed assertion"
+  label={view.label}
   relation={view.relation}
 />
+{#if preview?.labels.length}
+  <section class="space-y-2">
+    <SectionHeading
+      level={3}
+      icon={TableProperties}>Entry comparison</SectionHeading
+    >
+    <Table
+      label="Entry comparison"
+      class="table-fixed"
+    >
+      {#snippet headings()}
+        <th>Field</th>
+        <th>Left</th>
+        <th>Right</th>
+      {/snippet}
+      {#each preview.labels as [label, left, right]}
+        {@const different = left.toLowerCase() !== right.toLowerCase()}
+        <tr class="wrap-anywhere whitespace-normal">
+          <th
+            scope="row"
+            class="text-meta font-medium text-text-muted">{label}</th
+          >
+          <td>{left}</td>
+          <td class={different ? "font-medium text-warning" : undefined}>
+            {right}{#if different}<span class="sr-only"> (differs from the left entry)</span>{/if}
+          </td>
+        </tr>
+      {/each}
+    </Table>
+  </section>
+{/if}
+{@render children?.()}
 {#snippet interval(item: Correspondence["segments"][number]["origin"])}
   <div class="min-w-0 wrap-anywhere">
     {#if item.source_url}
@@ -106,6 +139,9 @@ let { view }: Props = $props();
     {/if}
   </section>
 {/if}
+{#each view.warnings as warning}
+  <Notice tone="warning">{warning}</Notice>
+{/each}
 {#each view.annotations as annotation}
   <p class="wrap-anywhere">{annotation}</p>
 {/each}

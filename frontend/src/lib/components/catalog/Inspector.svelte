@@ -12,15 +12,25 @@ type Props = {
   back: string;
   rows: { href: string }[];
   index: number;
+  previous?: string | null;
+  next?: string | null;
   edit?: ComposeQuery | null;
   children: Snippet;
   actions?: Snippet;
 };
 
-let { title, back, rows, index, edit, children, actions }: Props = $props();
+let {
+  title,
+  back,
+  rows,
+  index,
+  previous = rows[index - 1]?.href,
+  next = index >= 0 ? rows[index + 1]?.href : undefined,
+  edit,
+  children,
+  actions,
+}: Props = $props();
 
-const previous = $derived(rows[index - 1]?.href);
-const next = $derived(index >= 0 ? rows[index + 1]?.href : undefined);
 const wide = new MediaQuery("min-width: 80rem");
 let panel = $state<HTMLElement>();
 

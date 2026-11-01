@@ -319,6 +319,7 @@ pub(crate) fn select(scored: Vec<Scored>, score: &Score, catalog: &Catalog) -> V
             } else {
                 return None;
             };
+            pair.confidence = Some((probability * 100.0).floor() as i64);
             Some(pair)
         })
         .collect()
@@ -359,6 +360,7 @@ mod tests {
             right: right.parse().unwrap(),
             fields: Arc::from([]),
             tier: Tier::Propose,
+            confidence: None,
         };
         let chosen = choose(
             vec![

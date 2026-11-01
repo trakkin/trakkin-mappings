@@ -38,7 +38,7 @@ impl TryFrom<Assertion> for BrowseRow {
 }
 
 impl<'a> Term<'a> {
-    fn parse(query: &'a str, sources: &'a [String]) -> Result<Self> {
+    fn parse(query: &'a str, sources: &'a [String], root_only: bool) -> Result<Self> {
         let text = search_term(query).map_err(|message| Error::Invalid(message.into()))?;
         Ok(if text.is_empty() {
             Self::Empty
@@ -47,7 +47,7 @@ impl<'a> Term<'a> {
         } else if let Ok(reference) = text.parse() {
             Self::Reference(reference)
         } else {
-            Self::Text(Text::new(text, sources))
+            Self::Text(Text::new(text, sources, root_only))
         })
     }
 }
@@ -76,7 +76,7 @@ impl Browse<'_> {
         size: u32,
         sources: &[String],
     ) -> Result<Vec<BrowseRow>> {
-        let term = Term::parse(self.query, sources)?;
+        let term = Term::parse(self.query, sources, self.root_only)?;
         let mut sql = QueryBuilder::new(
             "SELECT a.id, a.authored_statement, a.operator, a.mode, a.shapes
              FROM corpus.assertion a WHERE a.generation = ",
@@ -90,7 +90,7 @@ impl Browse<'_> {
             Term::Id(id) => {
                 sql.push(" AND a.id = ").push_bind(id.to_string());
             }
-            Term::Reference(reference) => push_reference(&mut sql, generation, reference),
+            Term::Reference(reference) => self.push_reference(&mut sql, generation, reference),
             Term::Text(text) => {
                 sql.push(" AND a.id IN (");
                 text.push_ids(&mut sql, generation);
@@ -101,14 +101,22 @@ impl Browse<'_> {
         let rows: Vec<Assertion> = sql.build_query_as().fetch_all(&mut **tx).await?;
         rows.into_iter().map(BrowseRow::try_from).collect()
     }
-}
 
-fn push_reference(sql: &mut QueryBuilder<Postgres>, generation: i64, reference: &NativeRef) {
-    sql.push(" AND a.id IN (SELECT r.id FROM corpus.native_reference r WHERE r.generation = ")
-        .push_bind(generation)
-        .push(" AND r.reference_hash = ")
-        .push_bind(reference_hash(reference))
-        .push(" AND r.reference = ")
-        .push_bind(reference.as_str())
-        .push(")");
+    fn push_reference(
+        &self,
+        sql: &mut QueryBuilder<Postgres>,
+        generation: i64,
+        reference: &NativeRef,
+    ) {
+        sql.push(" AND a.id IN (SELECT r.id FROM corpus.native_reference r WHERE r.generation = ")
+            .push_bind(generation)
+            .push(" AND r.reference_hash = ")
+            .push_bind(reference_hash(reference))
+            .push(" AND r.reference = ")
+            .push_bind(reference.as_str());
+        if self.root_only {
+            sql.push(" AND r.authored");
+        }
+        sql.push(")");
+    }
 }

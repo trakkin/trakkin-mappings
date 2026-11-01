@@ -1,0 +1,255 @@
+mod evidence;
+
+pub(crate) use evidence::stage;
+
+use std::collections::BTreeMap;
+
+use anyhow::{Context, Result};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, QueryBuilder, types::Json};
+use trakkin_mappings_language::{Digest, NativeRef};
+
+use crate::{Tier, semantics::DISCOVERY_REVISION};
+
+// Separate the record and parent keys so PostgreSQL can hash pending acquisitions once per page.
+const CURRENT: &str = "
+        AND queue.compatible
+        AND root_item.digest IS NOT NULL
+        AND counterpart_item.digest IS NOT NULL
+        AND NOT EXISTS (
+            SELECT 1 FROM jsonb_to_recordset(proposal.dependencies) dep(reference text, revision bigint)
+            LEFT JOIN ingestion.native_projection p ON p.reference = dep.reference
+                AND p.source = split_part(dep.reference, '://', 1)
+            LEFT JOIN ingestion.records r ON r.source=p.source AND r.key=p.key
+            CROSS JOIN LATERAL (VALUES (r.key), (r.metadata ->> 'parent')) AS dependency(root)
+            WHERE dep.revision IS NULL OR p.revision IS DISTINCT FROM dep.revision
+                OR r.revision IS DISTINCT FROM dep.revision OR r.deleted
+                OR EXISTS (
+                    SELECT 1 FROM ingestion.acquisitions a
+                    WHERE a.source=p.source AND a.root=dependency.root AND a.pending
+                )
+        )
+    ) IS TRUE AS current
+FROM (";
+
+// Keep the projection compatibility check outside the per-proposal scan.
+const QUEUE: &str = ") proposal
+LEFT JOIN ingestion.item AS root_item
+    ON proposal.root = root_item.reference AND proposal.root_digest = root_item.digest
+LEFT JOIN ingestion.item AS counterpart_item
+    ON proposal.counterpart = counterpart_item.reference AND proposal.counterpart_digest = counterpart_item.digest
+CROSS JOIN (
+    SELECT q.base, active.revision, q.discovery_revision = active.discovery_revision AND NOT EXISTS (
+        SELECT 1
+        FROM jsonb_each_text(q.projections) AS expected(source, fingerprint)
+        LEFT JOIN ingestion.projection_cursor AS cursor ON cursor.source = expected.source
+        WHERE cursor.rebuilding
+            OR cursor.fingerprint IS DISTINCT FROM expected.fingerprint
+            OR (active.projections ? expected.source AND
+                active.projections ->> expected.source <> expected.fingerprint)
+    ) AS compatible
+    FROM discovery.queue q
+    CROSS JOIN (VALUES (";
+
+pub type Visibility<'a> = dyn Fn(&mut QueryBuilder<Postgres>) + Sync + 'a;
+
+#[derive(Default)]
+pub struct Filter<'a> {
+    pub version: Option<&'a Digest>,
+    pub visibility: Option<&'a Visibility<'a>>,
+    pub after: Option<&'a Digest>,
+}
+
+pub struct Proposal {
+    pub id: Digest,
+    pub version: Digest,
+    pub root: NativeRef,
+    pub counterpart: NativeRef,
+    pub statement: String,
+    pub rule: String,
+    pub priority: i64,
+    pub tier: Tier,
+    pub confidence: Option<i64>,
+    pub current: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: String,
+    version: String,
+    root: String,
+    counterpart: String,
+    statement: String,
+    rule: String,
+    priority: i64,
+    tier: String,
+    confidence: Option<i64>,
+    current: bool,
+}
+
+#[derive(Clone)]
+pub struct Store {
+    pool: PgPool,
+}
+
+impl TryFrom<Row> for Proposal {
+    type Error = anyhow::Error;
+
+    fn try_from(row: Row) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: row.id.try_into()?,
+            version: row.version.try_into()?,
+            root: row.root.try_into()?,
+            counterpart: row.counterpart.try_into()?,
+            statement: row.statement,
+            rule: row.rule,
+            priority: row.priority,
+            tier: row.tier.parse()?,
+            confidence: row.confidence,
+            current: row.current,
+        })
+    }
+}
+
+impl Store {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn list(
+        &self,
+        revision: &str,
+        filter: Filter<'_>,
+        sources: &[String],
+        limit: u32,
+    ) -> Result<Option<Vec<Proposal>>> {
+        let installed: bool =
+            sqlx::query_scalar("SELECT to_regclass('discovery.queue') IS NOT NULL AS installed")
+                .fetch_one(&self.pool)
+                .await?;
+        if !installed {
+            return Ok(None);
+        }
+        if sources.is_empty() || limit == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let projections = trakkin_mappings_source::registry::registered()
+            .iter()
+            .map(|source| (source.namespace, source.fingerprint()))
+            .collect::<BTreeMap<_, _>>();
+        let mut query = QueryBuilder::new("SELECT proposal.*, (queue.base = queue.revision");
+        query.push(CURRENT);
+        filter.push_selection(&mut query, sources);
+        let rows = query
+            .push(QUEUE)
+            .push_bind(revision)
+            .push(", ")
+            .push_bind(DISCOVERY_REVISION)
+            .push(", ")
+            .push_bind(Json(&projections))
+            .push(
+                ")) AS active(revision, discovery_revision, projections) LIMIT 1) queue
+ORDER BY proposal.id LIMIT ",
+            )
+            .push_bind(i64::from(limit))
+            .build_query_as::<Row>()
+            .fetch_all(&self.pool)
+            .await
+            .context("Listing mapping suggestions")?;
+        Ok(Some(
+            rows.into_iter()
+                .map(Proposal::try_from)
+                .collect::<Result<_, _>>()?,
+        ))
+    }
+}
+
+impl Filter<'_> {
+    fn push_selection(&self, query: &mut QueryBuilder<Postgres>, sources: &[String]) {
+        query
+            .push("SELECT * FROM discovery.proposal WHERE root_source = ANY(")
+            .push_bind(sources)
+            .push(") AND counterpart_source = ANY(")
+            .push_bind(sources)
+            .push(")");
+        if let Some(after) = self.after {
+            query.push(" AND id > ").push_bind(after.to_string());
+        }
+        if let Some(version) = self.version {
+            query.push(" AND version = ").push_bind(version.to_string());
+        }
+        if let Some(visible) = self.visibility {
+            visible(query);
+        }
+    }
+}
+
+pub(crate) async fn store(
+    conn: &mut PgConnection,
+    base: &str,
+    projections: &BTreeMap<String, String>,
+    staged: &[serde_json::Value],
+) -> Result<()> {
+    let mut tx = conn.begin().await?;
+    sqlx::query("DELETE FROM discovery.proposal")
+        .execute(&mut *tx)
+        .await?;
+    for rows in staged.chunks(4096) {
+        sqlx::query(
+            "INSERT INTO discovery.proposal (
+                 id, meaning, root, counterpart, root_source, counterpart_source,
+                 root_digest, counterpart_digest, statement, rule, priority, tier,
+                 confidence, dependencies, version
+             )
+             SELECT
+                 row.id,
+                 row.meaning,
+                 row.root,
+                 row.counterpart,
+                 split_part(row.root, '://', 1) AS root_source,
+                 split_part(row.counterpart, '://', 1) AS counterpart_source,
+                 row.root_digest,
+                 row.counterpart_digest,
+                 row.statement,
+                 row.rule,
+                 row.priority, row.tier, row.confidence,
+                 row.dependencies, row.version
+             FROM
+                 jsonb_to_recordset($1) AS row (
+                     id text,
+                     meaning text,
+                     root text,
+                     counterpart text,
+                     statement text,
+                     rule text,
+                     priority bigint,
+                     tier text,
+                     confidence bigint,
+                     root_digest text,
+                     counterpart_digest text,
+                     dependencies jsonb,
+                     version text
+                 )",
+        )
+        .bind(Json(rows))
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO discovery.queue (base, discovery_revision, projections)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (singleton) DO UPDATE SET
+             base = excluded.base,
+             discovery_revision = excluded.discovery_revision,
+             projections = excluded.projections",
+    )
+    .bind(base)
+    .bind(DISCOVERY_REVISION)
+    .bind(Json(projections))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("ANALYZE discovery.proposal")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}

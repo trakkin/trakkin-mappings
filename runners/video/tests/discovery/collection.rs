@@ -6,12 +6,16 @@ use trakkin_mappings_corpus::{
     Corpus, DISCOVERED, Edit, Patch, PatchLimits,
     testing::{Repository, git},
 };
+use trakkin_mappings_discovery::{
+    Tier,
+    proposals::{Filter, Store},
+};
 use trakkin_mappings_source::{
     storage::{Batch, Commit, PostgresStore, Update, index_native, rebuild_native},
     testing::Database,
 };
 
-use super::{initialize_collection, publish_catalogs, rules, server::Server};
+use super::{initialize_collection, proposals, publish_catalogs, rules, server::ReviewServer};
 use crate::RUNNER;
 
 #[test]
@@ -22,12 +26,20 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     let url = database.url.as_str();
     let fixture = Repository::init();
     let directory = fixture.root();
-    initialize_collection(&fixture);
+    let base = initialize_collection(&fixture);
     publish_catalogs(url);
     let tmdb = "org.themoviedb";
 
     let runtime = super::runtime();
-    let pool = runtime.block_on(sqlx::PgPool::connect(url)).unwrap();
+    let pool = runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(url)
+            .await
+            .unwrap();
+        trakkin_mappings_discovery::install(&pool).await.unwrap();
+        pool
+    });
     let cli = RUNNER.cli(url);
     let commit = || {
         cli(&[
@@ -37,6 +49,45 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
             directory.to_str().unwrap(),
         ])
     };
+    proposals::verify(directory, url, &runtime, &pool);
+    assert_eq!(git(directory, &["rev-parse", "main"]).trim(), base);
+    let store = Store::new(pool.clone());
+    let sources = [
+        "co.anilist".into(),
+        "net.myanimelist".into(),
+        "com.thetvdb".into(),
+        tmdb.into(),
+    ];
+    let initial_proposals = runtime
+        .block_on(store.list(&base, Filter::default(), &sources, 10))
+        .unwrap()
+        .unwrap();
+    assert_eq!(initial_proposals.len(), 8);
+    assert!(initial_proposals.iter().all(|proposal| proposal.current));
+    assert!(initial_proposals.iter().all(|p| p.tier == Tier::Commit));
+    assert!(initial_proposals.iter().any(|p| p.confidence.is_some()));
+    assert!(
+        initial_proposals
+            .windows(2)
+            .all(|pair| pair[0].id < pair[1].id)
+    );
+    let rest = runtime
+        .block_on(store.list(
+            &base,
+            Filter {
+                after: Some(&initial_proposals[0].id),
+                ..Filter::default()
+            },
+            &sources,
+            10,
+        ))
+        .unwrap()
+        .unwrap();
+    assert!(
+        rest.iter()
+            .map(|p| &p.id)
+            .eq(initial_proposals[1..].iter().map(|p| &p.id))
+    );
     let execute = |sql: &'static str| runtime.block_on(sqlx::raw_sql(sql).execute(&pool)).unwrap();
     let applied = commit();
     assert_eq!(
@@ -99,6 +150,19 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     );
     assert!(pending["deferred"].as_u64().unwrap() > 0);
     execute("UPDATE ingestion.acquisitions SET pending=false WHERE root='tv:4'");
+    let indexed = cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
+    assert_eq!(indexed["revision"], applied["commit"]);
+    assert_eq!(cli(&["discovery", "propose"])["add"], 0);
+    let empty = runtime
+        .block_on(store.list(
+            applied["commit"].as_str().unwrap(),
+            Filter::default(),
+            &sources,
+            10,
+        ))
+        .unwrap()
+        .unwrap();
+    assert!(empty.is_empty());
     let mut corpus = Corpus::local_inferred(fixture.git.clone(), "refs/heads/main").unwrap();
     let applied = corpus.refresh().unwrap();
     let annotations: Vec<_> = applied
@@ -207,10 +271,75 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     let revision = demoted["commit"].as_str().unwrap();
     let indexed = cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     assert_eq!(indexed["revision"], revision);
-    let web = runtime.block_on(Server::start(url));
+    let suggestions = runtime
+        .block_on(store.list(revision, Filter::default(), &sources, 100))
+        .unwrap()
+        .unwrap();
+    let web = runtime.block_on(ReviewServer::start(url, &pool));
     runtime.block_on(web.check_login());
     runtime.block_on(web.check_search());
+    for demotion in demotions {
+        assert!(demotion["previous"].is_string());
+        let proposal = suggestions
+            .iter()
+            .find(|p| demotion["id"] == p.id.to_string())
+            .expect("demoted proposal at the published candidate");
+        assert!(proposal.current);
+        let opened = runtime
+            .block_on(store.list(
+                revision,
+                Filter {
+                    version: Some(&proposal.version),
+                    ..Filter::default()
+                },
+                &sources,
+                1,
+            ))
+            .unwrap()
+            .unwrap();
+        assert_eq!(opened.len(), 1);
+        assert_eq!(opened[0].version, proposal.version);
+        runtime.block_on(web.open(revision, &proposal.version.to_string()));
+    }
     drop(web);
+    let assert_stale = || {
+        let rows = runtime
+            .block_on(store.list(revision, Filter::default(), &sources, 100))
+            .unwrap()
+            .unwrap();
+        assert_eq!(rows.len(), suggestions.len());
+        assert!(rows.iter().all(|proposal| !proposal.current));
+    };
+    let set_projection = |fingerprint: String| {
+        runtime.block_on(async {
+            sqlx::query(
+                r#"
+UPDATE ingestion.projection_cursor SET fingerprint = $1
+WHERE source = 'co.anilist'
+"#,
+            )
+            .bind(&fingerprint)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                r#"
+UPDATE discovery.queue
+SET projections = jsonb_set(projections, '{co.anilist}', to_jsonb($1::text))
+"#,
+            )
+            .bind(fingerprint)
+            .execute(&pool)
+            .await
+            .unwrap();
+        });
+    };
+    let mut source = source_anilist::ANIME;
+    let current = source.fingerprint();
+    source.projection_revision += 1;
+    set_projection(source.fingerprint());
+    assert_stale();
+    set_projection(current);
     execute("UPDATE ingestion.projection_cursor SET rebuilding=TRUE");
     let refused = RUNNER
         .command()
@@ -226,6 +355,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         .output()
         .unwrap();
     assert!(!refused.status.success());
+    assert_stale();
     execute("UPDATE ingestion.projection_cursor SET rebuilding=FALSE");
     let repeated = strict_commit();
     assert!(repeated["commit"].is_null(), "{repeated}");
@@ -274,16 +404,9 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         let again = strict_commit();
         assert!(again["commit"].is_null());
     }
-    let (adopted, discovered) = applied
-        .assertions(None, 10)
-        .find(|(id, _)| {
-            demotions
-                .iter()
-                .any(|change| change["id"] == id.to_string())
-        })
-        .unwrap();
-    let curated = discovered
-        .text
+    let adopted = suggestions.iter().find(|p| p.rule == "match").unwrap();
+    let curated = adopted
+        .statement
         .lines()
         .filter(|line| !line.starts_with("#[discovered "))
         .collect::<Vec<_>>()
@@ -298,7 +421,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
                 }],
             },
             PatchLimits::default(),
-            "feat(corpus): adopt discovered mapping",
+            "feat(corpus): adopt reviewed suggestion",
         )
         .unwrap();
     git(
@@ -313,17 +436,19 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     let after = strict_commit();
     assert_eq!(after["base"], git(directory, &["rev-parse", "HEAD"]).trim());
     assert!(after["commit"].is_null());
+    let retained = proposals::versions(url);
     let again = strict_commit();
     assert_eq!(after["digest"], again["digest"]);
+    assert_eq!(retained, proposals::versions(url));
     assert!(
         !after["changes"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|c| c["id"] == adopted.to_string() && c["action"] != "protect")
+            .any(|c| c["id"] == adopted.id.to_string() && c["action"] != "protect")
     );
     let curated = corpus.refresh().unwrap();
-    let record = curated.get(adopted).unwrap();
+    let record = curated.get(&adopted.id).unwrap();
     assert!(record.text.contains("Validated by curator"));
     assert!(record.record.metadata().annotation(DISCOVERED).is_none());
     git(directory, &["reset", "--quiet", "--hard"]);
@@ -334,6 +459,6 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     );
     fixture.commit();
     cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
-    let external = strict_commit();
+    let external = cli(&["discovery", "propose"]);
     assert_eq!(external["items"], 0);
 }

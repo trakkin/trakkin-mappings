@@ -30,6 +30,7 @@ pub struct Browse<'a> {
     pub expected: Option<&'a Commit>,
     pub after: Option<&'a Digest>,
     pub query: &'a str,
+    pub root_only: bool,
     pub public_sources: &'a [String],
 }
 
@@ -52,6 +53,7 @@ pub(super) struct Facets<'a> {
     pub left: Vec<&'a str>,
     pub right: Vec<&'a str>,
     pub shapes: Vec<&'static str>,
+    pub roots: BTreeSet<&'a NativeRef>,
     pub whole: BTreeSet<&'a NativeRef>,
 }
 
@@ -327,6 +329,7 @@ impl<'a> Facets<'a> {
             left: sources(&statement.left),
             right: sources(&statement.right),
             shapes,
+            roots: statement.selections().map(|s| &s.root).collect(),
             whole: meaning
                 .left
                 .iter()

@@ -142,7 +142,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        author::drafts::{DraftItem, save},
+        author::{DraftItem, save},
         github::{Api, GitHub, Repository},
         record::parse_record,
         state::App,
@@ -206,6 +206,7 @@ mod tests {
                     expected: None,
                     text: Some(text),
                     findings: vec![],
+                    proposal: None,
                 }
             })
             .collect::<Vec<_>>();

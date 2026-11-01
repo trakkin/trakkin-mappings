@@ -37,6 +37,7 @@ pub(crate) fn claim(catalog: &Catalog, run: &RuleRun, pair: &Pair) -> Outcome {
         rule: run.rule.clone(),
         fields: pair.fields.clone(),
         tier: pair.tier,
+        confidence: pair.confidence,
         priority: run.rule.priority,
         extent,
         bundle: None,

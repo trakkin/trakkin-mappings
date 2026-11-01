@@ -15,7 +15,7 @@ chrono.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { workspace = true, features = ["json", "macros", "runtime-tokio"] }
+sqlx = { workspace = true, features = ["json", "macros", "migrate", "runtime-tokio", "sqlx-toml"] }
 tokio.workspace = true
 toml.workspace = true
 trakkin-mappings-corpus.workspace = true

@@ -1,5 +1,7 @@
 mod collection;
+mod proposals;
 mod publication;
+mod review;
 mod server;
 
 use std::path::Path;
@@ -24,7 +26,7 @@ fn rules() -> &'static Path {
     Path::new(RUNNER.directory)
 }
 
-fn initialize_collection(fixture: &Repository) {
+fn initialize_collection(fixture: &Repository) -> String {
     fixture.write(SHARD, SOURCE);
     fixture.write(
         "manifest.toml",
@@ -52,7 +54,7 @@ b = {}
 'series/[0-9]+' = { season = ["order", "season"], episode = ["order", "season", "episode"] }
 "#,
     );
-    fixture.commit();
+    fixture.commit().to_string()
 }
 
 fn publish_catalogs(url: &str) {

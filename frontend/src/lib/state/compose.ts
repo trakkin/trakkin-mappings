@@ -2,7 +2,7 @@ import type { ComposeQuery, GetComposerParams } from "$/lib/api/generated/client
 import { goto, pushState } from "$app/navigation";
 import { page } from "$app/state";
 
-const keys = ["create", "edit", "staged", "root", "counterpart"] as const;
+const keys = ["create", "edit", "staged", "root", "counterpart", "suggestion", "negative"] as const;
 
 function parameters(query: ComposeQuery): GetComposerParams {
   return {
@@ -10,6 +10,8 @@ function parameters(query: ComposeQuery): GetComposerParams {
     staged: query.staged ?? undefined,
     root: query.root ?? undefined,
     counterpart: query.counterpart ?? undefined,
+    suggestion: query.suggestion ?? undefined,
+    negative: query.negative ?? undefined,
   };
 }
 
@@ -31,6 +33,8 @@ export function composing(): GetComposerParams | null {
     staged: searchParams.get("staged"),
     root: searchParams.get("root"),
     counterpart: searchParams.get("counterpart"),
+    suggestion: searchParams.get("suggestion"),
+    negative: searchParams.get("negative") === "true" || null,
   });
 }
 

@@ -59,6 +59,7 @@ CREATE TABLE corpus.native_reference (
     reference_hash TEXT NOT NULL,
     native_key_hash TEXT NOT NULL,
     native_leaf_hash TEXT NOT NULL,
+    authored BOOLEAN NOT NULL,
     whole BOOLEAN NOT NULL,
     id TEXT COLLATE "C" NOT NULL,
     PRIMARY KEY (generation, reference_hash, id),

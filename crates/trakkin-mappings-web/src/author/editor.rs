@@ -22,6 +22,8 @@ pub(crate) struct EditContext {
     pub(super) expected: Option<Digest>,
     #[schema(value_type = Option<String>, required = true)]
     pub(super) staged: Option<Digest>,
+    #[schema(value_type = Option<String>, required = true)]
+    pub(super) suggestion: Option<Digest>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]

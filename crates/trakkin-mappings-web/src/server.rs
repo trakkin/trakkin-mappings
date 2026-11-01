@@ -17,7 +17,7 @@ use trakkin_web::PublicUrl;
 use crate::{
     admin, auth, author, explore,
     github::GitHub,
-    health,
+    health, review,
     state::{App, WebState},
 };
 
@@ -40,6 +40,7 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/mapping/{id}", get(explore::mapping))
         .route("/api/sources", get(explore::sources))
         .route("/api/admin", get(admin::admin))
+        .route("/api/contribute", get(review::queue).post(review::decide))
         .route("/api/compose", get(author::compose).post(author::edit))
         .route("/api/compose/positions", get(author::positions))
         .route("/api/picker", get(author::picker))

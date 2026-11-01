@@ -4,6 +4,7 @@ mod claim;
 mod extent;
 mod pairs;
 mod patch;
+pub mod proposals;
 mod report;
 mod rules;
 mod run;
@@ -22,5 +23,16 @@ pub use rules::{
     ENGINE, Example, Expectation, Model, Rule, RuleSet, Score, Strategy, Tier,
     examples::{ExampleOutcome, Observed},
 };
-pub use run::{Options, Progress, Stage, check_rules, run};
+pub use run::{Options, Progress, Sink, Stage, check_rules, run};
 pub use verify::{Verification, verify};
+
+use anyhow::Result;
+use sqlx::PgPool;
+
+pub async fn install(pool: &PgPool) -> Result<()> {
+    sqlx::query("CREATE SCHEMA IF NOT EXISTS discovery")
+        .execute(pool)
+        .await?;
+    sqlx::migrate!("./migrations").run(pool).await?;
+    Ok(())
+}

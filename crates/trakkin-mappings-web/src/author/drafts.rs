@@ -18,6 +18,7 @@ pub(crate) struct DraftItem {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+    pub proposal: Option<Digest>,
 }
 
 impl DraftItem {

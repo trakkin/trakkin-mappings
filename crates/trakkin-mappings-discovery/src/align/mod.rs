@@ -438,6 +438,7 @@ fn emit(
             rule: rule.clone(),
             fields: evidence(segment, translated),
             tier,
+            confidence: None,
             priority: rule.priority + segment.confidence - i64::from(job.related),
             extent: Extent::Statement {
                 left,
@@ -490,6 +491,7 @@ mod tests {
             rule: rule("pairs"),
             fields: Arc::from([]),
             tier: Tier::Commit,
+            confidence: None,
             priority: 50,
             extent,
             bundle: None,
@@ -567,6 +569,7 @@ mod tests {
             rule: rule("match"),
             fields: Arc::from([]),
             tier: Tier::Propose,
+            confidence: None,
             priority: 60,
             extent: Extent::Contained,
             bundle: None,

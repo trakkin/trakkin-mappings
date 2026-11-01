@@ -8,21 +8,21 @@ use serde_json::{Value, json};
 
 use crate::RUNNER;
 
-pub(super) struct Server {
+pub(super) struct ReviewServer {
     process: Child,
     client: reqwest::Client,
     url: String,
 }
 
-impl Server {
-    pub(super) async fn start(database: &str) -> Self {
+impl ReviewServer {
+    pub(super) async fn start(database: &str, pool: &sqlx::PgPool) -> Self {
         let process = RUNNER
             .command()
             .args(["serve"])
             .env_clear()
             .env("TRAKKIN_MAPPINGS_DATABASE_URL", database)
             .env("TRAKKIN_MAPPINGS_WEB_BIND", "127.0.0.1:0")
-            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/mappings")
+            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/review")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_ID", "fixture")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_SECRET", "fixture")
             .env(
@@ -54,13 +54,53 @@ impl Server {
                 }
                 eprintln!("{line}");
             }
-            panic!("server exited before binding")
+            panic!("review server exited before binding")
         });
         web.url = tokio::time::timeout(Duration::from_secs(10), ready)
             .await
             .unwrap()
             .unwrap();
+        sqlx::raw_sql(r#"
+INSERT INTO mappings_web.account VALUES (7, 'reviewer', 'contributor', now(), now()+interval '1 day', now());
+INSERT INTO mappings_web.session(hash,account,csrf,token,expires_at)
+VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fixture','',now()+interval '1 day');
+"#).execute(pool).await.unwrap();
         web
+    }
+
+    pub(super) async fn page(&self, path: &str, params: &[(&str, &str)]) -> Value {
+        self.client
+            .get(format!("{}/api{path}", self.url))
+            .query(params)
+            .header("cookie", format!("trakkin_session={}", "b".repeat(64)))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
+    pub(super) async fn accept(&self, proposal: &str) -> reqwest::Response {
+        self.post(
+            "/contribute",
+            json!({
+                "csrf": "fixture", "action": "accept", "version": 0, "proposal": proposal
+            }),
+        )
+        .await
+    }
+
+    async fn post(&self, path: &str, body: Value) -> reqwest::Response {
+        self.client
+            .post(format!("{}/api{path}", self.url))
+            .header("cookie", format!("trakkin_session={}", "b".repeat(64)))
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
     }
 
     pub(super) async fn check_login(&self) {
@@ -86,25 +126,28 @@ impl Server {
 
     pub(super) async fn check_search(&self) {
         for context in ["mappings", "catalog"] {
-            let page: Value = self
-                .client
-                .get(format!("{}/api/explore", self.url))
-                .query(&[("context", context), ("q", "co.anilist://anime/9999")])
-                .send()
-                .await
-                .unwrap()
-                .error_for_status()
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
+            let page = self
+                .page(
+                    "/explore",
+                    &[("context", context), ("q", "co.anilist://anime/9999")],
+                )
+                .await;
             assert_eq!(page["rows"], json!([]), "{context}");
             assert!(page["error"].is_null());
         }
     }
+
+    pub(super) async fn open(&self, revision: &str, version: &str) {
+        let page = self
+            .page("/contribute", &[("revision", revision), ("item", version)])
+            .await;
+        assert_eq!(page["selected"], version);
+        assert_eq!(page["acceptable"], true);
+        assert!(page["view"].is_object());
+    }
 }
 
-impl Drop for Server {
+impl Drop for ReviewServer {
     fn drop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();

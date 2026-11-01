@@ -1,6 +1,6 @@
 use utoipa::OpenApi;
 
-use crate::{admin, auth, author, explore};
+use crate::{admin, auth, author, explore, review};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -15,6 +15,8 @@ use crate::{admin, auth, author, explore};
         explore::entity,
         explore::mapping,
         explore::sources,
+        review::queue,
+        review::decide,
         author::picker,
         author::compose,
         author::edit,

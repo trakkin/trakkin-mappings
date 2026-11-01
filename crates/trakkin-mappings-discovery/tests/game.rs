@@ -3,7 +3,7 @@ use std::{fs, process::Command};
 use anyhow::Result;
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::{Corpus, GitRepository};
-use trakkin_mappings_discovery::{Options, RuleSet, run};
+use trakkin_mappings_discovery::{Options, RuleSet, Sink, run};
 use trakkin_mappings_language::Identifier;
 use trakkin_mappings_source::{
     projection::{MediaClass, Observation, Projection, TargetDescriptor, Unit},
@@ -132,7 +132,15 @@ classes = ["game"]
         .build()?;
     runtime.block_on(definitions.scope(async {
         let pool = sqlx::PgPool::connect(url).await?;
-        let report = run(&pool, url, &corpus, snapshot, &options, |_| {}).await?;
+        let report = run(
+            &pool,
+            url,
+            snapshot,
+            Sink::Commit(&corpus),
+            &options,
+            |_| {},
+        )
+        .await?;
         assert_eq!((report.items, report.add), (2, 1));
         assert!(report.commit.is_some());
         Ok(())

@@ -10,7 +10,9 @@ use clap::{Args, Subcommand};
 use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
-use trakkin_mappings_discovery::{Options, Progress, RuleSet, Stage, check_rules, run, verify};
+use trakkin_mappings_discovery::{
+    Options, Progress, RuleSet, Sink, Stage, check_rules, run, verify,
+};
 use trakkin_mappings_index::Index;
 use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
 
@@ -50,6 +52,8 @@ pub struct Command {
 
 #[derive(Subcommand)]
 enum Action {
+    #[command(about = "Find new matches against the indexed mappings and stage them for review")]
+    Propose,
     #[command(about = "Commit discovered mappings locally and fast-forward the branch")]
     Commit {
         #[command(flatten)]
@@ -99,6 +103,26 @@ impl Command {
                 anyhow::ensure!(failures == 0, "{failures} rule examples failed");
                 Ok(())
             }
+            Action::Propose => {
+                let options = Options {
+                    rules: rules()?,
+                    connections: self.connections,
+                };
+                let report = runtime.block_on(async {
+                    let pool = connect(&url).await?;
+                    let snapshot = indexed(&pool).await?;
+                    run(
+                        &pool,
+                        &url,
+                        snapshot,
+                        Sink::Propose,
+                        &options,
+                        Reporter::start(),
+                    )
+                    .await
+                })?;
+                write_json(&report)
+            }
             Action::Commit { corpus } => {
                 let options = Options {
                     rules: rules()?,
@@ -108,7 +132,8 @@ impl Command {
                 let snapshot = corpus.refresh()?;
                 let report = runtime.block_on(async {
                     let pool = connect(&url).await?;
-                    run(&pool, &url, &corpus, snapshot, &options, Reporter::start()).await
+                    let sink = Sink::Commit(&corpus);
+                    run(&pool, &url, snapshot, sink, &options, Reporter::start()).await
                 })?;
                 write_json(&report)
             }

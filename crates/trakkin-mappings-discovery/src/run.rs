@@ -9,9 +9,10 @@ use crate::{
     align::{self, Alignment},
     catalog::Catalog,
     extent::Extent,
-    pairs,
+    install, pairs,
     pairs::RuleStats,
     patch::{self, Unavailable},
+    proposals,
     report::{Outcome, Report, RuleCheck},
     rules::{
         RuleSet, Strategy,
@@ -22,10 +23,17 @@ use crate::{
     semantics::Engine,
 };
 
+const PUBLICATION_LOCK: i64 = 59_138_492;
 const BULK_LIMITS: PatchLimits = PatchLimits {
     edits: 4_000_000,
     bytes: 1024 * 1024 * 1024,
 };
+
+#[derive(Clone, Copy)]
+pub enum Sink<'a> {
+    Commit(&'a Corpus),
+    Propose,
+}
 
 #[derive(Clone)]
 pub struct Options {
@@ -41,6 +49,8 @@ pub enum Stage {
     Verifying,
     Staging,
     Publishing,
+    Finalizing,
+    Published,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -97,8 +107,10 @@ impl fmt::Display for Stage {
             Self::Matching => "Matching records",
             Self::Aligning => "Aligning structures",
             Self::Verifying => "Verifying mappings",
-            Self::Staging => "Preparing changes",
+            Self::Staging => "Preparing proposals",
             Self::Publishing => "Publishing Git candidate",
+            Self::Finalizing => "Finalizing proposals",
+            Self::Published => "Published candidate and proposals",
         })
     }
 }
@@ -106,14 +118,20 @@ impl fmt::Display for Stage {
 pub async fn run(
     pool: &PgPool,
     url: &str,
-    corpus: &Corpus,
     snapshot: Arc<Snapshot>,
+    sink: Sink<'_>,
     options: &Options,
     progress: impl Fn(Progress) + Send + Sync + 'static,
 ) -> Result<Report> {
+    let corpus = match sink {
+        Sink::Commit(corpus) => Some(corpus),
+        Sink::Propose => None,
+    };
+    let commit = corpus.is_some();
     let progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(progress);
     trakkin_mappings_source::storage::install(pool).await?;
-    let mut conn = pool.acquire().await?;
+    install(pool).await?;
+    let mut conn = lock_publication(pool).await?;
     progress(Progress::stage(Stage::Loading));
     let (catalog, runs) = find(&mut conn, &snapshot, &options.rules, &*progress).await?;
     let engine = Engine::for_pins(&catalog.pins);
@@ -150,8 +168,10 @@ pub async fn run(
         &selection.unavailable,
         &snapshot,
         &catalog,
+        commit,
     )
     .await?;
+    let rows = proposals::stage(&mut tx, &decisions.proposals, catalog.pins.revisions()).await?;
     tx.commit().await?;
     let patch = decisions.patch;
     let outcome = Outcome {
@@ -163,11 +183,18 @@ pub async fn run(
     };
     let mut report = Report::new(outcome, &options.rules, &snapshot, &catalog);
     report.record(decisions.changes);
-    let candidate =
-        corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
-    report.commit = candidate.commit().map(ToString::to_string);
-    notify(Progress::stage(Stage::Publishing));
-    candidate.publish()?;
+    if let Some(corpus) = corpus {
+        let candidate =
+            corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
+        report.commit = candidate.commit().map(ToString::to_string);
+        notify(Progress::stage(Stage::Publishing));
+        candidate.publish()?;
+        notify(Progress::stage(Stage::Finalizing));
+    }
+    proposals::store(&mut conn, report.revision(), &report.projections, &rows).await?;
+    if commit {
+        notify(Progress::stage(Stage::Published));
+    }
     Ok(report)
 }
 
@@ -229,6 +256,16 @@ pub async fn check_rules(
             .collect(),
         examples: examples::check_examples(ruleset, &catalog, &runs),
     })
+}
+
+async fn lock_publication(pool: &PgPool) -> Result<PgConnection> {
+    let mut conn = pool.acquire().await?.detach();
+    let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(PUBLICATION_LOCK)
+        .fetch_one(&mut conn)
+        .await?;
+    ensure!(acquired, "Discovery or another publisher is active");
+    Ok(conn)
 }
 
 fn namespaces(snapshot: &Snapshot) -> Vec<&str> {

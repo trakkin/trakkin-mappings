@@ -55,15 +55,15 @@ SELECT source, key, 1,
        'present', strip(to_tsvector('simple', CASE WHEN i IN (2, 4, 6) THEN 'common sparse' ELSE 'common' END)),
        '{}'
 FROM ingestion.sources CROSS JOIN fixture;
-INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, whole)
+INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole)
 SELECT 1, id, reference, 'sha256:' || encode(sha256(convert_to(reference, 'UTF8')), 'hex'),
        '', 'sha256:' || encode(sha256(convert_to(i::text, 'UTF8')), 'hex'),
-       i % 2 = 0
+       i % 3 <> 1, i % 2 = 0
 FROM fixture JOIN ingestion.native_projection USING (key);
 INSERT INTO corpus.native_reference (
-    generation, reference, reference_hash, native_key_hash, native_leaf_hash, whole, id
+    generation, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole, id
 )
-SELECT generation, reference, reference_hash, native_key_hash, native_leaf_hash, whole,
+SELECT generation, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole,
        (SELECT id FROM fixture WHERE i = 1)
 FROM corpus.native_reference WHERE reference = 'a://media/2';
 "#).execute(&mut *tx).await.unwrap();
@@ -93,15 +93,18 @@ fn titles_page_without_duplicate_hits() {
             ids(&index, search(next.as_ref()), 2).await,
             (vec![id(4), id(6)], None)
         );
-        let public = Browse {
-            query: "sparse",
-            public_sources: &sources[1..],
-            ..Browse::default()
-        };
-        assert_eq!(
-            ids(&index, public, 5).await,
-            (vec![id(2), id(4), id(6)], None)
-        );
+        for (root_only, expected) in [
+            (false, vec![id(2), id(4), id(6)]),
+            (true, vec![id(2), id(6)]),
+        ] {
+            let search = Browse {
+                query: "sparse",
+                public_sources: &sources[1..],
+                root_only,
+                ..Browse::default()
+            };
+            assert_eq!(ids(&index, search, 5).await, (expected, None));
+        }
         assert_eq!(
             ids(
                 &index,

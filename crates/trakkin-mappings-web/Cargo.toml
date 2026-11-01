@@ -32,6 +32,7 @@ sqlx = { workspace = true, features = [
 tokio = { workspace = true, features = ["net", "signal"] }
 tower-http = { version = "0.7.1", features = ["set-header"] }
 trakkin-mappings-corpus.workspace = true
+trakkin-mappings-discovery.workspace = true
 trakkin-mappings-index.workspace = true
 trakkin-mappings-language = { workspace = true, features = ["schema"] }
 trakkin-mappings-source = { workspace = true, features = ["schema"] }

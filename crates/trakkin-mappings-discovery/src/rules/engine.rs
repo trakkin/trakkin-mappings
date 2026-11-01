@@ -22,6 +22,7 @@ pub struct Pair {
     pub right: NativeRef,
     pub fields: Arc<[Argument]>,
     pub tier: Tier,
+    pub confidence: Option<i64>,
 }
 
 pub(crate) struct RuleRun {
@@ -229,6 +230,7 @@ async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Resul
                 left,
                 right,
                 tier,
+                confidence: None,
                 fields,
             },
             features,

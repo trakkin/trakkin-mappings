@@ -1,0 +1,174 @@
+use serde_json::json;
+use trakkin_mappings_corpus::testing::Repository;
+use trakkin_mappings_discovery::proposals::{Filter, Store};
+use trakkin_mappings_source::{
+    storage::PostgresStore,
+    testing::{Database, publish},
+};
+
+use super::{initialize_collection, publish_catalogs, server::ReviewServer};
+use crate::RUNNER;
+
+fn with_suggestions(test: impl AsyncFnOnce(ReviewServer, sqlx::PgPool)) {
+    trakkin_mappings_source::registry::install(RUNNER.sources);
+    let database = Database::start();
+    let url = database.url.as_str();
+    let fixture = Repository::init();
+    initialize_collection(&fixture);
+    publish_catalogs(url);
+    let cli = RUNNER.cli(url);
+    cli(&[
+        "corpus",
+        "index",
+        "--corpus",
+        fixture.root().to_str().unwrap(),
+    ]);
+    cli(&["discovery", "propose"]);
+
+    super::runtime().block_on(async {
+        let pool = sqlx::PgPool::connect(url).await.unwrap();
+        let web = ReviewServer::start(url, &pool).await;
+        test(web, pool).await;
+    });
+}
+
+#[test]
+fn review_checks_the_version_before_saving_the_draft() {
+    with_suggestions(async |web, pool| {
+        let page = web.page("/contribute", &[]).await;
+        let first = page["rows"][0]["key"].as_str().unwrap();
+        let accept = async |version: &str| web.accept(version).await.status();
+        let retired = format!("sha256:{}", "0".repeat(64));
+        assert_eq!(accept(&retired).await, 409);
+        assert_eq!(accept(first).await, 204);
+        assert_eq!(accept(first).await, 409);
+        let draft = web.page("/changes", &[]).await;
+        assert_eq!(draft["drafts"].as_array().unwrap().len(), 1);
+        assert_eq!(draft["version"], 1);
+        let remaining = web.page("/contribute", &[("limit", "2")]).await;
+        assert_eq!(remaining["rows"][0]["key"], page["rows"][1]["key"]);
+        assert_eq!(remaining["rows"].as_array().unwrap().len(), 2);
+        sqlx::query("INSERT INTO mappings_web.dismissal (account, proposal) VALUES (7, $1)")
+            .bind(remaining["rows"][0]["key"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let pending = web.page("/contribute", &[("limit", "1")]).await;
+        assert_eq!(pending["rows"][0]["key"], remaining["rows"][1]["key"]);
+    });
+}
+
+#[test]
+fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
+    with_suggestions(async |web, pool| {
+        sqlx::query(
+            "UPDATE discovery.proposal
+             SET
+                 dependencies = jsonb_build_array(jsonb_build_object(
+                     'reference', p.reference, 'revision', p.revision
+                 ))
+             FROM ingestion.native_projection p
+             WHERE p.reference = 'org.themoviedb://season/5'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO ingestion.acquisitions (
+                 source, scope, root, token, descriptor, required_verification
+             ) VALUES ('org.themoviedb', 'season,tv', 'tv:4', 'fixture', '{}', 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (root, blocked) in [("tv:4", true), ("season:5", true), ("tv:5", false)] {
+            sqlx::query("UPDATE ingestion.acquisitions SET root = $1")
+                .bind(root)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let page = web.page("/contribute", &[]).await;
+            let rows = page["rows"].as_array().unwrap();
+            assert!(!rows.is_empty());
+            for row in rows {
+                assert_eq!(row["detail"] == "Out of date", blocked);
+            }
+        }
+    });
+}
+
+#[test]
+fn review_queue_follows_the_corpus_and_retires_changed_evidence() {
+    trakkin_mappings_source::registry::install(RUNNER.sources);
+    let database = Database::start();
+    let url = database.url.as_str();
+    let fixture = Repository::init();
+    let initial = initialize_collection(&fixture);
+    publish_catalogs(url);
+    let runtime = super::runtime();
+    let pool = runtime.block_on(sqlx::PgPool::connect(url)).unwrap();
+    let store = Store::new(pool);
+    let cli = RUNNER.cli(url);
+    let index = || {
+        cli(&[
+            "corpus",
+            "index",
+            "--corpus",
+            fixture.root().to_str().unwrap(),
+        ])
+    };
+    let sources = RUNNER
+        .sources
+        .iter()
+        .map(|source| source.namespace.to_owned())
+        .collect::<Vec<_>>();
+    let proposals = |revision: &str| {
+        runtime
+            .block_on(store.list(revision, Filter::default(), &sources, 100))
+            .unwrap()
+            .unwrap()
+    };
+
+    index();
+    cli(&["discovery", "propose"]);
+    let previous = proposals(&initial);
+    assert!(!previous.is_empty());
+    cli(&["discovery", "propose"]);
+    let current = proposals(&initial);
+    assert_eq!(current.len(), previous.len());
+    for old in &previous {
+        assert!(
+            current
+                .iter()
+                .any(|new| new.id == old.id && new.version == old.version && new.current)
+        );
+    }
+
+    fixture.write(
+        "mappings/com.thetvdb+org.themoviedb/ab/c.trk",
+        "# Curator correction\ncom.thetvdb://movie/9 !<=> org.themoviedb://movie/8\n",
+    );
+    let corrected = fixture.commit().to_string();
+    index();
+    assert!(proposals(&corrected).iter().all(|p| !p.current));
+    cli(&["discovery", "propose"]);
+    assert!(
+        proposals(&corrected)
+            .iter()
+            .all(|p| p.current && !p.statement.contains("movie/9"))
+    );
+    let mut store = PostgresStore::connect(url, "co.anilist", &["media"]).unwrap();
+    store.begin().unwrap();
+    publish(
+        &mut store,
+        &[("media:1", json!({"id": 1, "idMal": 42}), json!({}))],
+    );
+    store.finish().unwrap();
+    let lagging = proposals(&corrected);
+    assert!(
+        lagging
+            .iter()
+            .any(|p| !p.current && p.statement.contains("media/1"))
+    );
+    assert!(lagging.iter().any(|p| p.current));
+}

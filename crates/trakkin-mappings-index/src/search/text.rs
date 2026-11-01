@@ -8,26 +8,31 @@ pub(super) struct Text<'a> {
     term: &'a str,
     key: Digest,
     sources: &'a [String],
+    root_only: bool,
 }
 
 impl<'a> Text<'a> {
-    pub fn new(term: &'a str, sources: &'a [String]) -> Self {
+    pub fn new(term: &'a str, sources: &'a [String], root_only: bool) -> Self {
         Self {
             term,
             key: Digest::of_bytes(term.as_bytes()),
             sources,
+            root_only,
         }
     }
 
     pub fn push_ids(&self, sql: &mut QueryBuilder<Postgres>, generation: i64) {
         sql.push("SELECT r.id FROM corpus.native_reference r WHERE r.generation = ")
-            .push_bind(generation)
-            .push(" AND ");
+            .push_bind(generation);
+        self.restrict_roots(sql);
+        sql.push(" AND ");
         self.push_key(sql);
-        sql.push(" UNION SELECT a.id FROM corpus.assertion a WHERE a.generation = ")
-            .push_bind(generation)
-            .push(" AND ");
-        self.push_statement(sql);
+        if !self.root_only {
+            sql.push(" UNION SELECT a.id FROM corpus.assertion a WHERE a.generation = ")
+                .push_bind(generation)
+                .push(" AND ");
+            self.push_statement(sql);
+        }
         if !self.sources.is_empty() {
             sql.push(
                 " UNION SELECT r.id FROM ingestion.current_native p
@@ -35,9 +40,16 @@ impl<'a> Text<'a> {
             )
             .push(REFERENCE_JOIN)
             .push(" WHERE r.generation = ")
-            .push_bind(generation)
-            .push(" AND ");
+            .push_bind(generation);
+            self.restrict_roots(sql);
+            sql.push(" AND ");
             self.push_title(sql);
+        }
+    }
+
+    fn restrict_roots(&self, sql: &mut QueryBuilder<Postgres>) {
+        if self.root_only {
+            sql.push(" AND r.authored");
         }
     }
 

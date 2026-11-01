@@ -51,8 +51,9 @@ pub struct Change {
     pub proof: Proof,
 }
 
-pub(crate) struct Decisions {
+pub(crate) struct Decisions<'a> {
     pub patch: Patch,
+    pub proposals: Vec<&'a Discovered>,
     pub changes: Vec<Change>,
 }
 
@@ -150,13 +151,14 @@ async fn endpoint_evidence(
     Ok(evidence)
 }
 
-pub(crate) async fn decisions(
+pub(crate) async fn decisions<'a>(
     conn: &mut PgConnection,
-    mappings: &[Discovered],
+    mappings: &'a [Discovered],
     unavailable: &Unavailable,
     snapshot: &Snapshot,
     catalog: &Catalog,
-) -> Result<Decisions> {
+    commit: bool,
+) -> Result<Decisions<'a>> {
     let candidates = mappings
         .iter()
         .map(|mapping| (&mapping.id, mapping))
@@ -226,6 +228,7 @@ pub(crate) async fn decisions(
         *group = proof.max(*group);
     }
     let mut patch = Patch::default();
+    let mut proposals = Vec::new();
     let mut changes = Vec::new();
     for id in prior
         .iter()
@@ -249,9 +252,16 @@ pub(crate) async fn decisions(
             .as_ref()
             .map(|entry| entry.record.revision().clone());
         match action {
-            Action::Add => patch.edits.push(Edit::Add {
-                text: candidate.unwrap().text.clone(),
-            }),
+            Action::Add => {
+                let candidate = candidate.unwrap();
+                patch.edits.push(Edit::Add {
+                    text: candidate.text.clone(),
+                });
+                if !commit {
+                    proposals.push(candidate);
+                }
+            }
+            Action::Propose => proposals.push(candidate.unwrap()),
             Action::Retain if current.as_ref().unwrap().text != candidate.unwrap().text => {
                 action = Action::Update;
                 patch.edits.push(Edit::Replace {
@@ -260,10 +270,15 @@ pub(crate) async fn decisions(
                     text: candidate.unwrap().text.clone(),
                 });
             }
-            Action::Retire | Action::Demote => patch.edits.push(Edit::Remove {
-                id: id.clone(),
-                expected: previous.clone().unwrap(),
-            }),
+            Action::Retire | Action::Demote => {
+                patch.edits.push(Edit::Remove {
+                    id: id.clone(),
+                    expected: previous.clone().unwrap(),
+                });
+                if commit && action == Action::Demote {
+                    proposals.push(candidate.unwrap());
+                }
+            }
             _ => {}
         }
         if action != Action::Retain {
@@ -275,7 +290,11 @@ pub(crate) async fn decisions(
             });
         }
     }
-    Ok(Decisions { patch, changes })
+    Ok(Decisions {
+        patch,
+        proposals,
+        changes,
+    })
 }
 
 #[cfg(test)]

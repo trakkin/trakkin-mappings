@@ -7,7 +7,7 @@ import { resultsKey, scrollPosition } from "$/lib/state/scroll";
 import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
-import { Compass, Database, GitPullRequest, LogIn, Plus, Settings } from "@lucide/svelte";
+import { Compass, Database, GitCompareArrows, GitPullRequest, LogIn, Plus, Settings } from "@lucide/svelte";
 import icon from "@trakkin/brand/alternate/icon.svg";
 import { Button, IconButton, WorkspaceShell } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
@@ -21,7 +21,12 @@ const root = resolve("/");
 const account = $derived(session.account);
 const navigation = $derived([
   { label: "Explore", href: root, icon: Compass },
-  ...(account || session.sign_in ? [{ label: "Changes", href: resolve("/changes"), icon: GitPullRequest }] : []),
+  ...(account || session.sign_in
+    ? [
+        { label: "Contribute", href: resolve("/contribute"), icon: GitCompareArrows },
+        { label: "Changes", href: resolve("/changes"), icon: GitPullRequest },
+      ]
+    : []),
   { label: "Sources", href: resolve("/sources"), icon: Database },
   ...(account?.can_administer ? [{ label: "Administration", href: resolve("/admin"), icon: Settings }] : []),
 ]);
@@ -30,6 +35,7 @@ const paged = $derived(
   page.route.id === "/" ||
     page.route.id === "/entity" ||
     page.route.id === "/mapping/[id]" ||
+    page.route.id === "/contribute" ||
     page.route.id === "/changes",
 );
 

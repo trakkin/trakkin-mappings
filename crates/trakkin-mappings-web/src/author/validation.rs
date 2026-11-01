@@ -14,6 +14,7 @@ use super::{
 use crate::{
     record::{RECORD_LIMITS, parse_record},
     response::{WebError, WebResult, index_error},
+    review,
     state::App,
 };
 
@@ -35,6 +36,13 @@ pub(crate) struct MappingDiagnostic {
     location: Option<Location>,
 }
 
+#[derive(Default)]
+pub(crate) struct Validation<'a> {
+    pub(super) original: Option<&'a Digest>,
+    pub(super) expected: Option<&'a Digest>,
+    pub(super) proposal: Option<Digest>,
+}
+
 impl MappingDiagnostic {
     fn error(message: String, location: Option<Location>) -> Self {
         Self {
@@ -49,6 +57,15 @@ impl MappingDiagnostic {
             severity: Severity::Warning,
             message,
             location: None,
+        }
+    }
+}
+
+impl Validation<'_> {
+    pub(crate) fn suggestion(proposal: Digest) -> Self {
+        Self {
+            proposal: Some(proposal),
+            ..Self::default()
         }
     }
 }
@@ -75,8 +92,16 @@ pub(super) async fn check_expected(
     }
 }
 
-pub(super) async fn validate(app: &App, context: &EditContext, text: &str) -> WebResult<DraftItem> {
-    let original = context.original.as_ref();
+pub(crate) async fn validate(
+    app: &App,
+    text: &str,
+    options: Validation<'_>,
+) -> WebResult<DraftItem> {
+    let Validation {
+        original,
+        expected,
+        proposal,
+    } = options;
     let record = parse_record(text)?;
     record.check_rationale().map_err(WebError::bad)?;
     let revision = app.require_revision().await?;
@@ -85,10 +110,7 @@ pub(super) async fn validate(app: &App, context: &EditContext, text: &str) -> We
             app,
             &revision,
             original,
-            context
-                .expected
-                .as_ref()
-                .ok_or_else(|| WebError::bad("Missing expected version."))?,
+            expected.ok_or_else(|| WebError::bad("Missing expected version."))?,
         )
         .await?;
     }
@@ -133,10 +155,31 @@ pub(super) async fn validate(app: &App, context: &EditContext, text: &str) -> We
     Ok(DraftItem {
         key,
         original: original.cloned(),
-        expected: context.expected.clone(),
+        expected: expected.cloned(),
         text: Some(text),
         findings: warnings,
+        proposal,
     })
+}
+
+pub(super) async fn validate_edit(
+    app: &App,
+    context: &EditContext,
+    text: &str,
+) -> WebResult<DraftItem> {
+    if let Some(suggestion) = &context.suggestion {
+        review::current(app, suggestion).await?;
+    }
+    validate(
+        app,
+        text,
+        Validation {
+            original: context.original.as_ref(),
+            expected: context.expected.as_ref(),
+            proposal: context.suggestion.clone(),
+        },
+    )
+    .await
 }
 
 pub(super) async fn check_edit(
@@ -170,7 +213,7 @@ pub(super) async fn check_edit(
             };
             vec![MappingDiagnostic::error(message, location)]
         }
-        Ok(_) => match validate(app, context, &text).await {
+        Ok(_) => match validate_edit(app, context, &text).await {
             Ok(item) => item
                 .findings
                 .into_iter()

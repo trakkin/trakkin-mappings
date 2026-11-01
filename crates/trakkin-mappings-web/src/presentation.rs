@@ -56,6 +56,7 @@ pub(crate) struct Correspondence {
     pub provenance: String,
     #[schema(required = true)]
     pub edit: Option<ComposeQuery>,
+    pub label: &'static str,
     structural: bool,
     operator: &'static str,
     relation: &'static str,
@@ -77,6 +78,7 @@ pub(crate) struct Correspondence {
     pub more: Option<String>,
     raw: String,
     annotations: Vec<String>,
+    warnings: Vec<String>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -424,6 +426,7 @@ pub(crate) async fn correspondence(
     Ok(Correspondence {
         provenance: String::new(),
         edit: None,
+        label: "Reviewed assertion",
         operator: statement.operator.as_str(),
         relation: relationship(statement.operator.as_str()),
         structural,
@@ -451,7 +454,15 @@ pub(crate) async fn correspondence(
             .iter()
             .map(ToString::to_string)
             .collect(),
+        warnings: Vec::new(),
     })
+}
+
+pub(crate) fn diagnostics(
+    view: &mut Correspondence,
+    warnings: &[trakkin_mappings_language::Diagnostic],
+) {
+    view.warnings = warnings.iter().map(ToString::to_string).collect();
 }
 
 #[cfg(test)]

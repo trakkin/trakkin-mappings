@@ -83,17 +83,32 @@ export interface Changes {
   version: number;
 }
 
+export interface Row {
+  content: RowContent;
+  detail: string;
+  href: string;
+  key: string;
+}
+
+export interface Comparison {
+  labels: [string, string, string][];
+  mappings: Row[];
+}
+
 export interface ComposeQuery {
   counterpart?: string | null;
   edit?: string | null;
+  negative?: boolean | null;
   root?: string | null;
   staged?: string | null;
+  suggestion?: string | null;
 }
 
 export interface EditContext {
   expected: string | null;
   original: string | null;
   staged: string | null;
+  suggestion: string | null;
   version: number;
 }
 
@@ -266,6 +281,7 @@ export interface Correspondence {
   collective: [CorrespondenceCollectiveItem0Item[], CorrespondenceCollectiveItem1Item[]] | null;
   coverage: [number, number] | null;
   edit: ComposeQuery | null;
+  label: string;
   left: SelectionView[];
   left_mode: string;
   more: string | null;
@@ -280,6 +296,7 @@ export interface Correspondence {
   right_mode: string;
   segments: SegmentView[];
   structural: boolean;
+  warnings: string[];
 }
 
 export type EditAction = (typeof EditAction)[keyof typeof EditAction];
@@ -296,13 +313,6 @@ export interface Edit {
   csrf: string;
   form?: StatementForm | null;
   text?: string;
-}
-
-export interface Row {
-  content: RowContent;
-  detail: string;
-  href: string;
-  key: string;
 }
 
 export interface Entity {
@@ -418,6 +428,23 @@ export interface Remove {
   version: number;
 }
 
+export interface Review {
+  acceptable: boolean;
+  back: string;
+  draft_version: number;
+  edit: ComposeQuery | null;
+  evidence: string[];
+  negative: ComposeQuery | null;
+  next: string | null;
+  preview: Comparison | null;
+  previous: string | null;
+  rows: Row[];
+  selected: string;
+  skip: string | null;
+  statuses: string[];
+  view: Correspondence | null;
+}
+
 export interface SessionAccount {
   can_administer: boolean;
   csrf: string;
@@ -444,6 +471,20 @@ export interface Sources {
   sources: SourceSummary[];
 }
 
+export type SuggestionAction = (typeof SuggestionAction)[keyof typeof SuggestionAction];
+
+export const SuggestionAction = {
+  accept: "accept",
+  dismiss: "dismiss",
+} as const;
+
+export interface SuggestionDecision {
+  action: SuggestionAction;
+  csrf: string;
+  proposal: string;
+  version: number;
+}
+
 export type GetAdminParams = {
   page?: number;
   q?: string;
@@ -460,12 +501,21 @@ export type GetComposerParams = {
   staged?: string;
   root?: string;
   counterpart?: string;
+  suggestion?: string;
+  negative?: boolean;
 };
 
 export type GetPositionsParams = {
   reference: string;
   target: string;
   cursor?: string;
+};
+
+export type GetQueueParams = {
+  cursor?: string;
+  item?: string;
+  revision?: string;
+  limit?: number;
 };
 
 export type GetEntityParams = {
@@ -604,7 +654,7 @@ export const getGetComposerUrl = (params?: GetComposerParams) => {
 };
 
 /**
- * @summary Open a draft or reviewed mapping for editing
+ * @summary Open a draft, suggestion or reviewed mapping for editing
  */
 export const getComposer = async (
   params?: GetComposerParams,
@@ -673,6 +723,66 @@ export const getPositions = async (
   return generatedFetch<MappingPositions>(getGetPositionsUrl(params), {
     ...options,
     method: "GET",
+  });
+};
+
+export const getGetQueueUrl = (params?: GetQueueParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/contribute?${stringifiedParams}` : `/api/contribute`;
+};
+
+/**
+ * @summary Browse suggestions from discovery
+ */
+export const getQueue = async (
+  params?: GetQueueParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Review> => {
+  return generatedFetch<Review>(getGetQueueUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDecideSuggestionUrl = () => {
+  return `/api/contribute`;
+};
+
+/**
+ * @summary Stage or dismiss a suggestion
+ */
+export const decideSuggestion = async (
+  suggestionDecision: SuggestionDecision,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<void> => {
+  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return generatedFetch<void>(getDecideSuggestionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(suggestionDecision),
   });
 };
 

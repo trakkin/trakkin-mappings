@@ -16,6 +16,7 @@ pub(crate) struct Claim {
     pub rule: Arc<Rule>,
     pub fields: Arc<[Argument]>,
     pub tier: Tier,
+    pub confidence: Option<i64>,
     pub priority: i64,
     pub extent: Extent,
     pub bundle: Option<Arc<str>>,
@@ -108,6 +109,7 @@ mod tests {
             rule: rule("structure"),
             fields: Arc::from([]),
             tier: Tier::Commit,
+            confidence: None,
             priority: 40,
             extent: Extent::Statement {
                 left: "a://show/1".into(),

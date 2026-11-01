@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["discovery"]
+table-name = "discovery._sqlx_migrations"

@@ -235,7 +235,12 @@ fn discovery_does_not_trust_queries_in_the_working_directory() {
     let output = Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
         .current_dir(RULES)
         .env_remove("TRAKKIN_MAPPINGS_RULES")
-        .args(["discovery", "rules", "--database-url", "postgres://invalid"])
+        .args([
+            "discovery",
+            "propose",
+            "--database-url",
+            "postgres://invalid",
+        ])
         .output()
         .unwrap();
     assert!(!output.status.success());

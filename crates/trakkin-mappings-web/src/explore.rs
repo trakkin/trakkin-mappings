@@ -235,6 +235,7 @@ impl Search {
                 after: after.as_ref(),
                 query: term,
                 public_sources: sources,
+                ..Default::default()
             };
             match app.index.browse(&browse, limit).await {
                 Ok(page) => {

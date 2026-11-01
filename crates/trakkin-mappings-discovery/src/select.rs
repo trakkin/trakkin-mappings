@@ -35,10 +35,14 @@ pub(crate) struct Context<'a> {
 
 pub(crate) struct Discovered {
     pub id: Digest,
+    pub meaning: Digest,
     pub text: String,
     pub left: NativeRef,
     pub right: NativeRef,
+    pub rule: String,
     pub tier: Tier,
+    pub confidence: Option<i64>,
+    pub priority: i64,
     pub group: usize,
     pub endpoints: Vec<NativeRef>,
 }
@@ -394,8 +398,12 @@ impl Admission {
                 .record(&mapping.id, || Ok(mapping.record.authored_statement()))
                 .expect("validated mapping");
             selection.mappings.push(Discovered {
+                meaning: mapping.fingerprint,
                 text: mapping.record.format(),
+                rule: claim.rule.name.to_string(),
                 tier,
+                confidence: claim.confidence,
+                priority: claim.priority,
                 group: first,
                 endpoints: mapping
                     .record
@@ -489,6 +497,7 @@ mod tests {
                 rule: rule(rule_name),
                 fields: Arc::from([]),
                 tier: Tier::Commit,
+                confidence: None,
                 priority: 40,
                 extent: Extent::Statement {
                     left: left.to_owned(),
@@ -558,13 +567,17 @@ mod tests {
             selection
                 .mappings
                 .iter()
-                .map(|mapping| (mapping.tier, mapping.text.contains("dvd")))
+                .map(|mapping| (
+                    mapping.rule.as_str(),
+                    mapping.tier,
+                    mapping.text.contains("dvd")
+                ))
                 .collect::<Vec<_>>(),
             [
-                (Tier::Commit, true),
-                (Tier::Commit, false),
-                (Tier::Commit, false),
-                (Tier::Commit, true),
+                ("match", Tier::Commit, true),
+                ("structure", Tier::Commit, false),
+                ("structure", Tier::Commit, false),
+                ("structure", Tier::Commit, true),
             ]
         );
         assert!(
@@ -612,6 +625,7 @@ mod tests {
                 rule: rule("structure"),
                 fields: Arc::from([]),
                 tier: Tier::Commit,
+                confidence: None,
                 priority: 40,
                 extent: Extent::Statement {
                     left: left.to_owned(),

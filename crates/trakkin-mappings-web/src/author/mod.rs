@@ -3,6 +3,11 @@ mod drafts;
 mod editor;
 mod validation;
 
+pub(crate) use self::{
+    drafts::{DraftItem, draft, save},
+    validation::{Validation, validate},
+};
+
 use axum::{
     Json,
     extract::{Query, State},
@@ -12,7 +17,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{
     Composition, Digest, ExpressionForm, Identifier, NativeRef, Operator, Polarity, Relation,
-    SelectionForm, StatementForm, apply_form,
+    SelectionForm, StatementForm, apply_form, replace_statement,
 };
 use trakkin_mappings_source::{
     projection::{alignment, domains},
@@ -20,17 +25,17 @@ use trakkin_mappings_source::{
 };
 
 use self::{
-    drafts::{DraftItem, draft, save},
     editor::{
         EditContext, MappingDraft, MappingEntry, MappingPositions, entries, mapping_entry,
         position_cursor,
     },
-    validation::{MappingCheck, check_edit, check_expected, validate},
+    validation::{MappingCheck, check_edit, check_expected, validate_edit},
 };
 use crate::{
     auth,
     record::{RECORD_LIMITS, parse_record},
     response::{WebError, WebResult, index_error},
+    review,
     state::{App, WebState},
 };
 
@@ -69,6 +74,12 @@ pub(crate) struct ComposeQuery {
     #[param(value_type = Option<String>)]
     #[schema(value_type = Option<String>)]
     pub(crate) counterpart: Option<NativeRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[param(value_type = Option<String>)]
+    #[schema(value_type = Option<String>)]
+    pub(crate) suggestion: Option<Digest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) negative: Option<bool>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -183,10 +194,10 @@ pub async fn positions(
 #[utoipa::path(
     get, path = "/api/compose",
     operation_id = "getComposer",
-    summary = "Open a draft or reviewed mapping for editing",
+    summary = "Open a draft, suggestion or reviewed mapping for editing",
     params(ComposeQuery),
     responses(
-        (status = 200, description = "Open a draft or reviewed mapping for editing", body = Composer),
+        (status = 200, description = "Open a draft, suggestion or reviewed mapping for editing", body = Composer),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
@@ -211,6 +222,7 @@ pub async fn compose(
         context.expected = item.expected.clone();
         text = item.text.clone().unwrap_or_default();
         context.staged = Some(key);
+        context.suggestion = item.proposal.clone();
     } else if let Some(id) = query.edit {
         let (_, assertion) = app.index.get(&id, None).await.map_err(index_error)?;
         let assertion = assertion
@@ -218,6 +230,15 @@ pub async fn compose(
         context.original = Some(id);
         context.expected = Some(assertion.record_token);
         text = assertion.source;
+    } else if let Some(key) = query.suggestion {
+        text = review::current(&app, &key).await?.statement;
+        if query.negative == Some(true) {
+            let record = parse_record(&text)?;
+            let mut statement = record.statement().clone();
+            statement.operator.polarity = Polarity::Reject;
+            text = replace_statement(&text, &statement, RECORD_LIMITS).map_err(WebError::bad)?;
+        }
+        context.suggestion = Some(key);
     }
     let form = if text.trim().is_empty() {
         (query.root.is_some() || query.counterpart.is_some()).then(|| {
@@ -287,7 +308,7 @@ pub async fn edit(
                 Some(form) => apply_form(&edit.text, form, RECORD_LIMITS).map_err(WebError::bad)?,
                 None => edit.text,
             };
-            let item = validate(&app, &context, &text).await?;
+            let item = validate_edit(&app, &context, &text).await?;
             let (version, mut edits) = draft(&app, user.id).await?;
             if context.version != version {
                 return Err(WebError::conflict("The draft changed. Reopen this editor."));
@@ -333,6 +354,7 @@ async fn reviewed_removal(app: &App, context: &EditContext) -> WebResult<DraftIt
         expected: Some(expected),
         text: None,
         findings: Vec::new(),
+        proposal: None,
     })
 }
 

@@ -128,6 +128,10 @@ impl Report {
         }
     }
 
+    pub fn revision(&self) -> &str {
+        self.commit.as_deref().unwrap_or(&self.base)
+    }
+
     pub fn commit_message(&self) -> String {
         format!(
             "data(discovery): update mappings (+{} ~{} -{})\n\nTrakkin-Discovery-Engine: {}\nTrakkin-Discovery-Rules: {}",

@@ -76,6 +76,7 @@ pub(crate) fn tiered(rule: Arc<Rule>, tier: Tier, pairs: &[(&str, &str)]) -> Rul
                 right: right.parse().unwrap(),
                 fields: Arc::from([Argument::Identifier("first_release".parse().unwrap())]),
                 tier,
+                confidence: None,
             })
             .collect(),
         elapsed: Duration::ZERO,

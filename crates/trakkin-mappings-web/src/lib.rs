@@ -8,6 +8,7 @@ mod openapi;
 mod presentation;
 mod record;
 mod response;
+mod review;
 mod search;
 mod server;
 mod state;

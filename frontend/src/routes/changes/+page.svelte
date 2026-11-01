@@ -85,6 +85,7 @@ async function unstage() {
               {...composeLink({})}
               variant="primary">New mapping</Button
             >
+            <Button href={resolve("/contribute")}>Review suggestions</Button>
           {/snippet}</EmptyState
         >
       {/each}
