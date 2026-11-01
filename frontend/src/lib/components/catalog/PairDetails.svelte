@@ -1,30 +1,31 @@
 <script lang="ts">
-import type { Correspondence } from "$/lib/api/generated/client";
-import MappingOperator from "$/lib/components/catalog/MappingOperator.svelte";
+import type { Correspondence, Pair } from "$/lib/api/generated/client";
 import Media from "$/lib/components/catalog/Media.svelte";
 import { resolve } from "$app/paths";
 import { ArrowRight } from "@lucide/svelte";
+import { MappingOperator } from "@trakkin/mapping-editor";
 import { Panel } from "@trakkin/svelte";
 
-type Props = { pair: Correspondence };
+type Props = { pair: Pair | Correspondence; label: string; relation?: string };
 
-let { pair }: Props = $props();
+let { pair, label, relation }: Props = $props();
 </script>
 
 <Panel class="divide-y divide-border-subtle overflow-hidden">
   <div class="flex flex-wrap items-center gap-2 bg-white/2 px-3 py-2.5">
     <MappingOperator value={pair.operator} />
-    <strong class="font-semibold">{pair.relation}</strong>
-    <span class="ml-auto text-meta text-text-muted">Reviewed assertion</span>
+    {#if relation}<strong class="font-semibold">{relation}</strong>{/if}
+    <span class="ml-auto text-meta text-text-muted">{label}</span>
   </div>
   {#each [pair.left, pair.right] as side, i}
+    {@const selections = Array.isArray(side) ? side : [side]}
     <section class="space-y-2 p-3">
       <h3 class="text-meta font-medium text-text-muted">
         {i ? "Right" : "Left"}
-        {#if pair.structural}
+        {#if "structural" in pair && pair.structural}
           &middot; {i ? pair.right_mode : pair.left_mode}{/if}
       </h3>
-      {#each side as { media, detail, additional }}
+      {#each selections as { media, detail, additional }}
         <div class="space-y-2 not-first-of-type:border-t not-first-of-type:pt-3">
           <Media
             {media}

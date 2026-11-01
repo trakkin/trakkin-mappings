@@ -68,9 +68,9 @@ tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.53.2", features = ["io-util", "macros", "rt-multi-thread", "time"] }
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "e569e4b5a2e83ed78040d8f5694d21eee09d4eab" }
 trakkin-mappings-discovery = { path = "../../crates/trakkin-mappings-discovery" }
-trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0" }
+trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "e569e4b5a2e83ed78040d8f5694d21eee09d4eab" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 url = "2.5.8"
 

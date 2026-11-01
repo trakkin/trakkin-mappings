@@ -10,7 +10,11 @@ type Props = { view: Correspondence };
 let { view }: Props = $props();
 </script>
 
-<PairDetails pair={view} />
+<PairDetails
+  pair={view}
+  label="Reviewed assertion"
+  relation={view.relation}
+/>
 {#snippet interval(item: Correspondence["segments"][number]["origin"])}
   <div class="min-w-0 wrap-anywhere">
     {#if item.source_url}

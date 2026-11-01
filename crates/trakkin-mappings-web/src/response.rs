@@ -36,6 +36,14 @@ impl WebError {
     pub(crate) fn unavailable(error: impl ToString) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
     }
+
+    pub(crate) fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    pub(crate) fn into_message(self) -> String {
+        self.message
+    }
 }
 
 impl<E: Into<anyhow::Error>> From<E> for WebError {

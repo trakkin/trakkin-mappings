@@ -1,5 +1,6 @@
 mod admin;
 mod auth;
+mod author;
 mod explore;
 mod github;
 mod health;

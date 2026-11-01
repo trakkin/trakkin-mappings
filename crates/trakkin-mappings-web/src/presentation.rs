@@ -192,6 +192,14 @@ impl Entry {
                 .and_then(|entry| entry.document.as_ref()),
         )
     }
+
+    pub fn metadata(&self) -> String {
+        [self.kind.as_str(), self.year.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" \u{00b7} ")
+    }
 }
 
 impl SelectionView {
@@ -239,7 +247,7 @@ impl SelectionView {
 pub(crate) async fn enrich_mappings<'a>(
     app: &App,
     rows: impl Iterator<Item = &'a mut RowContent>,
-) -> WebResult<()> {
+) -> WebResult<BTreeMap<NativeRef, NativeEntry>> {
     let mut endpoints = Vec::new();
     for row in rows {
         if let RowContent::Pair(pair) = row {
@@ -256,7 +264,7 @@ pub(crate) async fn enrich_mappings<'a>(
     for entry in endpoints {
         *entry = Entry::resolve(&entry.reference, &metadata);
     }
-    Ok(())
+    Ok(metadata)
 }
 
 fn bands<'a>(intervals: impl Iterator<Item = &'a Interval>, offset: usize) -> Vec<Band> {

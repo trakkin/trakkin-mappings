@@ -24,10 +24,10 @@ test("ranges follow actual rows through short pages, changes of size and the end
   const first = pagination(url("?limit=10"), 8, "?limit=10&cursor=a");
   assert.equal(first.previous, undefined);
   assert.equal(resultRange(first, 8), "1–8 · More results");
-  first.remember();
+  first.remember?.();
   const second = pagination(url("?limit=5&cursor=a"), 5, "?limit=5&cursor=b");
   assert.equal(resultRange(second, 5, 42), "9–13 of 42");
-  second.remember();
+  second.remember?.();
   const last = pagination(url("?limit=5&cursor=b"), 3, null);
   assert.equal(last.pageIndex, 2);
   assert.equal(last.previous?.searchParams.get("cursor"), "a");
@@ -36,4 +36,11 @@ test("ranges follow actual rows through short pages, changes of size and the end
   assert.equal(unrelated.offset, null);
   assert.equal(resultRange(unrelated, 3), "3 results");
   assert.equal(unrelated.previous?.search, "?limit=5&q=sky");
+});
+
+test("the last draft page is bounded by the full draft count", () => {
+  const draft = pagination(url("changes?limit=8&page=12"), 4, null, 100);
+  assert.equal(draft.next, undefined);
+  assert.equal(draft.previous?.searchParams.get("page"), "11");
+  assert.equal(resultRange(draft, 4, 100), "97–100 of 100");
 });

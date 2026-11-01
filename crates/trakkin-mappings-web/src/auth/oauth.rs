@@ -254,7 +254,7 @@ pub(crate) async fn login(State(app): State<WebState>, Query(login): Query<Login
     let state = token()?;
     let authorize = oauth.authorize_url(&state);
     let next = login.next.as_deref().filter(|path| local(path));
-    let destination = app.public_url.path(next.unwrap_or("/"));
+    let destination = app.public_url.path(next.unwrap_or("/changes"));
     let mut transaction = app.pool.begin().await?;
     sqlx::query("DELETE FROM mappings_web.oauth_attempt WHERE expires_at <= now()")
         .execute(&mut *transaction)

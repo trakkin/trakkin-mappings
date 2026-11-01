@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_language::NativeRef;
 
-use super::native_search::{NativeSearch, SearchCursor};
+use super::native_search::{NativeSearch, SearchCursor, search_term};
 use crate::{
     projection::{Link, Released, State, domains, observation_key, public_https_url},
     registry::{definition, registered},
@@ -263,6 +263,14 @@ impl Catalog {
         }
         tx.commit().await?;
         Ok(entries)
+    }
+
+    pub async fn search(&self, query: &str, limit: u32) -> Result<Vec<NativeDocument>> {
+        let term = search_term(query).map_err(anyhow::Error::msg)?;
+        Ok(self
+            .search_page(&NativeSearch::plain(term), None, limit)
+            .await?
+            .records)
     }
 
     pub async fn search_page(

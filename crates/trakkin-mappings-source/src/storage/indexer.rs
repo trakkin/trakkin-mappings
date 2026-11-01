@@ -259,7 +259,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        storage::{Commit, PostgresStore, Update, catalog::Catalog, native_search::NativeSearch},
+        storage::{Commit, PostgresStore, Update, catalog::Catalog},
         testing::{Database, publish},
     };
 
@@ -499,7 +499,6 @@ mod tests {
             .build()
             .unwrap();
         let catalog = Catalog::new(runtime.block_on(sqlx::PgPool::connect(url)).unwrap());
-        let query = NativeSearch::plain("Sky");
         writer.begin().unwrap();
         for title in ["First Sky", "Second Sky"] {
             let payload = json!({"id":1,"kind":"film","title":title,"first_date":"2023-01-02"});
@@ -507,15 +506,14 @@ mod tests {
             publish(&mut writer, &[("item:1", payload, json!({}))]);
             assert!(
                 runtime
-                    .block_on(catalog.search_page(&query, None, 1))
+                    .block_on(catalog.search("Sky", 1))
                     .unwrap()
-                    .records
                     .is_empty()
             );
             index_native(url, source).unwrap();
             runtime.block_on(async {
-                let results = catalog.search_page(&query, None, 1).await.unwrap();
-                let record = &results.records[0];
+                let results = catalog.search("Sky", 1).await.unwrap();
+                let record = &results[0];
                 assert_eq!(record.hash, hash);
                 assert_eq!(record.title(), title);
                 assert_eq!(record.year, Some(2023));

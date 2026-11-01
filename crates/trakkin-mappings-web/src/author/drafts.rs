@@ -1,0 +1,67 @@
+use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
+use trakkin_mappings_language::Digest;
+
+use crate::{
+    auth,
+    response::{WebError, WebResult},
+    state::App,
+};
+
+const DRAFT_LIMIT: usize = 100;
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct DraftItem {
+    pub key: Digest,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
+}
+
+pub(crate) async fn draft(app: &App, account: i64) -> WebResult<(i64, Vec<DraftItem>)> {
+    let row: Option<(i64, Json<Vec<DraftItem>>)> =
+        sqlx::query_as("SELECT version, edits FROM mappings_web.draft WHERE account = $1")
+            .bind(account)
+            .fetch_optional(&app.pool)
+            .await?;
+    Ok(row
+        .map(|(version, edits)| (version, edits.0))
+        .unwrap_or_default())
+}
+
+pub(crate) async fn save(
+    app: &App,
+    user: &auth::Account,
+    version: i64,
+    edits: Vec<DraftItem>,
+) -> WebResult<()> {
+    if edits.len() > DRAFT_LIMIT || serde_json::to_vec(&edits)?.len() > 8 * 1024 * 1024 {
+        return Err(WebError::bad(
+            "This draft is full. Remove changes before staging more.",
+        ));
+    }
+    let mut tx = app.pool.begin().await?;
+    sqlx::query("INSERT INTO mappings_web.draft (account) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE
+             mappings_web.draft
+         SET version = version + 1, edits = $3
+         WHERE account = $1 AND version = $2",
+    )
+    .bind(user.id)
+    .bind(version)
+    .bind(Json(edits))
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(WebError::conflict(
+            "The draft changed. Reload Changes and try again.",
+        ));
+    }
+    tx.commit().await?;
+    Ok(())
+}

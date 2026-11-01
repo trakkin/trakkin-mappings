@@ -1,5 +1,6 @@
 @import "tailwindcss" source("..");
 @import "@trakkin/svelte/styles.css";
+@import "@trakkin/mapping-editor/styles.css";
 
 @layer components {
   #workspace:has(.inspector) {

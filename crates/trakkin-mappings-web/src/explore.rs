@@ -15,6 +15,7 @@ use trakkin_mappings_source::{
 };
 
 use crate::{
+    author::ComposeQuery,
     presentation::{
         Correspondence, Entry, Row, RowContent, SEGMENT_PAGE_SIZE, correspondence, enrich_mappings,
     },
@@ -94,6 +95,8 @@ pub(crate) struct Entity {
     mappings: Vec<Row>,
     #[schema(required = true)]
     more: Option<String>,
+    #[schema(required = true)]
+    compose: Option<ComposeQuery>,
 }
 
 #[derive(Default)]
@@ -497,6 +500,10 @@ impl Entity {
             app.public_url
                 .href("/", &[("context", "mappings"), ("q", reference.as_str())])
         });
+        let compose = entry.document.is_some().then(|| ComposeQuery {
+            root: Some(reference.clone()),
+            ..Default::default()
+        });
         let mut mapping_rows = asserted.map_or_else(Vec::new, |page| {
             page.rows
                 .into_iter()
@@ -514,6 +521,7 @@ impl Entity {
             children,
             mappings: mapping_rows,
             more,
+            compose,
         })
     }
 }
@@ -587,7 +595,7 @@ mod tests {
                 Index::install(&pool).await.unwrap();
                 let public_url =
                     PublicUrl::parse("https://mappings.trakkin.dev/preview/reader").unwrap();
-                let app = WebState::new(App::new(pool, public_url, None));
+                let app = WebState::new(App::new(pool, url.into(), public_url, None));
                 let get = async |path: &str| {
                     let query = Query::try_from_uri(&path.parse().unwrap()).unwrap();
                     let Json(response) = explore(State(app.clone()), query).await.unwrap();

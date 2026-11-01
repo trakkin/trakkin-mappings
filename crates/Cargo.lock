@@ -2855,7 +2855,7 @@ dependencies = [
 [[package]]
 name = "trakkin-fixtures"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
+source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
 dependencies = [
  "serde_json",
 ]
@@ -2863,7 +2863,7 @@ dependencies = [
 [[package]]
 name = "trakkin-identifiers"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
+source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
 dependencies = [
  "hex",
  "serde",
@@ -2896,7 +2896,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-corpus"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
+source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
 dependencies = [
  "fs2",
  "imbl",
@@ -2946,7 +2946,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-language"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
+source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
 dependencies = [
  "num-bigint",
  "num-rational",
@@ -2954,7 +2954,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "trakkin-identifiers",
- "utoipa 5.5.0",
+ "utoipa",
 ]
 
 [[package]]
@@ -2980,7 +2980,7 @@ dependencies = [
  "trakkin-mappings-language",
  "unicode-normalization",
  "url",
- "utoipa 6.0.0",
+ "utoipa",
  "zstd",
 ]
 
@@ -3008,13 +3008,13 @@ dependencies = [
  "trakkin-mappings-language",
  "trakkin-mappings-source",
  "trakkin-web",
- "utoipa 6.0.0",
+ "utoipa",
 ]
 
 [[package]]
 name = "trakkin-web"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0#cfcbe1308a3cbddf94d2ade6ecabf99e3e479bf0"
+source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
 dependencies = [
  "axum",
  "serde",
@@ -3115,18 +3115,6 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "utoipa"
-version = "5.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bde15df68e80b16c7d16b9616e80770ad158988daa56a27dccd1e55558b0160"
-dependencies = [
- "indexmap",
- "serde",
- "serde_json",
- "utoipa-gen 5.5.0",
-]
-
-[[package]]
-name = "utoipa"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8765fe27aeff71012a3f90fa474cf1df863a7d0dd81ed25de4e63fff2544994f"
@@ -3134,18 +3122,7 @@ dependencies = [
  "indexmap",
  "serde",
  "serde_json",
- "utoipa-gen 6.0.1",
-]
-
-[[package]]
-name = "utoipa-gen"
-version = "5.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba0b99ee52df3028635d93840c797102da61f8a7bb3cf751032455895b52ef8"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
+ "utoipa-gen",
 ]
 
 [[package]]

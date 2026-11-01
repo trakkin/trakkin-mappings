@@ -8,7 +8,7 @@ use trakkin_mappings_language::{
 };
 use trakkin_mappings_source::storage::catalog;
 
-use super::{Index, reference_hash};
+use super::{Index, indexed_digest, reference_hash};
 use crate::{Commit, Error, Evaluated, Result};
 
 #[derive(Default, sqlx::FromRow)]
@@ -104,6 +104,50 @@ impl Index {
         rows.truncate(limit);
         tx.commit().await?;
         Ok(BrowsePage { rows, next })
+    }
+
+    pub async fn preview_context(
+        &self,
+        revision: &Commit,
+        ids: &[Digest],
+        opposite: &[Digest],
+    ) -> Result<(BTreeMap<Digest, Digest>, BTreeSet<Digest>)> {
+        let mut tx = self.read_transaction().await?;
+        let (_, generation) = self.capture(&mut tx, Some(revision)).await?;
+        let ids: Vec<_> = ids.iter().map(ToString::to_string).collect();
+        let opposite: Vec<_> = opposite.iter().map(ToString::to_string).collect();
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            r#"
+SELECT id, meaning
+FROM corpus.assertion
+WHERE generation = $1 AND id = ANY($2)
+"#,
+        )
+        .bind(generation)
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await?;
+        let matches: Vec<String> = sqlx::query_scalar(
+            r#"
+SELECT DISTINCT meaning
+FROM corpus.assertion
+WHERE generation = $1 AND meaning = ANY($2)
+"#,
+        )
+        .bind(generation)
+        .bind(opposite)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let reviewed = rows
+            .into_iter()
+            .map(|(id, meaning)| Ok((indexed_digest(id)?, indexed_digest(meaning)?)))
+            .collect::<Result<_>>()?;
+        let conflicts = matches
+            .into_iter()
+            .map(indexed_digest)
+            .collect::<Result<_>>()?;
+        Ok((reviewed, conflicts))
     }
 }
 

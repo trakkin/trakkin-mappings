@@ -17,13 +17,7 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
         .block_on(sqlx::PgPool::connect(db.url.as_str()))
         .unwrap();
     let catalog = Catalog::new(pool);
-    let search = async |term| {
-        let page = catalog
-            .search_page(&NativeSearch::plain(term), None, 10)
-            .await;
-        page.unwrap().records.len()
-    };
-    assert_eq!(runtime.block_on(search("")), 0);
+    assert!(runtime.block_on(catalog.search("", 10)).unwrap().is_empty());
 
     writer.begin().unwrap();
     publish(
@@ -76,9 +70,9 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
         assert_eq!(stats["test.catalog"].items, 2);
         assert_eq!(stats["test.other"].items, 1);
         assert!(!stats["test.catalog"].published);
-        assert_eq!(search("sky").await, 3);
-        assert_eq!(search("Bl sk").await, 3);
-        assert_eq!(search("sky blues").await, 0);
+        assert_eq!(catalog.search("sky", 10).await.unwrap().len(), 3);
+        assert_eq!(catalog.search("Bl sk", 10).await.unwrap().len(), 3);
+        assert!(catalog.search("sky blues", 10).await.unwrap().is_empty());
         let query = NativeSearch::plain("");
         let first = catalog.search_page(&query, None, 1).await.unwrap();
         let next = catalog

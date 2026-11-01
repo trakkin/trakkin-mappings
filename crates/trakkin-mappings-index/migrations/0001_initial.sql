@@ -47,6 +47,7 @@ CREATE TABLE corpus.assertion (
 );
 
 CREATE INDEX assertion_path ON corpus.assertion (generation, path);
+CREATE INDEX assertion_meaning ON corpus.assertion (generation, meaning, id);
 CREATE INDEX assertion_operator ON corpus.assertion (generation, operator, id);
 CREATE INDEX assertion_statement ON corpus.assertion USING gin (
     statement_terms

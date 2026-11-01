@@ -9,12 +9,13 @@ type Pages = {
   offset: number | null;
   previous?: URL;
   next?: URL;
-  remember: () => void;
+  remember?: () => void;
 };
 
 const compact = {
   mappings: { controls: 285, row: 135 },
   catalog: { controls: 285, row: 75 },
+  draft: { controls: 210, row: 135 },
 };
 
 function isPosition(value: unknown): value is Position {
@@ -47,7 +48,25 @@ function searchScope(url: URL) {
   return query.toString();
 }
 
-export function pagination(url: URL, count: number, next?: string | null): Pages {
+function draftPages(current: URL, total: number): Pages {
+  const pageIndex = Number(current.searchParams.get("page"));
+  const limit = Number(current.searchParams.get("limit"));
+  const link = (index: number) => {
+    const target = new URL(current);
+    target.searchParams.set("page", String(index));
+    return target;
+  };
+  return {
+    pageIndex,
+    offset: pageIndex * limit,
+    previous: pageIndex > 0 ? link(pageIndex - 1) : undefined,
+    next: (pageIndex + 1) * limit < total ? link(pageIndex + 1) : undefined,
+  };
+}
+
+export function pagination(url: URL, count: number, next?: string | null, total?: number | null): Pages {
+  if (total != null && url.searchParams.has("page")) return draftPages(url, total);
+
   const cursor = url.searchParams.get("cursor") ?? "";
   const query = searchScope(url);
   const position = (id: string) =>

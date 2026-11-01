@@ -1,4 +1,6 @@
 <script lang="ts">
+import type { ComposeQuery } from "$/lib/api/generated/client";
+import { composing, openComposer } from "$/lib/state/compose";
 import { afterNavigate, goto } from "$app/navigation";
 import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
 import { Dialog, IconButton } from "@trakkin/svelte";
@@ -10,11 +12,12 @@ type Props = {
   back: string;
   rows: { href: string }[];
   index: number;
+  edit?: ComposeQuery | null;
   children: Snippet;
   actions?: Snippet;
 };
 
-let { title, back, rows, index, children, actions }: Props = $props();
+let { title, back, rows, index, edit, children, actions }: Props = $props();
 
 const previous = $derived(rows[index - 1]?.href);
 const next = $derived(index >= 0 ? rows[index + 1]?.href : undefined);
@@ -40,6 +43,7 @@ function close() {
 
 function key(e: KeyboardEvent) {
   if (
+    composing() ||
     e.isComposing ||
     e.shiftKey ||
     e.defaultPrevented ||
@@ -53,6 +57,11 @@ function key(e: KeyboardEvent) {
   if (wide.current && e.key === "Escape") {
     e.preventDefault();
     close();
+    return;
+  }
+  if (e.key === "e" && edit) {
+    e.preventDefault();
+    openComposer(edit);
     return;
   }
   const to = e.key === "j" || e.key === "ArrowRight" ? next : e.key === "k" || e.key === "ArrowLeft" ? previous : null;

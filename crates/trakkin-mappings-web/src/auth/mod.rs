@@ -95,9 +95,12 @@ pub(crate) async fn account(app: &App, headers: &HeaderMap) -> WebResult<Option<
 }
 
 pub(crate) async fn required(app: &App, headers: &HeaderMap) -> WebResult<Account> {
-    account(app, headers)
-        .await?
-        .ok_or_else(|| WebError::new(StatusCode::UNAUTHORIZED, "Sign in with GitHub to continue."))
+    account(app, headers).await?.ok_or_else(|| {
+        WebError::new(
+            StatusCode::UNAUTHORIZED,
+            "Sign in with GitHub to contribute.",
+        )
+    })
 }
 
 pub(crate) async fn administrator(app: &App, headers: &HeaderMap) -> WebResult<Account> {

@@ -1,16 +1,18 @@
 <script lang="ts">
-import type { Explore } from "$/lib/api/generated/client";
+import type { Explore, Session } from "$/lib/api/generated/client";
 import Correspondence from "$/lib/components/catalog/Correspondence.svelte";
 import EntryDetails from "$/lib/components/catalog/EntryDetails.svelte";
 import Inspector from "$/lib/components/catalog/Inspector.svelte";
 import Results from "$/lib/components/catalog/Results.svelte";
 import Search from "$/lib/components/search/Search.svelte";
+import { composeLink } from "$/lib/state/compose";
 import { resolve } from "$app/paths";
+import { Plus } from "@lucide/svelte";
 import { Button, Notice, PageFrame, Tabs } from "@trakkin/svelte";
 
-type Props = { view: Explore };
+type Props = { view: Explore; session: Session };
 
-let { view }: Props = $props();
+let { view, session }: Props = $props();
 
 const catalog = $derived(view.context === "catalog");
 const mappings = resolve("/");
@@ -18,6 +20,7 @@ const entries = resolve("/?context=catalog");
 const base = $derived(catalog ? entries : mappings);
 const entity = $derived(view.inspector.entity);
 const mapping = $derived(view.inspector.mapping);
+const compose = $derived(session.account || session.sign_in ? entity?.compose : null);
 
 function coverage(key: string) {
   return view.coverage ? (view.coverage[key] ?? "None") : view.visible ? "Unavailable" : "Not indexed";
@@ -71,7 +74,15 @@ function coverage(key: string) {
         <Correspondence view={mapping} />
       {/if}
       {#snippet actions()}
-        <Button href={view.back}>Back to results</Button>
+        {#if compose}
+          <Button
+            {...composeLink(compose)}
+            icon={Plus}
+            variant="primary">New mapping</Button
+          >
+        {:else}
+          <Button href={view.back}>Back to results</Button>
+        {/if}
       {/snippet}
     </Inspector>
   {/key}

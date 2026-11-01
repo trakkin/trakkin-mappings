@@ -32,6 +32,183 @@ export interface Attribution {
   url: string;
 }
 
+export interface Entry {
+  icon: string;
+  image: string | null;
+  kind: string;
+  reference: string;
+  source_url: string | null;
+  title: string;
+  year: string;
+}
+
+export interface SelectionView {
+  additional: number;
+  detail: string;
+  media: Entry;
+}
+
+export interface Pair {
+  left: SelectionView;
+  operator: string;
+  right: SelectionView;
+}
+
+export type RowContent =
+  | {
+      entry: Entry;
+    }
+  | {
+      pair: Pair;
+    }
+  | {
+      raw: string;
+    };
+
+export interface ChangeRow {
+  content: RowContent;
+  href: string;
+  key: string;
+  text: string;
+}
+
+export interface Changes {
+  back: string;
+  draft_count: number;
+  drafts: ChangeRow[];
+  findings: string[];
+  selected: number | null;
+  version: number;
+}
+
+export interface ComposeQuery {
+  counterpart?: string | null;
+  root?: string | null;
+  staged?: string | null;
+}
+
+export interface EditContext {
+  staged: string | null;
+  version: number;
+}
+
+export type DimensionRole = (typeof DimensionRole)[keyof typeof DimensionRole];
+
+export const DimensionRole = {
+  view: "view",
+  segment: "segment",
+  ordinal: "ordinal",
+} as const;
+
+export interface MappingField {
+  name: string;
+  role: DimensionRole;
+}
+
+export interface MappingPart {
+  fields: MappingField[];
+  target: string;
+}
+
+export interface MappingEntry {
+  detail: string;
+  image: string | null;
+  link: string | null;
+  parts: MappingPart[];
+  reference: string;
+  title: string;
+}
+
+/**
+ * How the selections on one side combine.
+ */
+export type Composition = (typeof Composition)[keyof typeof Composition];
+
+export const Composition = {
+  single: "single",
+  ordered: "ordered",
+  collective: "collective",
+} as const;
+
+/**
+ * An exact value, an inclusive range, or a set of values.
+ */
+export type ValueForm =
+  | {
+      kind: "exact";
+      value: string;
+    }
+  | {
+      kind: "range";
+      lower: string;
+      upper: string;
+    }
+  | {
+      kind: "set";
+      values: string[];
+    };
+
+/**
+ * A field value that narrows a selection.
+ */
+export type PredicateForm = ValueForm & {
+  name: string;
+};
+
+/**
+ * Content selected from one entry.
+ */
+export interface SelectionForm {
+  end: string;
+  predicates: PredicateForm[];
+  reference: string;
+  start: string;
+  target: string;
+  weight: string;
+}
+
+/**
+ * One side of a mapping statement and how its selections combine.
+ */
+export interface ExpressionForm {
+  mode: Composition;
+  selections: SelectionForm[];
+}
+
+/**
+ * How the left side relates to the right side.
+ */
+export type Operator = (typeof Operator)[keyof typeof Operator];
+
+export const Operator = {
+  "<=>": "<=>",
+  "=>": "=>",
+  "!<=>": "!<=>",
+  "!=>": "!=>",
+} as const;
+
+/**
+ * A mapping statement in guided form.
+ */
+export interface StatementForm {
+  left: ExpressionForm;
+  operator: Operator;
+  right: ExpressionForm;
+}
+
+export type MappingDraftEntries = { [key: string]: MappingEntry };
+
+export interface MappingDraft {
+  entries: MappingDraftEntries;
+  form: StatementForm | null;
+  text: string;
+}
+
+export interface Composer {
+  context: EditContext;
+  draft: MappingDraft;
+}
+
 export type Context = (typeof Context)[keyof typeof Context];
 
 export const Context = {
@@ -64,22 +241,6 @@ export type CorrespondenceOverviewItem1Item = {
   number: number;
   percent: number;
 };
-
-export interface Entry {
-  icon: string;
-  image: string | null;
-  kind: string;
-  reference: string;
-  source_url: string | null;
-  title: string;
-  year: string;
-}
-
-export interface SelectionView {
-  additional: number;
-  detail: string;
-  media: Entry;
-}
 
 export interface IntervalView {
   extent: string;
@@ -115,22 +276,20 @@ export interface Correspondence {
   structural: boolean;
 }
 
-export interface Pair {
-  left: SelectionView;
-  operator: string;
-  right: SelectionView;
-}
+export type EditAction = (typeof EditAction)[keyof typeof EditAction];
 
-export type RowContent =
-  | {
-      entry: Entry;
-    }
-  | {
-      pair: Pair;
-    }
-  | {
-      raw: string;
-    };
+export const EditAction = {
+  check: "check",
+  stage: "stage",
+} as const;
+
+export interface Edit {
+  action: EditAction;
+  context: EditContext;
+  csrf: string;
+  form?: StatementForm | null;
+  text?: string;
+}
 
 export interface Row {
   content: RowContent;
@@ -141,6 +300,7 @@ export interface Row {
 
 export interface Entity {
   children: Row[] | null;
+  compose: ComposeQuery | null;
   mappings: Row[];
   media: Entry;
   metadata: [string, string][];
@@ -173,8 +333,82 @@ export interface Explore {
   visible: string | null;
 }
 
+/**
+ * A side of a mapping statement.
+ */
+export type Side = (typeof Side)[keyof typeof Side];
+
+export const Side = {
+  left: "left",
+  right: "right",
+} as const;
+
+/**
+ * A selection on one side of a statement.
+ */
+export interface Location {
+  index: number;
+  side: Side;
+}
+
+export type MappingCheckEntries = { [key: string]: MappingEntry };
+
+/**
+ * Whether a diagnostic blocks the mapping.
+ */
+export type Severity = (typeof Severity)[keyof typeof Severity];
+
+export const Severity = {
+  error: "error",
+  warning: "warning",
+} as const;
+
+export interface MappingDiagnostic {
+  location: Location | null;
+  message: string;
+  severity: Severity;
+}
+
+export interface MappingCheck {
+  diagnostics: MappingDiagnostic[];
+  entries: MappingCheckEntries;
+  form: StatementForm | null;
+  record: string | null;
+}
+
+export type MappingPositionContext = { [key: string]: string };
+
+export type MappingPositionCoordinates = { [key: string]: string };
+
+export interface MappingPosition {
+  context: MappingPositionContext;
+  coordinates: MappingPositionCoordinates;
+  detail: string;
+  label: string;
+}
+
+export type MappingPositionViewContext = { [key: string]: string };
+
+export interface MappingPositionView {
+  context: MappingPositionViewContext;
+  cursor: string;
+}
+
+export interface MappingPositions {
+  complete: boolean;
+  next: string | null;
+  rows: MappingPosition[];
+  views: MappingPositionView[];
+}
+
 export interface Problem {
   message: string;
+}
+
+export interface Remove {
+  csrf: string;
+  key: string;
+  version: number;
 }
 
 export interface SessionAccount {
@@ -206,6 +440,24 @@ export interface Sources {
 export type GetAdminParams = {
   page?: number;
   q?: string;
+};
+
+export type GetChangesParams = {
+  page?: number;
+  limit?: number;
+  change?: string;
+};
+
+export type GetComposerParams = {
+  staged?: string;
+  root?: string;
+  counterpart?: string;
+};
+
+export type GetPositionsParams = {
+  reference: string;
+  target: string;
+  cursor?: string;
 };
 
 export type GetEntityParams = {
@@ -241,6 +493,10 @@ export type GetMappingParams = {
   structure?: boolean;
 };
 
+export type PickEntriesParams = {
+  q: string;
+};
+
 export const getGetAdminUrl = (params?: GetAdminParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -263,6 +519,150 @@ export const getAdmin = async (
   options?: Parameters<typeof generatedFetch>[1],
 ): Promise<Admin> => {
   return generatedFetch<Admin>(getGetAdminUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetChangesUrl = (params?: GetChangesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/changes?${stringifiedParams}` : `/api/changes`;
+};
+
+/**
+ * @summary List staged edits
+ */
+export const getChanges = async (
+  params?: GetChangesParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Changes> => {
+  return generatedFetch<Changes>(getGetChangesUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getUnstageMappingUrl = () => {
+  return `/api/changes/remove`;
+};
+
+/**
+ * @summary Remove one edit from the current draft
+ */
+export const unstageMapping = async (remove: Remove, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
+  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return generatedFetch<void>(getUnstageMappingUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(remove),
+  });
+};
+
+export const getGetComposerUrl = (params?: GetComposerParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/compose?${stringifiedParams}` : `/api/compose`;
+};
+
+/**
+ * @summary Open a staged or new mapping for editing
+ */
+export const getComposer = async (
+  params?: GetComposerParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Composer> => {
+  return generatedFetch<Composer>(getGetComposerUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getEditMappingUrl = () => {
+  return `/api/compose`;
+};
+
+/**
+ * @summary Check or stage a mapping
+ */
+export const editMapping = async (
+  edit: Edit,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<MappingCheck | void> => {
+  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return generatedFetch<MappingCheck | void>(getEditMappingUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(edit),
+  });
+};
+
+export const getGetPositionsUrl = (params: GetPositionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/compose/positions?${stringifiedParams}` : `/api/compose/positions`;
+};
+
+/**
+ * @summary List positions within a source entry
+ */
+export const getPositions = async (
+  params: GetPositionsParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<MappingPositions> => {
+  return generatedFetch<MappingPositions>(getGetPositionsUrl(params), {
     ...options,
     method: "GET",
   });
@@ -347,6 +747,33 @@ export const getMapping = async (
   options?: Parameters<typeof generatedFetch>[1],
 ): Promise<Explore> => {
   return generatedFetch<Explore>(getGetMappingUrl(id, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getPickEntriesUrl = (params: PickEntriesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/picker?${stringifiedParams}` : `/api/picker`;
+};
+
+/**
+ * @summary Find entries by title or native reference
+ */
+export const pickEntries = async (
+  params: PickEntriesParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<MappingEntry[]> => {
+  return generatedFetch<MappingEntry[]>(getPickEntriesUrl(params), {
     ...options,
     method: "GET",
   });

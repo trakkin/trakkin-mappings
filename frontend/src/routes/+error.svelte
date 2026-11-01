@@ -6,7 +6,15 @@ import { CircleAlert, LogIn } from "@lucide/svelte";
 import { Button, EmptyState, PageTitle } from "@trakkin/svelte";
 
 const signIn = $derived(page.status === 401 && page.data.sign_in);
-const title = $derived(signIn ? "Sign in to continue" : page.status === 404 ? "Not found" : "Request failed");
+const title = $derived(
+  signIn
+    ? page.route.id === "/changes"
+      ? "Your draft"
+      : "Sign in to continue"
+    : page.status === 404
+      ? "Not found"
+      : "Request failed",
+);
 </script>
 
 <PageTitle {title} />

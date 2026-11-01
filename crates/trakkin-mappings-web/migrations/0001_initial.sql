@@ -29,3 +29,10 @@ CREATE TABLE mappings_web.oauth_attempt (
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX oauth_attempt_expiry ON mappings_web.oauth_attempt (expires_at);
+
+CREATE TABLE mappings_web.draft (
+    account bigint PRIMARY KEY
+    REFERENCES mappings_web.account (id) ON DELETE CASCADE,
+    version bigint NOT NULL DEFAULT 0,
+    edits jsonb NOT NULL DEFAULT '[]'::jsonb
+);

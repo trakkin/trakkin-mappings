@@ -2,13 +2,14 @@
 import type { Session } from "$/lib/api/generated/client";
 import { signInHref } from "$/lib/components/account/sign-in";
 import AccountControls from "$/lib/components/layout/AccountControls.svelte";
+import { composeLink } from "$/lib/state/compose";
 import { resultsKey, scrollPosition } from "$/lib/state/scroll";
 import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
-import { Compass, Database, LogIn, Settings } from "@lucide/svelte";
+import { Compass, Database, GitPullRequest, LogIn, Plus, Settings } from "@lucide/svelte";
 import icon from "@trakkin/brand/alternate/icon.svg";
-import { Button, WorkspaceShell } from "@trakkin/svelte";
+import { Button, IconButton, WorkspaceShell } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
 
 type Props = { children: Snippet; session: Session };
@@ -20,12 +21,17 @@ const root = resolve("/");
 const account = $derived(session.account);
 const navigation = $derived([
   { label: "Explore", href: root, icon: Compass },
-
+  ...(account || session.sign_in ? [{ label: "Changes", href: resolve("/changes"), icon: GitPullRequest }] : []),
   { label: "Sources", href: resolve("/sources"), icon: Database },
   ...(account?.can_administer ? [{ label: "Administration", href: resolve("/admin"), icon: Settings }] : []),
 ]);
 
-const paged = $derived(page.route.id === "/" || page.route.id === "/entity" || page.route.id === "/mapping/[id]");
+const paged = $derived(
+  page.route.id === "/" ||
+    page.route.id === "/entity" ||
+    page.route.id === "/mapping/[id]" ||
+    page.route.id === "/changes",
+);
 
 const current = $derived.by(() => {
   const route = page.route.id;
@@ -54,6 +60,20 @@ afterNavigate(({ from, to, type }) => {
 
 {#snippet accountControls(compact: boolean)}
   {#if account}
+    {#if compact}
+      <IconButton
+        {...composeLink({})}
+        variant="primary"
+        icon={Plus}
+        label="New mapping"
+      />
+    {:else}
+      <Button
+        {...composeLink({})}
+        variant="primary"
+        icon={Plus}>New mapping</Button
+      >
+    {/if}
     <AccountControls
       {account}
       {compact}

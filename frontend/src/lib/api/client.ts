@@ -1,5 +1,5 @@
 import { resolve } from "$app/paths";
-import { error } from "@sveltejs/kit";
+import { error, isHttpError } from "@sveltejs/kit";
 
 type RequestOptions = RequestInit & { fetch?: typeof fetch };
 
@@ -20,5 +20,12 @@ export async function generatedFetch<T>(url: string, options: RequestOptions = {
     }
     error(response.status, fallback);
   }
+  if (response.status === 204 || (response.status === 202 && !response.headers.get("content-type")?.includes("json")))
+    return undefined as T;
   return response.json();
+}
+
+export function getErrorMessage(cause: unknown) {
+  if (isHttpError(cause)) return cause.body.message;
+  return cause instanceof Error ? cause.message : fallback;
 }

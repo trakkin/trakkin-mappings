@@ -1,4 +1,5 @@
 <script lang="ts">
+import { composing } from "$/lib/state/compose";
 import { pageSize, pagination, resultRange } from "$/lib/state/pagination";
 import { goto } from "$app/navigation";
 import { navigating, page } from "$app/state";
@@ -18,15 +19,15 @@ type Props = {
 let { label, count, total, back, next, pinned, children }: Props = $props();
 
 const current = $derived(new URL(back, page.url));
-const pages = $derived(pagination(current, count, next));
+const pages = $derived(pagination(current, count, next, total));
 let list: HTMLDivElement;
 
 $effect(() => {
-  pages.remember();
+  pages.remember?.();
 });
 
 $effect(() => {
-  if (pinned || !count || navigating.to) return;
+  if (pinned || !count || navigating.to || composing()) return;
   const limit = Number(current.searchParams.get("limit"));
   const row = list.querySelector("[data-page-row]");
   if (!row || !limit) return;
@@ -41,6 +42,8 @@ $effect(() => {
     timer = setTimeout(() => {
       const target = new URL(current);
       target.searchParams.set("limit", String(size));
+      if (target.searchParams.has("page"))
+        target.searchParams.set("page", String(Math.floor((pages.pageIndex * limit) / size)));
       void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
     }, 120);
   });

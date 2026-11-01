@@ -3,6 +3,7 @@ use std::{env, future::IntoFuture, sync::Arc, time::Duration};
 use anyhow::{Context, Result};
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     http::{HeaderValue, header},
     routing::{get, post},
 };
@@ -14,7 +15,7 @@ use trakkin_mappings_index::Index;
 use trakkin_web::PublicUrl;
 
 use crate::{
-    admin, auth, explore,
+    admin, auth, author, explore,
     github::GitHub,
     health,
     state::{App, WebState},
@@ -38,7 +39,13 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/entity", get(explore::entity))
         .route("/api/mapping/{id}", get(explore::mapping))
         .route("/api/sources", get(explore::sources))
-        .route("/api/admin", get(admin::admin));
+        .route("/api/admin", get(admin::admin))
+        .route("/api/compose", get(author::compose).post(author::edit))
+        .route("/api/compose/positions", get(author::positions))
+        .route("/api/picker", get(author::picker))
+        .route("/api/changes", get(author::changes::changes))
+        .route("/api/changes/remove", post(author::remove))
+        .layer(DefaultBodyLimit::max(128 * 1024));
     app.public_url
         .mount(router)
         .route("/livez", get(health::livez))
@@ -95,13 +102,13 @@ impl Server {
         Index::install(&pool).await?;
         trakkin_mappings_source::storage::install(&pool).await?;
         sqlx::migrate!().run(&pool).await?;
-        let app = Arc::new(App::new(pool, public_url, github));
+        let app = Arc::new(App::new(pool, database_url, public_url, github));
         match &app.github {
             Some(github) => eprintln!(
                 "Sign-in checks access to {}; admins are {}",
                 github.api.repository, github.admins
             ),
-            None => eprintln!("GitHub is not configured; sign-in is disabled"),
+            None => eprintln!("GitHub is not configured; sign-in and contribution are disabled"),
         }
         let listener = tokio::net::TcpListener::bind(bind).await?;
         Ok(Self { listener, app })

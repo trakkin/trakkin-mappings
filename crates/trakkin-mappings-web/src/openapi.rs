@@ -1,12 +1,12 @@
 use utoipa::OpenApi;
 
-use crate::{admin, auth, explore};
+use crate::{admin, auth, author, explore};
 
 #[derive(OpenApi)]
 #[openapi(
     info(
         title = "Trakkin Mappings API",
-        description = "Browse catalog entries and mappings."
+        description = "Browse catalog entries and mappings. Contribution requests use the signed-in session and its CSRF token."
     ),
     paths(
         auth::session,
@@ -15,6 +15,12 @@ use crate::{admin, auth, explore};
         explore::entity,
         explore::mapping,
         explore::sources,
+        author::picker,
+        author::compose,
+        author::edit,
+        author::positions,
+        author::changes::changes,
+        author::remove,
     )
 )]
 struct Api;

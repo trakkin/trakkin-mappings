@@ -1,8 +1,8 @@
 <script lang="ts">
 import type { RowContent, SelectionView } from "$/lib/api/generated/client";
-import MappingOperator from "$/lib/components/catalog/MappingOperator.svelte";
 import Media from "$/lib/components/catalog/Media.svelte";
 import { ChevronRight } from "@lucide/svelte";
+import { MappingOperator } from "@trakkin/mapping-editor";
 
 type Props = { content: RowContent; href?: string; detail?: string; selected?: boolean };
 
