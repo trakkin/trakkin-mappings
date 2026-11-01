@@ -152,6 +152,10 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
             detail.meaning,
             base.get(&id(A)).unwrap().evaluated().fingerprint()
         );
+        assert_eq!(
+            index.record_sources(&[id(A), id(B)]).await.unwrap(),
+            [(id(A), detail.source)].into()
+        );
 
         fs::remove_file(repo.path(SHARD)).unwrap();
         repo.write(MOVED, B);

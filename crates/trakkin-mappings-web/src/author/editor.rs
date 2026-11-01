@@ -17,6 +17,10 @@ use crate::{presentation, response::WebResult, state::App};
 pub(crate) struct EditContext {
     pub(super) version: i64,
     #[schema(value_type = Option<String>, required = true)]
+    pub(super) original: Option<Digest>,
+    #[schema(value_type = Option<String>, required = true)]
+    pub(super) expected: Option<Digest>,
+    #[schema(value_type = Option<String>, required = true)]
     pub(super) staged: Option<Digest>,
 }
 

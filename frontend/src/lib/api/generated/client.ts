@@ -66,10 +66,12 @@ export type RowContent =
     };
 
 export interface ChangeRow {
+  action: string;
+  after: string | null;
+  before: string | null;
   content: RowContent;
   href: string;
   key: string;
-  text: string;
 }
 
 export interface Changes {
@@ -83,11 +85,14 @@ export interface Changes {
 
 export interface ComposeQuery {
   counterpart?: string | null;
+  edit?: string | null;
   root?: string | null;
   staged?: string | null;
 }
 
 export interface EditContext {
+  expected: string | null;
+  original: string | null;
   staged: string | null;
   version: number;
 }
@@ -260,6 +265,7 @@ export interface Correspondence {
   annotations: string[];
   collective: [CorrespondenceCollectiveItem0Item[], CorrespondenceCollectiveItem1Item[]] | null;
   coverage: [number, number] | null;
+  edit: ComposeQuery | null;
   left: SelectionView[];
   left_mode: string;
   more: string | null;
@@ -281,6 +287,7 @@ export type EditAction = (typeof EditAction)[keyof typeof EditAction];
 export const EditAction = {
   check: "check",
   stage: "stage",
+  remove: "remove",
 } as const;
 
 export interface Edit {
@@ -449,6 +456,7 @@ export type GetChangesParams = {
 };
 
 export type GetComposerParams = {
+  edit?: string;
   staged?: string;
   root?: string;
   counterpart?: string;
@@ -596,7 +604,7 @@ export const getGetComposerUrl = (params?: GetComposerParams) => {
 };
 
 /**
- * @summary Open a staged or new mapping for editing
+ * @summary Open a draft or reviewed mapping for editing
  */
 export const getComposer = async (
   params?: GetComposerParams,
@@ -613,7 +621,7 @@ export const getEditMappingUrl = () => {
 };
 
 /**
- * @summary Check or stage a mapping
+ * @summary Check a mapping, or stage an edit or removal
  */
 export const editMapping = async (
   edit: Edit,

@@ -13,9 +13,17 @@ const DRAFT_LIMIT: usize = 100;
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct DraftItem {
     pub key: Digest,
-    pub text: String,
+    pub original: Option<Digest>,
+    pub expected: Option<Digest>,
+    pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+}
+
+impl DraftItem {
+    pub(super) fn identity(&self) -> &Digest {
+        self.original.as_ref().unwrap_or(&self.key)
+    }
 }
 
 pub(crate) async fn draft(app: &App, account: i64) -> WebResult<(i64, Vec<DraftItem>)> {

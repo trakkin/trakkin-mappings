@@ -21,7 +21,7 @@ let pending = $state(false);
 let failure = $state("");
 let unavailable = $state("");
 const source = $derived(composer && composeSource(account.csrf, composer.context));
-const title = $derived(composer?.context.staged ? "Edit mapping" : "New mapping");
+const title = $derived(composer?.context.staged || composer?.context.original ? "Edit mapping" : "New mapping");
 
 $effect(() => {
   void key;
@@ -44,16 +44,16 @@ $effect(() => {
   return () => controller.abort();
 });
 
-async function stage(record: string) {
+async function stage(record: string | null) {
   if (!composer || pending) return;
   pending = true;
   failure = "";
   try {
     await editMapping({
-      action: "stage",
+      action: record === null ? "remove" : "stage",
       csrf: account.csrf,
       context: composer.context,
-      text: record,
+      text: record ?? "",
     });
     open = false;
     await goto(resolve("/changes"), { replaceState: true, invalidateAll: true });
@@ -66,6 +66,7 @@ async function stage(record: string) {
 </script>
 
 {#if composer && source}
+  {@const removable = !!composer.context.original}
   <MappingEditor
     bind:open={
       () => open,
@@ -82,11 +83,18 @@ async function stage(record: string) {
     {failure}
   >
     {#snippet footer({ record, checking })}
+      {#if removable}
+        <Button
+          variant="danger"
+          disabled={pending}
+          onclick={() => stage(null)}>Stage removal</Button
+        >
+      {/if}
       <Button
         variant="primary"
         disabled={!record || checking}
         loading={pending}
-        onclick={() => record && stage(record)}>Stage mapping</Button
+        onclick={() => stage(record)}>Stage mapping</Button
       >
     {/snippet}
   </MappingEditor>

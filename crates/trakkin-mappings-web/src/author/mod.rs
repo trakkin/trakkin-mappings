@@ -20,18 +20,18 @@ use trakkin_mappings_source::{
 };
 
 use self::{
-    drafts::{draft, save},
+    drafts::{DraftItem, draft, save},
     editor::{
         EditContext, MappingDraft, MappingEntry, MappingPositions, entries, mapping_entry,
         position_cursor,
     },
-    validation::{MappingCheck, check_edit, validate},
+    validation::{MappingCheck, check_edit, check_expected, validate},
 };
 use crate::{
     auth,
     record::{RECORD_LIMITS, parse_record},
-    response::{WebError, WebResult},
-    state::WebState,
+    response::{WebError, WebResult, index_error},
+    state::{App, WebState},
 };
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -53,6 +53,10 @@ pub struct PositionsQuery {
 #[derive(Default, Deserialize, Serialize, utoipa::IntoParams, utoipa::ToSchema)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ComposeQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[param(value_type = Option<String>)]
+    #[schema(value_type = Option<String>)]
+    pub(crate) edit: Option<Digest>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[param(value_type = Option<String>)]
     #[schema(value_type = Option<String>)]
@@ -79,6 +83,7 @@ pub(crate) struct Composer {
 enum Action {
     Check,
     Stage,
+    Remove,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -178,10 +183,10 @@ pub async fn positions(
 #[utoipa::path(
     get, path = "/api/compose",
     operation_id = "getComposer",
-    summary = "Open a staged or new mapping for editing",
+    summary = "Open a draft or reviewed mapping for editing",
     params(ComposeQuery),
     responses(
-        (status = 200, description = "Open a staged or new mapping for editing", body = Composer),
+        (status = 200, description = "Open a draft or reviewed mapping for editing", body = Composer),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
@@ -202,8 +207,17 @@ pub async fn compose(
             .iter()
             .find(|item| item.key == key)
             .ok_or_else(|| WebError::new(StatusCode::NOT_FOUND, "Draft item not found."))?;
-        text = item.text.clone();
+        context.original = item.original.clone();
+        context.expected = item.expected.clone();
+        text = item.text.clone().unwrap_or_default();
         context.staged = Some(key);
+    } else if let Some(id) = query.edit {
+        let (_, assertion) = app.index.get(&id, None).await.map_err(index_error)?;
+        let assertion = assertion
+            .ok_or_else(|| WebError::new(StatusCode::NOT_FOUND, "Reviewed assertion not found."))?;
+        context.original = Some(id);
+        context.expected = Some(assertion.record_token);
+        text = assertion.source;
     }
     let form = if text.trim().is_empty() {
         (query.root.is_some() || query.counterpart.is_some()).then(|| {
@@ -247,7 +261,7 @@ pub async fn compose(
 #[utoipa::path(
     post, path = "/api/compose",
     operation_id = "editMapping",
-    summary = "Check or stage a mapping",
+    summary = "Check a mapping, or stage an edit or removal",
     request_body = Edit,
     responses(
         (status = 200, description = "Check result", body = MappingCheck),
@@ -265,7 +279,7 @@ pub async fn edit(
     let context = edit.context;
     match edit.action {
         Action::Check => {
-            let checked = check_edit(&app, &edit.text, edit.form.as_ref()).await?;
+            let checked = check_edit(&app, &context, &edit.text, edit.form.as_ref()).await?;
             Ok(Json(checked).into_response())
         }
         Action::Stage => {
@@ -273,17 +287,53 @@ pub async fn edit(
                 Some(form) => apply_form(&edit.text, form, RECORD_LIMITS).map_err(WebError::bad)?,
                 None => edit.text,
             };
-            let item = validate(&app, &text).await?;
+            let item = validate(&app, &context, &text).await?;
             let (version, mut edits) = draft(&app, user.id).await?;
             if context.version != version {
                 return Err(WebError::conflict("The draft changed. Reopen this editor."));
             }
-            edits.retain(|edit| Some(&edit.key) != context.staged.as_ref() && edit.key != item.key);
+            edits.retain(|edit| {
+                Some(&edit.key) != context.staged.as_ref() && edit.identity() != item.identity()
+            });
+            if edits.iter().any(|edit| edit.key == item.key) {
+                return Err(WebError::conflict(
+                    "Another edit in your draft already changes this mapping.",
+                ));
+            }
+            edits.push(item);
+            save(&app, &user, context.version, edits).await?;
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
+        Action::Remove => {
+            let (_, mut edits) = draft(&app, user.id).await?;
+            let item = reviewed_removal(&app, &context).await?;
+            edits.retain(|other| {
+                other.identity() != item.identity() && Some(&other.key) != context.staged.as_ref()
+            });
             edits.push(item);
             save(&app, &user, context.version, edits).await?;
             Ok(StatusCode::NO_CONTENT.into_response())
         }
     }
+}
+
+async fn reviewed_removal(app: &App, context: &EditContext) -> WebResult<DraftItem> {
+    let id = context
+        .original
+        .clone()
+        .ok_or_else(|| WebError::bad("No reviewed assertion selected."))?;
+    let expected = context
+        .expected
+        .clone()
+        .ok_or_else(|| WebError::bad("Missing reviewed version."))?;
+    check_expected(app, &app.require_revision().await?, &id, &expected).await?;
+    Ok(DraftItem {
+        key: id.clone(),
+        original: Some(id),
+        expected: Some(expected),
+        text: None,
+        findings: Vec::new(),
+    })
 }
 
 #[utoipa::path(

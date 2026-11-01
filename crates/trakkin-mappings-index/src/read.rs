@@ -56,6 +56,28 @@ pub(super) struct Facets<'a> {
 }
 
 impl Index {
+    pub async fn record_sources(&self, ids: &[Digest]) -> Result<BTreeMap<Digest, String>> {
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let rows: Vec<(String, Vec<u8>)> = sqlx::query_as(
+            r#"
+SELECT id, source
+FROM corpus.assertion
+WHERE
+    generation = (SELECT generation FROM corpus.state WHERE evaluator = $2)
+    AND id = ANY($1)
+"#,
+        )
+        .bind(ids.iter().map(ToString::to_string).collect::<Vec<_>>())
+        .bind(EVALUATION_REVISION)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(id, source)| Ok((indexed_digest(id)?, super::record_source(source)?)))
+            .collect()
+    }
+
     pub async fn mapping_counts(&self) -> Result<Option<MappingCounts>> {
         Ok(sqlx::query_as(
             "SELECT assertion_count AS total, source_counts AS by_source

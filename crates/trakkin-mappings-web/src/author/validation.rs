@@ -1,14 +1,15 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use trakkin_mappings_corpus::Commit;
 use trakkin_mappings_language::{
-    EvaluationBudget, Location, Polarity, Severity, StatementForm, apply_form, evaluate,
+    Digest, EvaluationBudget, Location, Polarity, Severity, StatementForm, apply_form, evaluate,
 };
 use trakkin_mappings_source::{projection::check, storage::with_observations};
 
 use super::{
     drafts::DraftItem,
-    editor::{MappingEntry, entries},
+    editor::{EditContext, MappingEntry, entries},
 };
 use crate::{
     record::{RECORD_LIMITS, parse_record},
@@ -52,10 +53,45 @@ impl MappingDiagnostic {
     }
 }
 
-pub(super) async fn validate(app: &App, text: &str) -> WebResult<DraftItem> {
+pub(super) async fn check_expected(
+    app: &App,
+    revision: &Commit,
+    id: &Digest,
+    token: &Digest,
+) -> WebResult<()> {
+    if app
+        .index
+        .get(id, Some(revision))
+        .await
+        .map_err(index_error)?
+        .1
+        .is_some_and(|row| &row.record_token == token)
+    {
+        Ok(())
+    } else {
+        Err(WebError::conflict(
+            "This mapping changed. Reopen it before adding it to your draft.",
+        ))
+    }
+}
+
+pub(super) async fn validate(app: &App, context: &EditContext, text: &str) -> WebResult<DraftItem> {
+    let original = context.original.as_ref();
     let record = parse_record(text)?;
     record.check_rationale().map_err(WebError::bad)?;
     let revision = app.require_revision().await?;
+    if let Some(original) = original {
+        check_expected(
+            app,
+            &revision,
+            original,
+            context
+                .expected
+                .as_ref()
+                .ok_or_else(|| WebError::bad("Missing expected version."))?,
+        )
+        .await?;
+    }
     let text = record.format_without_annotation(trakkin_mappings_corpus::DISCOVERED);
     let mut opposite =
         evaluate(&record, &mut EvaluationBudget::default()).map_err(WebError::bad)?;
@@ -86,21 +122,26 @@ pub(super) async fn validate(app: &App, text: &str) -> WebResult<DraftItem> {
         )
         .await
         .map_err(index_error)?;
-    if reviewed.contains_key(&key) {
-        return Err(WebError::conflict("This mapping already exists."));
+    if reviewed.contains_key(&key) && original != Some(&key) {
+        return Err(WebError::conflict(
+            "This mapping already exists. Open it to make changes.",
+        ));
     }
     if !contradictions.is_empty() {
         warnings.push("A reviewed mapping says the opposite. Resolve the conflict in your draft before submitting.".into());
     }
     Ok(DraftItem {
         key,
-        text,
+        original: original.cloned(),
+        expected: context.expected.clone(),
+        text: Some(text),
         findings: warnings,
     })
 }
 
 pub(super) async fn check_edit(
     app: &App,
+    context: &EditContext,
     text: &str,
     form: Option<&StatementForm>,
 ) -> WebResult<MappingCheck> {
@@ -129,7 +170,7 @@ pub(super) async fn check_edit(
             };
             vec![MappingDiagnostic::error(message, location)]
         }
-        Ok(_) => match validate(app, &text).await {
+        Ok(_) => match validate(app, context, &text).await {
             Ok(item) => item
                 .findings
                 .into_iter()
@@ -163,10 +204,11 @@ mod tests {
         let pool = sqlx::PgPool::connect_lazy("postgres://localhost/unused").unwrap();
         let public_url = PublicUrl::parse("https://mappings.trakkin.dev/").unwrap();
         let app = App::new(pool, String::new(), public_url, None);
+        let context = EditContext::default();
         let record = parse_record("a://work <=> b://work :: episode(episode=1..3)").unwrap();
         let mut form = StatementForm::from(record.statement());
         form.right.selections[0].weight = "0".into();
-        let checked = check_edit(&app, "", Some(&form)).await.unwrap();
+        let checked = check_edit(&app, &context, "", Some(&form)).await.unwrap();
         assert!(checked.record.is_none());
         assert_eq!(
             checked.diagnostics[0].location,
@@ -180,7 +222,9 @@ mod tests {
             "Weights must be positive whole numbers."
         );
 
-        let checked = check_edit(&app, "a://work <=>", None).await.unwrap();
+        let checked = check_edit(&app, &context, "a://work <=>", None)
+            .await
+            .unwrap();
         assert!(checked.record.is_none());
         assert!(checked.diagnostics[0].location.is_none());
     }

@@ -17,6 +17,7 @@ let { data }: Props = $props();
 
 const view = $derived(data.changes);
 const selected = $derived(view.selected === null ? undefined : view.drafts[view.selected]);
+const edit = $derived(selected?.after ? { staged: selected.key } : null);
 let pending = $state(false);
 let failure = $state("");
 
@@ -66,6 +67,7 @@ async function unstage() {
           data-page-row
           class="interactive-row page-gutter flex items-center gap-2 py-1.5"
         >
+          <Chip>{draft.action}</Chip>
           <Result
             content={draft.content}
             href={draft.href}
@@ -95,29 +97,40 @@ async function unstage() {
         back={view.back}
         rows={view.drafts}
         index={view.selected}
-        edit={{ staged: selected.key }}
+        {edit}
       >
         {#if "pair" in selected.content}
           <PairDetails
             pair={selected.content.pair}
-            label="Staged mapping"
+            label={selected.action}
           />
         {:else}
+          <Chip>{selected.action}</Chip>
           <Result content={selected.content} />
         {/if}
-        <MappingRecord
-          title="Mapping record"
-          text={selected.text}
-        />
+        {#if selected.before}
+          <MappingRecord
+            title="Before"
+            text={selected.before}
+          />
+        {/if}
+        {#if selected.after}
+          <MappingRecord
+            title="After"
+            text={selected.after}
+          />
+        {/if}
         {#if failure}
           <Notice>{failure}</Notice>
         {/if}
         {#snippet actions()}
-          <Button
-            class="mr-auto"
-            icon={Pencil}
-            {...composeLink({ staged: selected.key })}>Edit mapping</Button
-          >
+          {#if edit}
+            <Button
+              class="mr-auto"
+              icon={Pencil}
+              {...composeLink(edit)}>Edit mapping</Button
+            >
+          {/if}
           <Button
             variant="danger"
             loading={pending}

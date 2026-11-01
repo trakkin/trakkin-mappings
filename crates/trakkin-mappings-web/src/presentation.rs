@@ -10,7 +10,7 @@ use trakkin_mappings_language::{
 use trakkin_mappings_source::storage::catalog::{NativeDocument, NativeEntry};
 use trakkin_web::PublicUrl;
 
-use crate::{record::parse_record, response::WebResult, state::App};
+use crate::{author::ComposeQuery, record::parse_record, response::WebResult, state::App};
 
 pub(crate) const SEGMENT_PAGE_SIZE: usize = 40;
 
@@ -54,6 +54,8 @@ pub(crate) struct Entry {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Correspondence {
     pub provenance: String,
+    #[schema(required = true)]
+    pub edit: Option<ComposeQuery>,
     structural: bool,
     operator: &'static str,
     relation: &'static str,
@@ -421,6 +423,7 @@ pub(crate) async fn correspondence(
     };
     Ok(Correspondence {
         provenance: String::new(),
+        edit: None,
         operator: statement.operator.as_str(),
         relation: relationship(statement.operator.as_str()),
         structural,

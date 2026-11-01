@@ -424,6 +424,10 @@ impl Search {
             params.push(("offset", &offset));
             correspondence.more = Some(app.public_url.href(&format!("/mapping/{id}"), &params));
         }
+        correspondence.edit = Some(ComposeQuery {
+            edit: Some(id.clone()),
+            ..Default::default()
+        });
         correspondence.provenance = format!("{} \u{00b7} {}", assertion.path, expected);
         Ok(correspondence)
     }

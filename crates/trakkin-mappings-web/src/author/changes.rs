@@ -32,8 +32,12 @@ pub(crate) struct Changes {
 struct ChangeRow {
     #[schema(value_type = String)]
     key: Digest,
+    action: &'static str,
     content: RowContent,
-    text: String,
+    #[schema(required = true)]
+    before: Option<String>,
+    #[schema(required = true)]
+    after: Option<String>,
     href: String,
 }
 
@@ -78,15 +82,37 @@ pub(crate) async fn changes(
     ];
     let start = page * limit;
     let visible = &items[start..(start + limit).min(items.len())];
+    let originals = visible
+        .iter()
+        .filter_map(|item| item.original.clone())
+        .collect::<Vec<_>>();
+    let sources = app.index.record_sources(&originals).await?;
     let mut drafts: Vec<ChangeRow> = Vec::with_capacity(visible.len());
     for item in visible {
+        let before = item
+            .original
+            .as_ref()
+            .and_then(|id| sources.get(id))
+            .cloned();
+        let record = item
+            .text
+            .as_ref()
+            .or(before.as_ref())
+            .cloned()
+            .unwrap_or_else(|| item.key.to_string());
         let key = item.key.to_string();
         let params = [params.as_slice(), &[("change", &key)]].concat();
         let href = app.public_url.href("/changes", &params);
         drafts.push(ChangeRow {
             key: item.key.clone(),
-            content: RowContent::mapping(item.text.clone()),
-            text: item.text.clone(),
+            action: match (&item.original, &item.text) {
+                (None, _) => "Added",
+                (_, None) => "Removed",
+                _ => "Corrected",
+            },
+            content: RowContent::mapping(record),
+            before,
+            after: item.text.clone(),
             href,
         });
     }
@@ -176,7 +202,9 @@ mod tests {
                 let text = format!("library://episode/{i} <=> example.left://item/{i}");
                 DraftItem {
                     key: parse_record(&text).unwrap().assertion_id(),
-                    text,
+                    original: None,
+                    expected: None,
+                    text: Some(text),
                     findings: vec![],
                 }
             })

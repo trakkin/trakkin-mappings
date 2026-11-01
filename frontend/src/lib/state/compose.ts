@@ -2,10 +2,11 @@ import type { ComposeQuery, GetComposerParams } from "$/lib/api/generated/client
 import { goto, pushState } from "$app/navigation";
 import { page } from "$app/state";
 
-const keys = ["create", "staged", "root", "counterpart"] as const;
+const keys = ["create", "edit", "staged", "root", "counterpart"] as const;
 
 function parameters(query: ComposeQuery): GetComposerParams {
   return {
+    edit: query.edit ?? undefined,
     staged: query.staged ?? undefined,
     root: query.root ?? undefined,
     counterpart: query.counterpart ?? undefined,
@@ -26,6 +27,7 @@ export function composing(): GetComposerParams | null {
   const { searchParams } = page.url;
   if (!keys.some((key) => searchParams.has(key))) return null;
   return parameters({
+    edit: searchParams.get("edit"),
     staged: searchParams.get("staged"),
     root: searchParams.get("root"),
     counterpart: searchParams.get("counterpart"),

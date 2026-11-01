@@ -7,7 +7,7 @@ import Results from "$/lib/components/catalog/Results.svelte";
 import Search from "$/lib/components/search/Search.svelte";
 import { composeLink } from "$/lib/state/compose";
 import { resolve } from "$app/paths";
-import { Plus } from "@lucide/svelte";
+import { Pencil, Plus } from "@lucide/svelte";
 import { Button, Notice, PageFrame, Tabs } from "@trakkin/svelte";
 
 type Props = { view: Explore; session: Session };
@@ -20,7 +20,7 @@ const entries = resolve("/?context=catalog");
 const base = $derived(catalog ? entries : mappings);
 const entity = $derived(view.inspector.entity);
 const mapping = $derived(view.inspector.mapping);
-const compose = $derived(session.account || session.sign_in ? entity?.compose : null);
+const edit = $derived(session.account || session.sign_in ? (entity?.compose ?? mapping?.edit) : null);
 
 function coverage(key: string) {
   return view.coverage ? (view.coverage[key] ?? "None") : view.visible ? "Unavailable" : "Not indexed";
@@ -67,6 +67,7 @@ function coverage(key: string) {
       back={view.back}
       rows={view.rows}
       index={view.rows.findIndex((row) => row.key === view.selected)}
+      {edit}
     >
       {#if entity}
         <EntryDetails {entity} />
@@ -74,11 +75,11 @@ function coverage(key: string) {
         <Correspondence view={mapping} />
       {/if}
       {#snippet actions()}
-        {#if compose}
+        {#if edit}
           <Button
-            {...composeLink(compose)}
-            icon={Plus}
-            variant="primary">New mapping</Button
+            {...composeLink(edit)}
+            icon={entity ? Plus : Pencil}
+            variant="primary">{entity ? "New mapping" : "Edit mapping"}</Button
           >
         {:else}
           <Button href={view.back}>Back to results</Button>
