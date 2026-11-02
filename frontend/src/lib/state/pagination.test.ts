@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageSize, pagination, resultRange } from "$/lib/state/pagination";
+import { pageSize, pagination, resultRange, searchScope } from "$/lib/state/pagination";
 
 const url = (path: string) => new URL(path, "https://example.org/print/");
 
@@ -36,6 +36,13 @@ test("ranges follow actual rows through short pages, changes of size and the end
   assert.equal(unrelated.offset, null);
   assert.equal(resultRange(unrelated, 3), "3 results");
   assert.equal(unrelated.previous?.search, "?limit=5&q=sky");
+});
+
+test("the search scope follows filters and revisions across pages and resizes", () => {
+  const scope = searchScope(url("contribute?q=sky&revision=a&limit=20"));
+  assert.equal(searchScope(url("contribute?q=sky&cursor=b&revision=a&limit=5")), scope);
+  assert.notEqual(searchScope(url("contribute?q=sky&revision=b")), scope);
+  assert.notEqual(searchScope(url("contribute?q=sky&revision=a&filter=one")), scope);
 });
 
 test("the last draft page is bounded by the full draft count", () => {

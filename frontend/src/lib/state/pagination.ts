@@ -41,7 +41,7 @@ export function tableParams(url: URL, table: Table) {
   return { ...params, limit: pageSize(window.innerHeight - controls, row) };
 }
 
-function searchScope(url: URL) {
+export function searchScope(url: URL) {
   const query = new URLSearchParams(url.search);
   query.delete("cursor");
   query.delete("limit");

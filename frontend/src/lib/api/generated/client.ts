@@ -431,6 +431,7 @@ export interface Remove {
 export interface Review {
   acceptable: boolean;
   back: string;
+  capacity: number;
   draft_version: number;
   edit: ComposeQuery | null;
   evidence: string[];
@@ -439,6 +440,7 @@ export interface Review {
   preview: Comparison | null;
   previous: string | null;
   rows: Row[];
+  selectable: string[];
   selected: string;
   skip: string | null;
   statuses: string[];
@@ -481,7 +483,7 @@ export const SuggestionAction = {
 export interface SuggestionDecision {
   action: SuggestionAction;
   csrf: string;
-  proposal: string;
+  proposals: string[];
   version: number;
 }
 
@@ -758,7 +760,7 @@ export const getDecideSuggestionUrl = () => {
 };
 
 /**
- * @summary Stage or dismiss a suggestion
+ * @summary Stage selected suggestions or dismiss one suggestion
  */
 export const decideSuggestion = async (
   suggestionDecision: SuggestionDecision,

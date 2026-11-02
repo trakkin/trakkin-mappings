@@ -4,6 +4,7 @@ import Result from "$/lib/components/catalog/Result.svelte";
 import PagedList from "$/lib/components/layout/PagedList.svelte";
 import { SearchX } from "@lucide/svelte";
 import { Chip, EmptyState } from "@trakkin/svelte";
+import type { Snippet } from "svelte";
 
 type Props = {
   rows: Row[];
@@ -11,12 +12,25 @@ type Props = {
   selected: string;
   next: string | null;
   back: string;
+  actions?: Snippet;
   catalog?: boolean;
   coverage?: (key: string) => string;
   empty?: string;
+  selection?: Snippet<[Row | null, number]>;
 };
 
-let { rows, total, selected, back, next, catalog = false, coverage, empty = "No results" }: Props = $props();
+let {
+  rows,
+  total,
+  selected,
+  back,
+  next,
+  actions,
+  catalog = false,
+  coverage,
+  selection,
+  empty = "No results",
+}: Props = $props();
 </script>
 
 <PagedList
@@ -25,7 +39,8 @@ let { rows, total, selected, back, next, catalog = false, coverage, empty = "No 
   {back}
   count={rows.length}
   {total}
-  pinned={!!selected}
+  pinned={!!selected || !!actions}
+  {actions}
 >
   {#if rows.length}
     <div class="@container">
@@ -34,6 +49,10 @@ let { rows, total, selected, back, next, catalog = false, coverage, empty = "No 
           class="sticky top-0 z-10 bg-surface-raised text-meta text-text-muted shadow-[0_1px_var(--border-subtle)]"
         >
           <tr>
+            {#if selection}<th
+                scope="col"
+                class="w-9 pl-4">{@render selection(null, 0)}</th
+              >{/if}
             <th
               scope="col"
               class="page-gutter py-1.5 font-medium">{catalog ? "Entry" : "Mapping"}</th
@@ -57,7 +76,7 @@ let { rows, total, selected, back, next, catalog = false, coverage, empty = "No 
           </tr>
         </thead>
         <tbody>
-          {#each rows as row (row.key)}
+          {#each rows as row, index (row.key)}
             {@const entry = catalog && "entry" in row.content ? row.content.entry : null}
             {@const status = coverage?.(row.key)}
             <tr
@@ -67,6 +86,7 @@ let { rows, total, selected, back, next, catalog = false, coverage, empty = "No 
                 row.key === selected && "bg-accent/5 shadow-[inset_2px_0_var(--accent)]",
               ]}
             >
+              {#if selection}<td class="pl-4">{@render selection(row, index)}</td>{/if}
               <th
                 scope="row"
                 class="page-gutter py-1.5 font-normal"

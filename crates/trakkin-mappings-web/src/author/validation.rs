@@ -167,9 +167,7 @@ pub(super) async fn validate_edit(
     context: &EditContext,
     text: &str,
 ) -> WebResult<DraftItem> {
-    if let Some(suggestion) = &context.suggestion {
-        review::current(app, suggestion).await?;
-    }
+    review::current(app, context.suggestion.as_slice()).await?;
     validate(
         app,
         text,

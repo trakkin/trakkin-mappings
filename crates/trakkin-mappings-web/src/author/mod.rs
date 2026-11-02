@@ -4,7 +4,7 @@ mod editor;
 mod validation;
 
 pub(crate) use self::{
-    drafts::{DraftItem, draft, save},
+    drafts::{DRAFT_LIMIT, DraftItem, draft, save},
     validation::{Validation, validate},
 };
 
@@ -231,7 +231,8 @@ pub async fn compose(
         context.expected = Some(assertion.record_token);
         text = assertion.source;
     } else if let Some(key) = query.suggestion {
-        text = review::current(&app, &key).await?.statement;
+        let mut proposals = review::current(&app, std::slice::from_ref(&key)).await?;
+        text = proposals.pop().expect("one requested suggestion").statement;
         if query.negative == Some(true) {
             let record = parse_record(&text)?;
             let mut statement = record.statement().clone();

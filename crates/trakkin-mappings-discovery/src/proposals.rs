@@ -54,7 +54,7 @@ pub type Visibility<'a> = dyn Fn(&mut QueryBuilder<Postgres>) + Sync + 'a;
 
 #[derive(Default)]
 pub struct Filter<'a> {
-    pub version: Option<&'a Digest>,
+    pub versions: &'a [Digest],
     pub visibility: Option<&'a Visibility<'a>>,
     pub after: Option<&'a Digest>,
 }
@@ -174,8 +174,16 @@ impl Filter<'_> {
         if let Some(after) = self.after {
             query.push(" AND id > ").push_bind(after.to_string());
         }
-        if let Some(version) = self.version {
-            query.push(" AND version = ").push_bind(version.to_string());
+        if !self.versions.is_empty() {
+            let versions = self
+                .versions
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>();
+            query
+                .push(" AND version = ANY(")
+                .push_bind(versions)
+                .push(")");
         }
         if let Some(visible) = self.visibility {
             visible(query);

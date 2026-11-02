@@ -8,7 +8,7 @@ use crate::{
     state::App,
 };
 
-const DRAFT_LIMIT: usize = 100;
+pub(crate) const DRAFT_LIMIT: usize = 100;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct DraftItem {

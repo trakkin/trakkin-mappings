@@ -9,6 +9,13 @@ use trakkin_mappings_source::{
 use super::{initialize_collection, publish_catalogs, server::ReviewServer};
 use crate::RUNNER;
 
+async fn grant_admin(pool: &sqlx::PgPool) {
+    sqlx::query("UPDATE mappings_web.account SET role = 'admin' WHERE id = 7")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 fn with_suggestions(test: impl AsyncFnOnce(ReviewServer, sqlx::PgPool)) {
     trakkin_mappings_source::registry::install(RUNNER.sources);
     let database = Database::start();
@@ -33,20 +40,26 @@ fn with_suggestions(test: impl AsyncFnOnce(ReviewServer, sqlx::PgPool)) {
 }
 
 #[test]
-fn review_checks_the_version_before_saving_the_draft() {
+fn review_checks_every_selected_version_before_saving_the_draft() {
     with_suggestions(async |web, pool| {
         let page = web.page("/contribute", &[]).await;
-        let first = page["rows"][0]["key"].as_str().unwrap();
-        let accept = async |version: &str| web.accept(version).await.status();
+        assert_eq!(page["selectable"], json!([]));
+        let first = &page["rows"][0]["key"];
+        let second = &page["rows"][1]["key"];
+        let accept = async |versions| web.accept(versions).await.status();
+        assert_eq!(accept(json!([first, second])).await, 403);
+        grant_admin(&pool).await;
+        assert_eq!(accept(json!([first, first])).await, 409);
         let retired = format!("sha256:{}", "0".repeat(64));
-        assert_eq!(accept(&retired).await, 409);
-        assert_eq!(accept(first).await, 204);
-        assert_eq!(accept(first).await, 409);
+        assert_eq!(accept(json!([first, retired])).await, 409);
+        assert_eq!(accept(json!([first, second])).await, 204);
+        assert_eq!(accept(json!([first, second])).await, 409);
         let draft = web.page("/changes", &[]).await;
-        assert_eq!(draft["drafts"].as_array().unwrap().len(), 1);
+        assert_eq!(draft["drafts"].as_array().unwrap().len(), 2);
         assert_eq!(draft["version"], 1);
         let remaining = web.page("/contribute", &[("limit", "2")]).await;
-        assert_eq!(remaining["rows"][0]["key"], page["rows"][1]["key"]);
+        assert_eq!(remaining["capacity"], 98);
+        assert_eq!(remaining["rows"][0]["key"], page["rows"][2]["key"]);
         assert_eq!(remaining["rows"].as_array().unwrap().len(), 2);
         sqlx::query("INSERT INTO mappings_web.dismissal (account, proposal) VALUES (7, $1)")
             .bind(remaining["rows"][0]["key"].as_str().unwrap())
@@ -61,6 +74,7 @@ fn review_checks_the_version_before_saving_the_draft() {
 #[test]
 fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
     with_suggestions(async |web, pool| {
+        grant_admin(&pool).await;
         sqlx::query(
             "UPDATE discovery.proposal
              SET
@@ -90,9 +104,8 @@ fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
             let page = web.page("/contribute", &[]).await;
             let rows = page["rows"].as_array().unwrap();
             assert!(!rows.is_empty());
-            for row in rows {
-                assert_eq!(row["detail"] == "Out of date", blocked);
-            }
+            let selectable = page["selectable"].as_array().unwrap();
+            assert_eq!(selectable.len(), if blocked { 0 } else { rows.len() });
         }
     });
 }

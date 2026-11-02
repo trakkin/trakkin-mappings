@@ -7,42 +7,56 @@ import Inspector from "$/lib/components/catalog/Inspector.svelte";
 import Related from "$/lib/components/catalog/Related.svelte";
 import Results from "$/lib/components/catalog/Results.svelte";
 import { composeLink } from "$/lib/state/compose";
+import { searchScope } from "$/lib/state/pagination";
 import type { PageProps as Props } from "$/routes/contribute/$types";
 import { goto } from "$app/navigation";
-import { GitCompareArrows, ListChecks, Pencil, Unlink } from "@lucide/svelte";
-import { Button, IconButton, Notice, PageFrame, SectionHeading } from "@trakkin/svelte";
+import { resolve } from "$app/paths";
+import { page } from "$app/state";
+import { GitCompareArrows, ListChecks, Pencil, Unlink, X } from "@lucide/svelte";
+import { Button, Checkbox, IconButton, Notice, PageFrame, SectionHeading } from "@trakkin/svelte";
 
 let { data }: Props = $props();
 
 const queue = $derived(data.queue);
 const index = $derived(queue.rows.findIndex((row) => row.key === queue.selected));
+const choices = $derived(queue.selectable);
+let checked = $state<string[]>([]);
+const onPage = $derived(checked.filter((key) => choices.includes(key)));
+const otherPages = $derived(checked.filter((key) => !choices.includes(key)));
+const available = $derived(Math.min(choices.length, queue.capacity - otherPages.length));
+const selectionKey = $derived(`${searchScope(new URL(queue.back, page.url))}:${queue.draft_version}`);
 let pending = $state(false);
 let failure = $state("");
 let prompting = $state(false);
+
+$effect(() => {
+  void selectionKey;
+  checked = [];
+});
 
 $effect(() => {
   void queue;
   failure = "";
 });
 
-async function decide(action: SuggestionAction) {
+async function decide(action: SuggestionAction, batch = false) {
   if (!data.account) {
     prompting = true;
     return;
   }
-  if (pending) return;
+  const proposals = batch ? checked : [queue.selected];
+  if (pending || !proposals.length) return;
   const current = queue;
   pending = true;
   failure = "";
   try {
-    await decideSuggestion({
-      action,
-      csrf: data.account.csrf,
-      proposal: queue.selected,
-      version: queue.draft_version,
-    });
+    await decideSuggestion({ action, csrf: data.account.csrf, proposals, version: queue.draft_version });
     if (queue !== current) return;
-    await goto(current.skip ?? current.back, { replaceState: true, invalidateAll: true });
+    if (action === "dismiss") checked = checked.filter((key) => key !== current.selected);
+    await goto(batch ? resolve("/changes?preview=true") : (current.skip ?? current.back), {
+      replaceState: true,
+      invalidateAll: true,
+    });
   } catch (e) {
     if (queue === current) failure = getErrorMessage(e);
   } finally {
@@ -50,6 +64,52 @@ async function decide(action: SuggestionAction) {
   }
 }
 </script>
+
+{#snippet selection(row: (typeof queue.rows)[number] | null, position: number)}
+  {#if row}
+    <Checkbox
+      aria-label={`Select suggestion ${position + 1}`}
+      checked={checked.includes(row.key)}
+      disabled={pending ||
+        !choices.includes(row.key) ||
+        (!checked.includes(row.key) && checked.length >= queue.capacity)}
+      onCheckedChange={(value) => (checked = value ? [...checked, row.key] : checked.filter((key) => key !== row.key))}
+    />
+  {:else}
+    <Checkbox
+      aria-label={`Select up to ${available} suggestions on this page`}
+      checked={!!available && onPage.length === available}
+      indeterminate={onPage.length > 0 && onPage.length < available}
+      disabled={pending || !available}
+      onCheckedChange={(value) => (checked = value ? [...otherPages, ...choices.slice(0, available)] : otherPages)}
+    />
+  {/if}
+{/snippet}
+
+{#snippet batchActions()}
+  <div class="control-group">
+    <IconButton
+      icon={X}
+      variant="ghost"
+      size="sm"
+      label="Clear selection"
+      disabled={pending}
+      onclick={() => (checked = [])}
+    />
+    <span class="hidden tabular-nums sm:inline"
+      >{checked.length} selected &middot; {queue.capacity} draft slots available</span
+    >
+    <Button
+      size="sm"
+      variant="primary"
+      aria-label="Stage and review"
+      loading={pending}
+      onclick={() => decide("accept", true)}
+      ><span class="sm:hidden">Stage {checked.length}</span><span class="hidden sm:inline">Stage and review</span
+      ></Button
+    >
+  </div>
+{/snippet}
 
 <PageFrame title="Contribute">
   {#if index < 0}
@@ -60,11 +120,14 @@ async function decide(action: SuggestionAction) {
       >
     {/each}
   {/if}
+  {#if failure && index < 0}<Notice banner>{failure}</Notice>{/if}
   <Results
     rows={queue.rows}
+    selection={choices.length && queue.capacity ? selection : undefined}
     selected={queue.selected}
     back={queue.back}
     next={queue.next}
+    actions={checked.length ? batchActions : undefined}
     empty="No pending suggestions"
   />
 </PageFrame>

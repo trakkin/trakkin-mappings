@@ -83,11 +83,11 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
             .unwrap()
     }
 
-    pub(super) async fn accept(&self, proposal: &str) -> reqwest::Response {
+    pub(super) async fn accept(&self, proposals: Value) -> reqwest::Response {
         self.post(
             "/contribute",
             json!({
-                "csrf": "fixture", "action": "accept", "version": 0, "proposal": proposal
+                "csrf": "fixture", "action": "accept", "version": 0, "proposals": proposals
             }),
         )
         .await

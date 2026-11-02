@@ -289,7 +289,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
             .block_on(store.list(
                 revision,
                 Filter {
-                    version: Some(&proposal.version),
+                    versions: std::slice::from_ref(&proposal.version),
                     ..Filter::default()
                 },
                 &sources,

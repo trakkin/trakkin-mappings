@@ -63,6 +63,9 @@ pub(crate) struct Review {
     #[schema(required = true)]
     previous: Option<String>,
     draft_version: i64,
+    capacity: usize,
+    #[schema(value_type = Vec<String>)]
+    selectable: Vec<Digest>,
     acceptable: bool,
 }
 
@@ -83,8 +86,8 @@ enum SuggestionAction {
 #[schema(as = SuggestionDecision)]
 pub struct Decision {
     csrf: String,
-    #[schema(value_type = String)]
-    proposal: Digest,
+    #[schema(value_type = Vec<String>)]
+    proposals: Vec<Digest>,
     action: SuggestionAction,
     version: i64,
 }
@@ -122,35 +125,40 @@ fn label(proposal: &Proposal) -> String {
     }
 }
 
-async fn load(app: &App, version: &Digest) -> WebResult<Proposal> {
+async fn load(app: &App, versions: &[Digest]) -> WebResult<Vec<Proposal>> {
+    if versions.is_empty() {
+        return Ok(Vec::new());
+    }
     let revision = app.require_revision().await?;
-    app.proposals
+    let rows = app
+        .proposals
         .list(
             revision.as_str(),
             Filter {
-                version: Some(version),
+                versions,
                 ..Filter::default()
             },
             &app.catalog.sources().await?,
-            1,
+            versions.len() as u32,
         )
         .await?
-        .and_then(|mut proposals| proposals.pop())
-        .ok_or_else(|| {
-            WebError::conflict(
-                "This suggestion changed or is no longer available. Refresh the queue.",
-            )
-        })
-}
-
-pub(crate) async fn current(app: &App, version: &Digest) -> WebResult<Proposal> {
-    let proposal = load(app, version).await?;
-    if !proposal.current {
+        .unwrap_or_default();
+    if rows.len() != versions.len() {
         return Err(WebError::conflict(
-            "This suggestion is out of date. Wait for the next discovery run before accepting it.",
+            "A suggestion changed or is no longer available. Refresh the queue.",
         ));
     }
-    Ok(proposal)
+    Ok(rows)
+}
+
+pub(crate) async fn current(app: &App, versions: &[Digest]) -> WebResult<Vec<Proposal>> {
+    let proposals = load(app, versions).await?;
+    if proposals.iter().any(|proposal| !proposal.current) {
+        return Err(WebError::conflict(
+            "A suggestion is out of date. Wait for the next discovery run before accepting it.",
+        ));
+    }
+    Ok(proposals)
 }
 
 #[utoipa::path(
@@ -191,6 +199,9 @@ pub async fn queue(
     if let Some(user) = &user {
         let (version, draft) = author::draft(&app, user.id).await?;
         page.draft_version = version;
+        if user.can_administer() {
+            page.capacity = author::DRAFT_LIMIT.saturating_sub(draft.len());
+        }
         staged = draft.into_iter().filter_map(|item| item.proposal).collect();
     }
     let pending = |sql: &mut QueryBuilder<Postgres>| {
@@ -230,6 +241,13 @@ pub async fn queue(
     } else {
         None
     };
+    if page.capacity > 0 {
+        page.selectable = proposals
+            .iter()
+            .filter(|proposal| proposal.current)
+            .map(|proposal| proposal.version.clone())
+            .collect();
+    }
     page.suggestions(&app, &query, &revision, &proposals)
         .await?;
     if !query.item.is_empty() && query.item != "first" && page.selected.is_empty() {
@@ -369,7 +387,7 @@ fn compare(
 #[utoipa::path(
     post, path = "/api/contribute",
     operation_id = "decideSuggestion",
-    summary = "Stage or dismiss a suggestion",
+    summary = "Stage selected suggestions or dismiss one suggestion",
     request_body = Decision,
     responses(
         (status = 204, description = "Change saved"),
@@ -383,9 +401,21 @@ pub async fn decide(
 ) -> WebResult<axum::http::StatusCode> {
     let account = auth::required(&app, &headers).await?;
     auth::check_csrf(&account, &form.csrf)?;
+    if form.proposals.is_empty() || form.proposals.len() > author::DRAFT_LIMIT {
+        return Err(WebError::bad("Choose suggestions that fit in one draft."));
+    }
+    if form.proposals.len() > 1 && !account.can_administer() {
+        return Err(WebError::new(
+            axum::http::StatusCode::FORBIDDEN,
+            "Only administrators can stage multiple suggestions.",
+        ));
+    }
     match form.action {
         SuggestionAction::Dismiss => {
-            load(&app, &form.proposal).await?;
+            let [version] = form.proposals.as_slice() else {
+                return Err(WebError::bad("Dismiss one suggestion at a time."));
+            };
+            load(&app, &form.proposals).await?;
             sqlx::query(
                 r#"
 INSERT INTO mappings_web.dismissal (account, proposal) VALUES (
@@ -394,7 +424,7 @@ INSERT INTO mappings_web.dismissal (account, proposal) VALUES (
 "#,
             )
             .bind(account.id)
-            .bind(form.proposal.to_string())
+            .bind(version.to_string())
             .execute(&app.pool)
             .await?;
         }
@@ -405,17 +435,23 @@ INSERT INTO mappings_web.dismissal (account, proposal) VALUES (
                     "Your draft changed. Reload the review queue.",
                 ));
             }
-            let proposal = current(&app, &form.proposal).await?;
-            let item = author::validate(
-                &app,
-                &proposal.statement,
-                author::Validation::suggestion(proposal.version),
-            )
-            .await?;
-            if edits.iter().any(|other| other.key == item.key) {
-                return Err(WebError::conflict("This mapping is already in your draft."));
+            if edits.len() + form.proposals.len() > author::DRAFT_LIMIT {
+                return Err(WebError::bad(
+                    "Choose fewer suggestions or remove edits from your draft.",
+                ));
             }
-            edits.push(item);
+            for proposal in current(&app, &form.proposals).await? {
+                let item = author::validate(
+                    &app,
+                    &proposal.statement,
+                    author::Validation::suggestion(proposal.version),
+                )
+                .await?;
+                if edits.iter().any(|other| other.key == item.key) {
+                    return Err(WebError::conflict("This mapping is already in your draft."));
+                }
+                edits.push(item);
+            }
             author::save(&app, &account, version, edits).await?;
         }
     }

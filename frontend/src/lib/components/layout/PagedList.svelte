@@ -13,10 +13,11 @@ type Props = {
   back: string;
   next?: string | null;
   pinned?: boolean;
+  actions?: Snippet;
   children: Snippet;
 };
 
-let { label, count, total, back, next, pinned, children }: Props = $props();
+let { label, count, total, back, next, pinned, actions, children }: Props = $props();
 
 const current = $derived(new URL(back, page.url));
 const pages = $derived(pagination(current, count, next, total));
@@ -63,14 +64,18 @@ $effect(() => {
 >
   {@render children()}
 </div>
-{#if count || pages.previous || pages.next}
+{#if count || pages.previous || pages.next || actions}
   <footer
     class="page-gutter flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border-subtle py-2 text-meta text-text-muted"
   >
-    <span
-      aria-live="polite"
-      class="tabular-nums">{resultRange(pages, count, total)}</span
-    >
+    {#if actions}
+      {@render actions()}
+    {:else}
+      <span
+        aria-live="polite"
+        class="tabular-nums">{resultRange(pages, count, total)}</span
+      >
+    {/if}
     <Pagination
       {label}
       class="ml-auto"
