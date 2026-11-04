@@ -2352,7 +2352,6 @@ name = "source-myanimelist"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "flate2",
  "futures-util",
  "reqwest",
  "serde",
