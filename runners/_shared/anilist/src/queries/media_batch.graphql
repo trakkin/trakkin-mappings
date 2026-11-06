@@ -1,9 +1,9 @@
-query MediaBatch($ids: [Int!]!) {
+query MediaBatch($ids: [Int!]!, $type: MediaType!, $anime: Boolean!) {
   Page(page: 1, perPage: 50) {
     pageInfo {
       hasNextPage
     }
-    media(id_in: $ids, type: ANIME, sort: ID) {
+    media(id_in: $ids, type: $type, sort: ID) {
       ...MediaFields
     }
   }

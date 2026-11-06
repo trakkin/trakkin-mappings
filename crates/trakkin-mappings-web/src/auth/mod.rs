@@ -36,6 +36,8 @@ pub(crate) struct Account {
 pub(crate) struct Session {
     sign_in: bool,
     #[schema(required = true)]
+    runner: Option<&'static str>,
+    #[schema(required = true)]
     account: Option<SessionAccount>,
 }
 
@@ -74,6 +76,7 @@ pub(crate) async fn session(
     });
     Ok(Json(Session {
         sign_in: app.github.is_some(),
+        runner: trakkin_mappings_source::registry::runner(),
         account,
     }))
 }

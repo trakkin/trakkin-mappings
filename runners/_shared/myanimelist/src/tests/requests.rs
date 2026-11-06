@@ -14,6 +14,7 @@ use trakkin_mappings_source::{
 };
 
 use super::fixtures::{batch, detail_request, provider, requests};
+use crate::Media;
 
 #[test]
 fn detail_batch_retries_count_as_http_attempts() {
@@ -23,9 +24,9 @@ fn detail_batch_retries_count_as_http_attempts() {
             expected: "/anime/bulk?ids=1%2C2&",
             body: b"{}".to_vec(),
         },
-        reply("/anime/bulk?ids=1%2C2&", batch(&[1, 2])),
+        reply("/anime/bulk?ids=1%2C2&", batch("anime", &[1, 2])),
     ]);
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     assert_eq!(
         source
             .fetch_payloads(&requests(&["anime:1", "anime:2"]))
@@ -43,16 +44,16 @@ fn truncated_detail_bodies_are_retried() {
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        assert_eq!(detail_request(&read_request(&mut stream)), [1]);
+        assert_eq!(detail_request(&read_request(&mut stream)).1, [1]);
         stream
             .write_all(b"HTTP/1.1 200 Mock\r\nContent-Length: 500\r\nConnection: close\r\n\r\n{")
             .unwrap();
         drop(stream);
         let (mut stream, _) = listener.accept().unwrap();
-        assert_eq!(detail_request(&read_request(&mut stream)), [1]);
-        write_reply(&mut stream, reply("", batch(&[1])), "0");
+        assert_eq!(detail_request(&read_request(&mut stream)).1, [1]);
+        write_reply(&mut stream, reply("", batch("anime", &[1])), "0");
     });
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     let payload = fetch(&mut source, "anime:1").unwrap().unwrap();
     assert_eq!(payload["mal_id"], 1);
     assert_eq!(source.request_counter().unwrap().used(), 2);
@@ -81,10 +82,10 @@ fn oversized_decompressed_single_record_bodies_are_not_retried() {
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        assert_eq!(detail_request(&read_request(&mut stream)), [1]);
+        assert_eq!(detail_request(&read_request(&mut stream)).1, [1]);
         write_oversized_response(&mut stream);
     });
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     let error = fetch(&mut source, "anime:1").unwrap_err();
     assert!(error.to_string().contains("JSON response exceeds"));
     assert_eq!(source.request_counter().unwrap().used(), 1);
@@ -97,15 +98,15 @@ fn oversized_bulk_responses_are_split_instead_of_retried() {
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        assert_eq!(detail_request(&read_request(&mut stream)), [2, 1]);
+        assert_eq!(detail_request(&read_request(&mut stream)).1, [2, 1]);
         write_oversized_response(&mut stream);
         for id in [2, 1] {
             let (mut stream, _) = listener.accept().unwrap();
-            assert_eq!(detail_request(&read_request(&mut stream)), [id]);
-            write_reply(&mut stream, reply("", batch(&[id])), "0");
+            assert_eq!(detail_request(&read_request(&mut stream)).1, [id]);
+            write_reply(&mut stream, reply("", batch("anime", &[id])), "0");
         }
     });
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     let records = source
         .fetch_payloads(&requests(&["anime:2", "anime:1"]))
         .unwrap();
@@ -127,7 +128,8 @@ fn anime_requests(count: u64) -> Vec<FetchRequest> {
 
 fn next_batch(listener: &TcpListener) -> (TcpStream, Vec<u64>) {
     let (mut stream, _) = listener.accept().unwrap();
-    let identifiers = detail_request(&read_request(&mut stream));
+    let (domain, identifiers) = detail_request(&read_request(&mut stream));
+    assert_eq!(domain, "anime");
     (stream, identifiers)
 }
 
@@ -140,16 +142,18 @@ fn out_of_order_batch_responses_preserve_the_requested_order() {
     let server = thread::spawn(move || {
         let (mut first, first_ids) = next_batch(&listener);
         let (mut second, second_ids) = next_batch(&listener);
-        write_reply(&mut second, reply("", batch(&second_ids)), "0");
-        write_reply(&mut first, reply("", batch(&first_ids)), "0");
+        write_reply(&mut second, reply("", batch("anime", &second_ids)), "0");
+        write_reply(&mut first, reply("", batch("anime", &first_ids)), "0");
         let mut received = first_ids.len() + second_ids.len();
         while received < count {
             let (mut stream, identifiers) = next_batch(&listener);
             received += identifiers.len();
-            write_reply(&mut stream, reply("", batch(&identifiers)), "0");
+            write_reply(&mut stream, reply("", batch("anime", &identifiers)), "0");
         }
     });
-    let records = provider(&endpoint).fetch_payloads(&requests).unwrap();
+    let records = provider(&endpoint, Media::Anime)
+        .fetch_payloads(&requests)
+        .unwrap();
     let keys = records
         .iter()
         .map(|record| format!("anime:{}", record.as_ref().unwrap()["mal_id"]))
@@ -186,7 +190,7 @@ fn failed_batches_cancel_stalled_requests() {
     });
     let (result, finished) = mpsc::channel();
     let caller = thread::spawn(move || {
-        let error = provider(&endpoint)
+        let error = provider(&endpoint, Media::Anime)
             .fetch_payloads(&anime_requests(150))
             .unwrap_err();
         result.send(error.to_string()).unwrap();

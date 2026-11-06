@@ -69,3 +69,28 @@ fn anime_episodes_and_relationships() {
     );
     assert_eq!(projection.counts["episode"], 13);
 }
+
+#[test]
+fn manga_counts_and_relationships() {
+    install(&[source_myanimelist::MANGA]);
+    let native = "net.myanimelist://manga/4".parse().unwrap();
+    let raw = record(
+        "manga:4",
+        json!({"mal_id":4,"type":"Light Novel","status":"Finished Publishing","chapters":13,"volumes":2,
+        "relations":[{"relation":"Adaptation","entry":[{"mal_id":5,"type":"anime"}]},
+            {"relation":"Sequel","entry":[{"mal_id":6,"type":"manga"}]}]}),
+    );
+    let projection = Observation::project(&native, &raw).unwrap();
+    assert_eq!(
+        projection.source_url.as_deref(),
+        Some("https://myanimelist.net/manga/4")
+    );
+    assert_eq!(projection.relations.len(), 1);
+    assert_eq!(
+        projection.relations[0].reference.as_str(),
+        "net.myanimelist://manga/6"
+    );
+    assert_eq!(projection.counts["chapter"], 13);
+    assert_eq!(projection.counts["volume"], 2);
+    assert_eq!(projection.facts["tags"], json!(["prose"]));
+}

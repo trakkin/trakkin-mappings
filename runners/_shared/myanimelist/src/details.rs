@@ -9,7 +9,7 @@ use trakkin_mappings_source::{
     http::{BodyLimit, id},
 };
 
-use crate::{MyAnimeList, inventory::CatalogueStatus, parse_key};
+use crate::{Media, MyAnimeList, inventory::CatalogueStatus, parse_key};
 
 const IDS_PER_REQUEST: usize = 25;
 const DETAIL_CONCURRENCY: usize = 5;
@@ -32,14 +32,15 @@ struct BulkRecord {
 
 impl MyAnimeList {
     pub(super) async fn detail(&self, identifier: u64) -> Result<Option<Value>> {
+        let domain = self.media.domain();
         let request = self
             .http
             .client
-            .get(self.endpoint.join(&format!("anime/{identifier}/full"))?)
+            .get(self.endpoint.join(&format!("{domain}/{identifier}/full"))?)
             .header("X-Server-Key", self.server_key.clone());
         let (status, mut response) = self
             .http
-            .json_response("GET /anime/{id}/full", request, &[])
+            .json_response(&format!("GET /{domain}/{{id}}/full"), request, &[])
             .await?;
         if status == 404 {
             ensure!(
@@ -52,10 +53,15 @@ impl MyAnimeList {
             .get_mut("data")
             .context("Missing Tenrai detail data")?
             .take();
-        Ok(Some(native_record(record, identifier)?))
+        Ok(Some(native_record(self.media, record, identifier)?))
     }
 
     pub(super) async fn bulk(&self, identifiers: &[u64]) -> Result<Value> {
+        let domain = self.media.domain();
+        let include = match self.media {
+            Media::Anime => "full,episodes",
+            Media::Manga => "full",
+        };
         let ids = identifiers
             .iter()
             .map(u64::to_string)
@@ -63,12 +69,12 @@ impl MyAnimeList {
             .join(",");
         self.http
             .json(
-                "GET /anime/bulk",
+                &format!("GET /{domain}/bulk"),
                 self.http
                     .client
-                    .get(self.endpoint.join("anime/bulk")?)
+                    .get(self.endpoint.join(&format!("{domain}/bulk"))?)
                     .header("X-Server-Key", self.server_key.clone())
-                    .query(&[("ids", ids.as_str()), ("include", "full,episodes")]),
+                    .query(&[("ids", ids.as_str()), ("include", include)]),
             )
             .await
     }
@@ -125,9 +131,12 @@ impl MyAnimeList {
     }
 
     async fn missing_detail(&self, identifier: u64, from_batch: bool) -> Result<Option<Value>> {
+        if self.media == Media::Manga {
+            return self.detail(identifier).await;
+        }
         if from_batch {
             let ids = [identifier];
-            let mut single = bulk_records(self.bulk(&ids).await?, &ids)?;
+            let mut single = bulk_records(self.media, self.bulk(&ids).await?, &ids)?;
             if let Some(record) = single
                 .remove(&identifier)
                 .expect("validated singleton result")
@@ -158,7 +167,7 @@ impl MyAnimeList {
                 }
                 result => result?,
             };
-            let mut records = bulk_records(response, batch)?;
+            let mut records = bulk_records(self.media, response, batch)?;
             for &identifier in batch {
                 let record = records.remove(&identifier).expect("validated bulk result");
                 ordered.push(match record {
@@ -177,7 +186,7 @@ impl MyAnimeList {
         let mut seen = BTreeSet::new();
         let mut ids = Vec::with_capacity(requests.len());
         for request in requests {
-            let id = parse_key(&request.key)?;
+            let id = parse_key(&request.key, self.media.domain())?;
             ensure!(seen.insert(id), "Duplicate Tenrai fetch key");
             ids.push(id);
         }
@@ -216,6 +225,7 @@ fn episode_records(anime_id: u64, episodes: Vec<Value>) -> Result<Value> {
 }
 
 pub(super) fn bulk_records(
+    media: Media,
     response: Value,
     identifiers: &[u64],
 ) -> Result<BTreeMap<u64, Option<Value>>> {
@@ -227,16 +237,18 @@ pub(super) fn bulk_records(
             identifiers.contains(&row.mal_id) && !records.contains_key(&row.mal_id),
             "Duplicate or unrequested Tenrai bulk record"
         );
-        let mut record = native_record(row.full, row.mal_id)?;
-        record["episode_records"] = episode_records(
-            row.mal_id,
-            row.episodes.with_context(|| {
-                format!(
-                    "Missing Tenrai bulk episode collection for anime:{}",
-                    row.mal_id
-                )
-            })?,
-        )?;
+        let mut record = native_record(media, row.full, row.mal_id)?;
+        if media == Media::Anime {
+            record["episode_records"] = episode_records(
+                row.mal_id,
+                row.episodes.with_context(|| {
+                    format!(
+                        "Missing Tenrai bulk episode collection for anime:{}",
+                        row.mal_id
+                    )
+                })?,
+            )?;
+        }
         records.insert(row.mal_id, Some(record));
     }
     for identifier in response.missing_ids {
@@ -253,16 +265,17 @@ pub(super) fn bulk_records(
     Ok(records)
 }
 
-fn native_record(record: Value, identifier: u64) -> Result<Value> {
+fn native_record(media: Media, record: Value, identifier: u64) -> Result<Value> {
     ensure!(
         record["relations"].is_array(),
         "Missing Tenrai full-detail relations"
     );
     let status = CatalogueStatus::from_approval(&record)?;
-    native_metadata(record, identifier, status)
+    native_metadata(media, record, identifier, status)
 }
 
 pub(super) fn native_metadata(
+    media: Media,
     mut record: Value,
     identifier: u64,
     status: CatalogueStatus,
@@ -341,11 +354,12 @@ pub(super) fn native_metadata(
                     | "status"
                     | "year"
                     | "relations"
-                    | "episodes"
-                    | "aired"
-                    | "duration"
-                    | "season"
-            )
+            ) || match media {
+                Media::Anime => {
+                    matches!(field.as_str(), "episodes" | "aired" | "duration" | "season")
+                }
+                Media::Manga => matches!(field.as_str(), "chapters" | "volumes" | "published"),
+            }
         });
     Ok(record)
 }

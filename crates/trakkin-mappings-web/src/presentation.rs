@@ -177,6 +177,7 @@ impl Entry {
             source_url: document.and_then(NativeDocument::source_link),
             image: document.and_then(NativeDocument::poster),
             icon: match document.and_then(|doc| doc.media_class.as_deref()) {
+                Some("print") => "book",
                 Some("video") => "film",
                 _ => "image",
             },
@@ -503,9 +504,9 @@ mod tests {
     #[test]
     fn entries_keep_the_reference_separate_and_only_use_public_https_urls() {
         let mut doc: NativeDocument = serde_json::from_value(serde_json::json!({
-            "reference": "example.left://movie/1", "revision": 1, "state": "present",
+            "reference": "example.left://book/1", "revision": 1, "state": "present",
             "display_title": "The illustrated edition", "titles": ["Another name"],
-            "poster_url": "https://example.test/1.jpg", "media_class": "video"
+            "poster_url": "https://example.test/1.jpg", "media_class": "print"
         }))
         .unwrap();
         let entry = Entry::new(&doc.reference, Some(&doc));
@@ -529,6 +530,6 @@ mod tests {
         assert!(entry.title.is_empty());
         assert_eq!(entry.reference.as_str(), doc.reference.as_str());
         assert!(entry.image.is_none());
-        assert_eq!(entry.icon, "film");
+        assert_eq!(entry.icon, "book");
     }
 }

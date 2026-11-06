@@ -10,13 +10,14 @@ use super::fixtures::{
     ANIME_IDS, archive, batch, catalogue, catalogue_replies, detail_request, discover_inventory,
     inventory, inventory_store, missing_detail, missing_in_batch, provider, remember, server,
 };
+use crate::Media;
 
 #[test]
 fn server_key_authentication_fetches_full_records_and_staggers_refreshes() {
     let (_database, mut storage) = inventory_store(&["anime"]);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    let mut anime_record = batch(&[1]);
+    let mut anime_record = batch("anime", &[1]);
     anime_record["data"][0]["full"]["approved"] = json!(true);
     anime_record["data"][0]["full"]["external"] =
         json!([{"name":"AniList","url":"https://anilist.co/anime/1"}]);
@@ -36,7 +37,7 @@ fn server_key_authentication_fetches_full_records_and_staggers_refreshes() {
             write_reply(&mut stream, response, "0");
         }
     });
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     let anime = discover_inventory(
         &mut source,
         &mut storage,
@@ -90,7 +91,7 @@ fn incremental_discovery_combines_inventory_updates_and_due_refreshes() {
     let (_database, mut storage) = inventory_store(&["anime"]);
     let (endpoint, handle) = server(vec![
         reply(ANIME_IDS, catalogue(&[1], &[])),
-        reply("/anime/bulk?ids=1&", batch(&[1])),
+        reply("/anime/bulk?ids=1&", batch("anime", &[1])),
         reply(ANIME_IDS, catalogue(&[1], &[])),
         reply("updated_at=395200", inventory(&[])),
         reply(ANIME_IDS, catalogue(&[1, 2], &[])),
@@ -98,7 +99,7 @@ fn incremental_discovery_combines_inventory_updates_and_due_refreshes() {
         reply(ANIME_IDS, catalogue(&[1], &[])),
         reply("updated_at=595200", inventory(&[])),
     ]);
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     discover_inventory(
         &mut source,
         &mut storage,
@@ -182,7 +183,7 @@ fn worklist_snapshots_resume_without_requerying_mutable_inventory() {
             archive(json!([{"mal_id":99999,"title":"Archived"}]), 1, 1, false),
         ),
     ]);
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     let first = discover_inventory(
         &mut source,
         &mut storage,
@@ -200,7 +201,7 @@ fn worklist_snapshots_resume_without_requerying_mutable_inventory() {
     let mut storage =
         PostgresStore::connect(database.url.as_str(), "net.myanimelist", &["anime"]).unwrap();
     storage.begin().unwrap();
-    let mut reopened = provider("http://127.0.0.1:1");
+    let mut reopened = provider("http://127.0.0.1:1", Media::Anime);
     loop {
         let page = discover_inventory(
             &mut reopened,
@@ -252,7 +253,7 @@ fn incomplete_duplicate_invalid_and_empty_inventories_fail_closed() {
         let (endpoint, handle) = testing::server(vec![reply(ANIME_IDS, body)]);
         assert!(
             discover_inventory(
-                &mut provider(&endpoint),
+                &mut provider(&endpoint, Media::Anime),
                 &mut storage,
                 "100",
                 Mode::Full,
@@ -264,7 +265,7 @@ fn incomplete_duplicate_invalid_and_empty_inventories_fail_closed() {
         );
         handle.join().unwrap();
     }
-    let mut source = provider("http://127.0.0.1:1");
+    let mut source = provider("http://127.0.0.1:1", Media::Anime);
     assert!(
         discover_inventory(
             &mut source,
@@ -285,7 +286,7 @@ fn incremental_inventory_discovers_backdated_additions_and_confirms_absences() {
     let mut storage =
         PostgresStore::connect(database.url.as_str(), "net.myanimelist", &["anime"]).unwrap();
     let options = SyncOptions::default();
-    let mut detailed = batch(&[1, 2]);
+    let mut detailed = batch("anime", &[1, 2]);
     let full = &mut detailed["data"][0]["full"];
     full["score"] = json!(9);
     let images = json!({"jpg":{"image_url":"https://example.test/image.jpg"}});
@@ -301,7 +302,7 @@ fn incremental_inventory_discovers_backdated_additions_and_confirms_absences() {
         reply("/anime/bulk?ids=", detailed),
     ]);
     let first = sync(
-        &mut provider(&endpoint),
+        &mut provider(&endpoint, Media::Anime),
         &mut storage,
         options,
         100,
@@ -313,12 +314,12 @@ fn incremental_inventory_discovers_backdated_additions_and_confirms_absences() {
     let (endpoint, handle) = server(vec![
         reply(ANIME_IDS, catalogue(&[1, 3], &[])),
         reply("updated_at=0", inventory(&[])),
-        reply("/anime/bulk?ids=", missing_in_batch(&[3], &[2])),
-        reply("/anime/bulk?ids=2&", missing_in_batch(&[], &[2])),
+        reply("/anime/bulk?ids=", missing_in_batch("anime", &[3], &[2])),
+        reply("/anime/bulk?ids=2&", missing_in_batch("anime", &[], &[2])),
         missing_detail("/anime/2/full HTTP"),
     ]);
     let incremental = sync(
-        &mut provider(&endpoint),
+        &mut provider(&endpoint, Media::Anime),
         &mut storage,
         options,
         200,
@@ -342,14 +343,14 @@ fn incremental_inventory_discovers_backdated_additions_and_confirms_absences() {
 #[test]
 fn scheduled_refresh_metrics_count_changes_not_signaled_by_the_feed() {
     let (_database, mut store) = inventory_store(&["anime"]);
-    let mut baseline = batch(&[1, 2]);
+    let mut baseline = batch("anime", &[1, 2]);
     baseline["data"][0]["episodes"] = json!([{"mal_id":1,"title":"Original"}]);
     let (endpoint, handle) = server(vec![
         reply(ANIME_IDS, catalogue(&[1, 2], &[])),
         reply("/anime/bulk?ids=1%2C2&", baseline.clone()),
     ]);
     sync(
-        &mut provider(&endpoint),
+        &mut provider(&endpoint, Media::Anime),
         &mut store,
         SyncOptions::default(),
         100,
@@ -364,7 +365,7 @@ fn scheduled_refresh_metrics_count_changes_not_signaled_by_the_feed() {
         reply("/anime/bulk?ids=1%2C2&", baseline),
     ]);
     let run = sync(
-        &mut provider(&endpoint),
+        &mut provider(&endpoint, Media::Anime),
         &mut store,
         SyncOptions::default(),
         100 + 30 * 86_400,
@@ -387,7 +388,7 @@ fn interrupted_bootstrap_preserves_committed_records_and_resumes() {
     let database = Database::start();
     let mut storage =
         PostgresStore::connect(database.url.as_str(), "net.myanimelist", &["anime"]).unwrap();
-    let mut details = batch(&[1, 2]);
+    let mut details = batch("anime", &[1, 2]);
     details["data"][1]["full"]["approved"] = json!(false);
     let (endpoint, handle) = server(vec![
         reply(ANIME_IDS, catalogue(&[1], &[2])),
@@ -395,7 +396,7 @@ fn interrupted_bootstrap_preserves_committed_records_and_resumes() {
     ]);
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
         sync(
-            &mut provider(&endpoint),
+            &mut provider(&endpoint, Media::Anime),
             &mut storage,
             SyncOptions::default(),
             100,
@@ -415,7 +416,7 @@ fn interrupted_bootstrap_preserves_committed_records_and_resumes() {
     handle.join().unwrap();
     let endpoint = "http://127.0.0.1:1";
     let completed = sync(
-        &mut provider(endpoint),
+        &mut provider(endpoint, Media::Anime),
         &mut storage,
         SyncOptions::default(),
         200,
@@ -435,10 +436,10 @@ fn full_reconciliation_retains_existing_records_and_only_confirms_record_404s() 
     let options = SyncOptions::default();
     let (endpoint, handle) = server(vec![
         reply(ANIME_IDS, catalogue(&[1, 2, 3], &[])),
-        reply("/anime/bulk?ids=", batch(&[1, 2, 3])),
+        reply("/anime/bulk?ids=", batch("anime", &[1, 2, 3])),
     ]);
     sync(
-        &mut provider(&endpoint),
+        &mut provider(&endpoint, Media::Anime),
         &mut storage,
         options,
         100,
@@ -448,12 +449,12 @@ fn full_reconciliation_retains_existing_records_and_only_confirms_record_404s() 
     handle.join().unwrap();
     let (endpoint, handle) = server(vec![
         reply(ANIME_IDS, catalogue(&[1], &[])),
-        reply("/anime/bulk?ids=", missing_in_batch(&[1, 2], &[3])),
-        reply("/anime/bulk?ids=3&", missing_in_batch(&[], &[3])),
+        reply("/anime/bulk?ids=", missing_in_batch("anime", &[1, 2], &[3])),
+        reply("/anime/bulk?ids=3&", missing_in_batch("anime", &[], &[3])),
         missing_detail("/anime/3/full HTTP"),
     ]);
     let full = sync(
-        &mut provider(&endpoint),
+        &mut provider(&endpoint, Media::Anime),
         &mut storage,
         SyncOptions {
             full: true,
@@ -491,12 +492,16 @@ fn full_sync_persists_batched_records() {
                     catalogue(&(1..=26).collect::<Vec<_>>(), &[])
                 }
                 1..=2 => archive(json!([]), 1, 0, false),
-                _ => batch(&detail_request(&request)),
+                _ => {
+                    let (domain, ids) = detail_request(&request);
+                    assert_eq!(domain, "anime");
+                    batch(&domain, &ids)
+                }
             };
             write_reply(&mut stream, reply("", body), "0");
         }
     });
-    let mut source = provider(&endpoint);
+    let mut source = provider(&endpoint, Media::Anime);
     let budget = source.request_counter().unwrap();
     let summary = sync(
         &mut source,

@@ -1,0 +1,49 @@
+[package]
+name = "trakkin-mappings-print"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Print mappings for Trakkin"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+source-anilist.workspace = true
+source-myanimelist.workspace = true
+trakkin-mappings-cli.workspace = true
+trakkin-mappings-source.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+trakkin-mappings-cli = { workspace = true, features = ["testing"] }
+trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
+trakkin-mappings-source = { workspace = true, features = ["testing"] }
+
+[workspace]
+
+[workspace.package]
+version = "0.0.0"
+authors = ["Elias Benbourenane"]
+edition = "2024"
+rust-version = "1.97.1"
+repository = "https://github.com/trakkin/trakkin-mappings"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1.0.104"
+serde_json = "1.0.151"
+source-anilist = { path = "../_shared/anilist" }
+source-myanimelist = { path = "../_shared/myanimelist" }
+trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "e569e4b5a2e83ed78040d8f5694d21eee09d4eab" }
+trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"

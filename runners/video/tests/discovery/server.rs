@@ -138,6 +138,8 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
     }
 
     pub(super) async fn open(&self, revision: &str, version: &str) {
+        let session = self.page("/session", &[]).await;
+        assert_eq!(session["runner"], "Video");
         let page = self
             .page("/contribute", &[("revision", revision), ("item", version)])
             .await;

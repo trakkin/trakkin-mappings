@@ -6,13 +6,17 @@ use trakkin_mappings_source::{
     testing::{Reply, reply},
 };
 
-use crate::AniList;
+use crate::{AniList, Media};
 
 pub(super) const DAY: i64 = 86_400;
 pub(super) const BOOTSTRAP_AT: i64 = 1_800_000_000;
 
+pub(super) fn manga_provider(endpoint: &str) -> AniList {
+    AniList::with_endpoint_and_interval(Media::Manga, endpoint, Duration::ZERO).unwrap()
+}
+
 pub(super) fn anime_provider(endpoint: &str) -> AniList {
-    AniList::with_endpoint_and_interval(endpoint, Duration::ZERO).unwrap()
+    AniList::with_endpoint_and_interval(Media::Anime, endpoint, Duration::ZERO).unwrap()
 }
 
 pub(super) fn latest_response(latest: u64) -> Reply {

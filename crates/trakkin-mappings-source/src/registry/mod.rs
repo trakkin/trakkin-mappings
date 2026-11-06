@@ -11,6 +11,7 @@ pub use scope::Scope;
 
 #[derive(Clone, Copy, Default)]
 pub struct Definitions {
+    runner: Option<&'static str>,
     sources: &'static [SourceDefinition],
 }
 
@@ -53,13 +54,13 @@ pub struct CatalogueOwner<'a> {
 }
 
 impl Definitions {
-    pub fn new(sources: &'static [SourceDefinition]) -> Result<Self> {
+    pub fn new(runner: Option<&'static str>, sources: &'static [SourceDefinition]) -> Result<Self> {
         let mut namespaces = BTreeSet::new();
         ensure!(
             sources.iter().all(|s| namespaces.insert(s.namespace)),
             "duplicate source namespace"
         );
-        Ok(Self { sources })
+        Ok(Self { runner, sources })
     }
 
     pub fn current() -> Self {
@@ -98,7 +99,11 @@ pub fn blocking<T: Send + 'static>(
 
 #[cfg(any(test, feature = "testing"))]
 pub fn install(sources: &'static [SourceDefinition]) {
-    FIXTURE.set(Definitions::new(sources).unwrap());
+    FIXTURE.set(Definitions::new(None, sources).unwrap());
+}
+
+pub fn runner() -> Option<&'static str> {
+    Definitions::current().runner
 }
 
 pub fn registered() -> &'static [SourceDefinition] {

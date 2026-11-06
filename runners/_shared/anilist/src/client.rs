@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use trakkin_mappings_source::http::{array, id};
 
-use crate::{AniList, IDS_PER_PAGE};
+use crate::{AniList, IDS_PER_PAGE, Media};
 
 #[derive(Debug, thiserror::Error)]
 #[error("AniList query complexity limit")]
@@ -68,7 +68,7 @@ impl AniList {
                 "\n",
                 include_str!("queries/media_fields.graphql")
             ),
-            json!({"ids":ids}),
+            json!({"type":self.media,"anime":self.media == Media::Anime,"ids":ids}),
             false,
         )?;
         let page = &response["Page"];
@@ -106,7 +106,7 @@ impl AniList {
         let response = self.query(
             "LatestId",
             include_str!("queries/latest_id.graphql"),
-            json!({}),
+            json!({"type":self.media}),
             false,
         )?;
         let record = response.get("Media").context("Missing AniList latest ID")?;
@@ -127,7 +127,7 @@ impl AniList {
                 "\n",
                 include_str!("queries/media_fields.graphql")
             ),
-            json!({"id":media_id}),
+            json!({"type":self.media,"anime":self.media == Media::Anime,"id":media_id}),
             true,
         )?;
         let record = response

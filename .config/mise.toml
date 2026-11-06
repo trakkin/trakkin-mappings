@@ -4,6 +4,7 @@ monorepo_root = true
 config_roots = ["crates", "frontend", "runners/*"]
 
 [monorepo.path_aliases]
+print = "runners/print"
 video = "runners/video"
 
 [settings]
@@ -27,7 +28,7 @@ CARGO_TARGET_DIR = "{{config_root}}/target"
 "npm:oxlint-tsgolint" = "7.0.2004"
 
 [tasks.build]
-description = "Build the mappings CLI, web app and catalog runner"
+description = "Build the mappings CLI, web app and catalog runners"
 depends = ["//...:build"]
 
 [tasks.check]

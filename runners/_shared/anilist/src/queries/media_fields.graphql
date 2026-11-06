@@ -26,15 +26,17 @@ fragment MediaFields on Media {
     month
     day
   }
-  season
-  seasonYear
-  episodes
-  duration
-  nextAiringEpisode {
+  season @include(if: $anime)
+  seasonYear @include(if: $anime)
+  episodes @include(if: $anime)
+  duration @include(if: $anime)
+  nextAiringEpisode @include(if: $anime) {
     id
     episode
     airingAt
   }
+  chapters @skip(if: $anime)
+  volumes @skip(if: $anime)
   countryOfOrigin
   source
   genres

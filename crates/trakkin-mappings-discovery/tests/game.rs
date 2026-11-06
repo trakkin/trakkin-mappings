@@ -112,7 +112,7 @@ classes = ["game"]
     )?;
     let database = Database::start();
     let url = database.url.as_str();
-    let definitions = Definitions::new(&SOURCES)?;
+    let definitions = Definitions::new(Some("games"), &SOURCES)?;
     definitions.run(|| -> Result<()> {
         for source in &SOURCES {
             let mut store = PostgresStore::connect(url, source.namespace, source.domains)?;

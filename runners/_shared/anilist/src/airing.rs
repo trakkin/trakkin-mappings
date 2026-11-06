@@ -11,7 +11,7 @@ use trakkin_mappings_source::{
     storage::Entry,
 };
 
-use crate::{AniList, client::QueryComplexity};
+use crate::{AniList, Media, client::QueryComplexity};
 
 const AIRING_EVIDENCE_BATCH: usize = 10;
 const AIRING_EVIDENCE_PAGE_SIZE: usize = 50;
@@ -51,6 +51,12 @@ impl AniList {
         &mut self,
         records: BTreeMap<u64, Value>,
     ) -> BTreeMap<u64, ObservedRecord> {
+        if self.media == Media::Manga {
+            return records
+                .into_iter()
+                .map(|(id, payload)| (id, payload.into()))
+                .collect();
+        }
         let mut records: BTreeMap<_, _> = records
             .into_iter()
             .map(|(id, payload)| {

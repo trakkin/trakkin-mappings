@@ -8,12 +8,13 @@ use trakkin_mappings_source::{
     testing::{self, Database, Reply, reply},
 };
 
-use crate::MyAnimeList;
+use crate::{Media, MyAnimeList};
 
 pub(super) const ANIME_IDS: &str = "/anime/ids?unapproved=true&include=approved";
 
-pub(super) fn provider(endpoint: &str) -> MyAnimeList {
-    MyAnimeList::with_endpoint_and_interval("fixture-server-key", endpoint, Duration::ZERO).unwrap()
+pub(super) fn provider(endpoint: &str, media: Media) -> MyAnimeList {
+    MyAnimeList::with_endpoint_and_interval("fixture-server-key", endpoint, media, Duration::ZERO)
+        .unwrap()
 }
 
 pub(super) fn inventory_store(domains: &[&str]) -> (Database, PostgresStore) {
@@ -84,17 +85,23 @@ pub(super) fn record(identifier: u64) -> Value {
     json!({"data":{"mal_id":identifier,"title":format!("Title {identifier}"),"approved":true,"type":"TV","episodes":12,"relations":[]}})
 }
 
-pub(super) fn batch(identifiers: &[u64]) -> Value {
+pub(super) fn batch(domain: &str, identifiers: &[u64]) -> Value {
     let rows: Vec<_> = identifiers
         .iter()
         .map(|&identifier| {
-            json!({"mal_id":identifier, "full":record(identifier)["data"], "episodes":[]})
+            let mut row = json!({"mal_id":identifier, "full":record(identifier)["data"]});
+            if domain == "anime" {
+                row["episodes"] = json!([]);
+            } else {
+                row["full"] = json!({"mal_id":identifier,"title":format!("Title {identifier}"),"approved":true,"type":"Manga","chapters":12,"volumes":2,"relations":[]});
+            }
+            row
         })
         .collect();
     json!({"data":rows, "missing_ids":[]})
 }
 
-pub(super) fn detail_request(request: &str) -> Vec<u64> {
+pub(super) fn detail_request(request: &str) -> (String, Vec<u64>) {
     assert!(request.contains("x-server-key: fixture-server-key\r\n"));
     let target = request
         .lines()
@@ -105,20 +112,29 @@ pub(super) fn detail_request(request: &str) -> Vec<u64> {
         .unwrap();
     let url = reqwest::Url::parse(&format!("http://fixture{target}")).unwrap();
     let segments: Vec<_> = url.path_segments().unwrap().collect();
-    assert_eq!(segments, ["anime", "bulk"]);
+    assert_eq!(segments.len(), 2);
+    assert_eq!(segments[1], "bulk");
+    let domain = segments[0];
     let query: std::collections::BTreeMap<_, _> = url.query_pairs().into_owned().collect();
     assert_eq!(query.len(), 2);
-    assert_eq!(query["include"], "full,episodes");
+    assert_eq!(
+        query["include"],
+        if domain == "anime" {
+            "full,episodes"
+        } else {
+            "full"
+        }
+    );
     let identifiers: Vec<_> = query["ids"]
         .split(',')
         .map(|id| id.parse().unwrap())
         .collect();
     assert!((1..=25).contains(&identifiers.len()));
-    identifiers
+    (domain.into(), identifiers)
 }
 
-pub(super) fn missing_in_batch(present: &[u64], missing: &[u64]) -> Value {
-    let mut response = batch(present);
+pub(super) fn missing_in_batch(domain: &str, present: &[u64], missing: &[u64]) -> Value {
+    let mut response = batch(domain, present);
     response["missing_ids"] = json!(missing);
     response
 }

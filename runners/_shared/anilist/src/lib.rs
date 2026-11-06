@@ -35,21 +35,33 @@ pub const ANIME: SourceDefinition = SourceDefinition {
     }),
     domains: CATALOGUE.domains,
     catalogues: &[CATALOGUE],
-    open: |catalogue| {
-        ensure!(catalogue == CATALOGUE, "Invalid AniList catalogue");
-        Ok(Box::new(AniList::new()?))
-    },
+    open: |catalogue| Media::Anime.open(catalogue),
     record_key: |kind, id| {
         let key = numeric_key(kind, id)?;
         media_id(&key)?;
         Ok(key)
     },
-    projection: &projection::NativeProjection,
+    projection: &Media::Anime,
     projection_id: "anime",
     projection_revision: 1,
 };
 
+pub const MANGA: SourceDefinition = SourceDefinition {
+    open: |catalogue| Media::Manga.open(catalogue),
+    projection: &Media::Manga,
+    projection_id: "manga",
+    ..ANIME
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+enum Media {
+    Anime,
+    Manga,
+}
+
 struct AniList {
+    media: Media,
     clock: fn() -> i64,
     http: Http,
     endpoint: String,
@@ -86,10 +98,20 @@ struct CatalogueCursor {
     through: u64,
 }
 
+impl Media {
+    fn open(self, catalogue: Catalogue) -> Result<Box<dyn Source>> {
+        ensure!(catalogue == CATALOGUE, "Invalid AniList catalogue");
+        Ok(Box::new(AniList::new(self)?))
+    }
+}
+
 impl AniList {
-    fn new() -> Result<Self> {
-        let mut provider =
-            Self::with_endpoint_and_interval("https://graphql.anilist.co", Duration::from_secs(2))?;
+    fn new(media: Media) -> Result<Self> {
+        let mut provider = Self::with_endpoint_and_interval(
+            media,
+            "https://graphql.anilist.co",
+            Duration::from_secs(2),
+        )?;
         match std::env::var(RECONCILIATION_DAYS_ENV) {
             Ok(value) => {
                 provider = provider.with_reconciliation_days(
@@ -133,8 +155,13 @@ impl AniList {
         Ok(self)
     }
 
-    fn with_endpoint_and_interval(endpoint: &str, interval: Duration) -> Result<Self> {
+    fn with_endpoint_and_interval(
+        media: Media,
+        endpoint: &str,
+        interval: Duration,
+    ) -> Result<Self> {
         Ok(Self {
+            media,
             clock: || chrono::Utc::now().timestamp(),
             http: Http::new(interval)?,
             endpoint: endpoint.into(),
@@ -238,13 +265,19 @@ impl Source for AniList {
         metadata: &mut Value,
     ) -> (RefreshPolicy, SupplementalOutcome) {
         let refresh = self.record_refresh_policy(key, payload);
-        if payload["status"] == "RELEASING" && payload["type"] == "ANIME" {
+        if self.media == Media::Anime
+            && payload["status"] == "RELEASING"
+            && payload["type"] == "ANIME"
+        {
             return airing::prepare(refresh, payload, previous, metadata);
         }
         (refresh, SupplementalOutcome::None)
     }
 
     fn same_primary_payload(&self, previous: &Value, current: &Value) -> bool {
+        if self.media == Media::Manga {
+            return previous == current;
+        }
         let (Some(previous), Some(current)) = (previous.as_object(), current.as_object()) else {
             return false;
         };

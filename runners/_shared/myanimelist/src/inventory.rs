@@ -12,7 +12,7 @@ use trakkin_mappings_source::{
     },
 };
 
-use crate::{CATALOGUE, MyAnimeList, details::native_metadata, parse_key};
+use crate::{MyAnimeList, details::native_metadata, parse_key};
 
 const UPDATE_OVERLAP_SECONDS: i64 = 7 * 86_400;
 const PAGE_SIZE: usize = 500;
@@ -90,7 +90,7 @@ impl InventorySnapshot {
                 })
             }),
             should_acquire: &|entry, local| {
-                let identifier = parse_key(&entry.key)?;
+                let identifier = parse_key(&entry.key, domain)?;
                 if mode == Mode::Full {
                     return Ok(Some("catalogue"));
                 }
@@ -230,7 +230,7 @@ impl MyAnimeList {
                     .context("Missing Tenrai archive pagination")?;
                 for entry in entries {
                     let identifier = id(entry, "mal_id")?;
-                    let record = native_metadata(entry.clone(), identifier, status)?;
+                    let record = native_metadata(self.media, entry.clone(), identifier, status)?;
                     remaining = remaining
                         .checked_sub(record.to_string().len())
                         .context("Tenrai archive exceeds the aggregate byte limit")?;
@@ -295,12 +295,12 @@ impl InventoryDiscovery for MyAnimeList {
             until >= 0 && watermark.is_none_or(|head| (0..=until).contains(&head)),
             "Invalid Tenrai acquisition timestamp"
         );
-        let domain = CATALOGUE.root;
+        let domain = self.media.domain();
         let after = if cursor.is_null() {
             None
         } else {
             let key = cursor.as_str().context("Invalid saved Tenrai cursor")?;
-            parse_key(key).context("Invalid saved Tenrai cursor")?;
+            parse_key(key, domain).context("Invalid saved Tenrai cursor")?;
             Some(key)
         };
         if !inventory.ready(domain)? {
@@ -352,7 +352,7 @@ mod tests {
     use trakkin_mappings_source::{Discovery, Source};
 
     use super::*;
-    use crate::details::bulk_records;
+    use crate::{Media, details::bulk_records};
 
     const DOMAIN: &str = "anime";
 
@@ -404,31 +404,36 @@ mod tests {
             "TRAKKIN_MAPPINGS_SOURCE_TENRAI_SERVER_KEY",
         )
         .unwrap();
-        let provider = MyAnimeList::new(&key).unwrap();
-        provider.runtime.block_on(async {
-            let live = provider.live_inventory(DOMAIN).await.unwrap();
-            let unapproved: Vec<_> = live
-                .iter()
-                .filter_map(|(&id, &status)| (status == CatalogueStatus::Unapproved).then_some(id))
-                .take(3)
-                .collect();
-            assert!(
-                !unapproved.is_empty(),
-                "the catalogue included no unapproved IDs"
-            );
-            let response = provider.bulk(&unapproved).await.unwrap();
-            let details = bulk_records(response, &unapproved).unwrap();
-            assert!(
-                details
-                    .values()
-                    .any(|row| row.as_ref().is_some_and(|row| row["approved"] == false))
-            );
-        });
+        for media in [Media::Anime, Media::Manga] {
+            let provider = MyAnimeList::new(&key, media).unwrap();
+            let domain = media.domain();
+            provider.runtime.block_on(async {
+                let live = provider.live_inventory(domain).await.unwrap();
+                let unapproved: Vec<_> = live
+                    .iter()
+                    .filter_map(|(&id, &status)| {
+                        (status == CatalogueStatus::Unapproved).then_some(id)
+                    })
+                    .take(3)
+                    .collect();
+                assert!(
+                    !unapproved.is_empty(),
+                    "{domain} catalogue included no unapproved IDs"
+                );
+                let response = provider.bulk(&unapproved).await.unwrap();
+                let details = bulk_records(media, response, &unapproved).unwrap();
+                assert!(
+                    details
+                        .values()
+                        .any(|row| row.as_ref().is_some_and(|row| row["approved"] == false))
+                );
+            });
+        }
     }
 
     #[test]
     fn discover_inventory_resumes_from_persisted_entries_without_network() {
-        let mut provider = MyAnimeList::new("fixture").unwrap();
+        let mut provider = MyAnimeList::new("fixture", Media::Anime).unwrap();
         let cursor = json!(format!("{DOMAIN}:1"));
         let page = provider
             .inventory_discovery()
@@ -459,7 +464,7 @@ mod tests {
 
     #[test]
     fn discover_inventory_rejects_a_missing_resume_snapshot_and_invalid_positions() {
-        let mut provider = MyAnimeList::new("fixture").unwrap();
+        let mut provider = MyAnimeList::new("fixture", Media::Anime).unwrap();
         let mut inventory = Missing::default();
         for after in ["other:1", "anime:01", "anime:1"] {
             provider

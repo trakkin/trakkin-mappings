@@ -8,9 +8,9 @@ use trakkin_mappings_source::{
     storage::{ObservationReader, Record},
 };
 
-pub(super) struct NativeProjection;
+use crate::Media;
 
-impl Projection for NativeProjection {
+impl Projection for Media {
     fn describe<'a>(
         &self,
         obs: &mut Observation<'a>,
@@ -39,50 +39,70 @@ impl Projection for NativeProjection {
         obs.year = payload["startDate"]["year"].as_u64();
         obs.first_date = date("startDate");
         obs.last_date = date("endDate");
-        if obs.kind == Some("ANIME") {
-            obs.number("episode_duration_minutes", &payload["duration"]);
-            obs.source_url = Some(format!("https://anilist.co/anime/{id}"));
-            obs.add_count("episode", payload["episodes"].as_u64());
-            if obs.status == Some("RELEASING") {
-                let prefix = obs.metadata["airing_prefix"]
-                    .as_u64()
-                    .and_then(NonZeroU64::new);
-                obs.released = match (prefix, obs.metadata["airing_evidence"].as_str()) {
-                    (Some(units), Some("historical")) => Some(Released::Historical {
-                        units,
-                        revision: obs.metadata["airing_evidence_revision"].as_i64(),
-                    }),
-                    (Some(units), _) => Some(Released::Observed {
-                        units,
-                        revision: obs.revision,
-                    }),
-                    (None, Some("unavailable")) => Some(Released::Unavailable),
-                    (None, _) => None,
-                };
+        let native_kind = match (self, obs.kind) {
+            (Self::Manga, Some("MANGA")) => {
+                obs.source_url = Some(format!("https://anilist.co/manga/{id}"));
+                obs.add_count("chapter", payload["chapters"].as_u64());
+                obs.add_count("volume", payload["volumes"].as_u64());
+                if let Some(format) = payload["format"].as_str() {
+                    obs.fact(
+                        "tags",
+                        vec![if format == "NOVEL" { "prose" } else { "comic" }],
+                    );
+                }
+                Some("manga")
             }
-            obs.fact("tags", vec!["animation"]);
-            if let Some(id) = payload["idMal"].as_u64().filter(|&id| id > 0) {
-                obs.add_link(&format!("net.myanimelist://anime/{id}"), "idMal");
+            (Self::Anime, Some("ANIME")) => {
+                obs.number("episode_duration_minutes", &payload["duration"]);
+                obs.source_url = Some(format!("https://anilist.co/anime/{id}"));
+                obs.add_count("episode", payload["episodes"].as_u64());
+                if obs.status == Some("RELEASING") {
+                    let prefix = obs.metadata["airing_prefix"]
+                        .as_u64()
+                        .and_then(NonZeroU64::new);
+                    obs.released = match (prefix, obs.metadata["airing_evidence"].as_str()) {
+                        (Some(units), Some("historical")) => Some(Released::Historical {
+                            units,
+                            revision: obs.metadata["airing_evidence_revision"].as_i64(),
+                        }),
+                        (Some(units), _) => Some(Released::Observed {
+                            units,
+                            revision: obs.revision,
+                        }),
+                        (None, Some("unavailable")) => Some(Released::Unavailable),
+                        (None, _) => None,
+                    };
+                }
+                obs.fact("tags", vec!["animation"]);
+                Some("anime")
             }
+            _ => None,
+        };
+        if let (Some(kind), Some(id)) =
+            (native_kind, payload["idMal"].as_u64().filter(|&id| id > 0))
+        {
+            obs.add_link(&format!("net.myanimelist://{kind}/{id}"), "idMal");
         }
-        for link in payload["externalLinks"].as_array().into_iter().flatten() {
-            let Some(url) = link["url"]
-                .as_str()
-                .and_then(|url| url::Url::parse(url).ok())
-            else {
-                continue;
-            };
-            if matches!(url.scheme(), "http" | "https")
-                && matches!(url.host_str(), Some("imdb.com" | "www.imdb.com"))
-                && url.username().is_empty()
-                && url.password().is_none()
-                && let Some(id) = url
-                    .path()
-                    .strip_prefix("/title/")
-                    .and_then(|path| path.split('/').next())
-                    .and_then(source_imdb::title)
-            {
-                obs.add_link(&id, "externalLinks");
+        if *self == Self::Anime {
+            for link in payload["externalLinks"].as_array().into_iter().flatten() {
+                let Some(url) = link["url"]
+                    .as_str()
+                    .and_then(|url| url::Url::parse(url).ok())
+                else {
+                    continue;
+                };
+                if matches!(url.scheme(), "http" | "https")
+                    && matches!(url.host_str(), Some("imdb.com" | "www.imdb.com"))
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && let Some(id) = url
+                        .path()
+                        .strip_prefix("/title/")
+                        .and_then(|path| path.split('/').next())
+                        .and_then(source_imdb::title)
+                {
+                    obs.add_link(&id, "externalLinks");
+                }
             }
         }
         let title = &payload["title"];
@@ -123,19 +143,30 @@ impl Projection for NativeProjection {
     }
 
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
-        (kind == "ANIME").then(|| "video".parse().unwrap())
+        match (self, kind) {
+            (Self::Anime, "ANIME") => "video".parse().ok(),
+            (Self::Manga, "MANGA") => "print".parse().ok(),
+            _ => None,
+        }
     }
 
     fn targets(&self, kind: &str) -> &'static [&'static str] {
-        match kind {
-            "ANIME" => &["episode"],
+        match (self, kind) {
+            (Self::Anime, "ANIME") => &["episode"],
+            (Self::Manga, "MANGA") => &["chapter", "volume"],
             _ => &[],
         }
     }
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
-        matches!((kind, target), ("ANIME" | "media", "episode")).then_some(TargetDescriptor {
-            dimensions: &[("episode", DimensionRole::Ordinal)],
+        let dimensions: &'static [(&str, DimensionRole)] = match (self, kind, target) {
+            (Self::Manga, "MANGA" | "media", "chapter") => &[("chapter", DimensionRole::Ordinal)],
+            (Self::Manga, "MANGA" | "media", "volume") => &[("volume", DimensionRole::Ordinal)],
+            (Self::Anime, "ANIME" | "media", "episode") => &[("episode", DimensionRole::Ordinal)],
+            _ => return None,
+        };
+        Some(TargetDescriptor {
+            dimensions,
             comparable: true,
             views: &[],
             extras: &[],
@@ -143,7 +174,7 @@ impl Projection for NativeProjection {
     }
 
     fn observed_count(&self, obs: &Observation<'_>, record: &Record, target: &str) -> Option<u64> {
-        if obs.status == Some("RELEASING") {
+        if target == "episode" && obs.status == Some("RELEASING") {
             let count = match obs.released.and_then(Released::units) {
                 Some(units) => units,
                 None => record.payload["nextAiringEpisode"]["episode"]
@@ -178,34 +209,43 @@ impl Projection for NativeProjection {
             .observed_count(obs, record, target.as_str())
             .unwrap_or_default();
         let mut units = sequence(target, count)?;
-        let duration = payload["duration"].as_u64().and_then(|n| n.checked_mul(60));
-        for unit in &mut units {
-            unit.details.duration_seconds = duration;
-        }
-        for episode in payload["airingSchedule"]["nodes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            if let Some(unit) = episode["episode"]
-                .as_u64()
-                .and_then(|n| n.checked_sub(1))
-                .and_then(|n| units.get_mut(n as usize))
+        if target.as_str() == "episode" {
+            let duration = payload["duration"].as_u64().and_then(|n| n.checked_mul(60));
+            for unit in &mut units {
+                unit.details.duration_seconds = duration;
+            }
+            for episode in payload["airingSchedule"]["nodes"]
+                .as_array()
+                .into_iter()
+                .flatten()
             {
-                unit.details.date = episode["airingAt"]
-                    .as_i64()
-                    .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-                    .map(|date| date.date_naive().to_string());
+                if let Some(unit) = episode["episode"]
+                    .as_u64()
+                    .and_then(|n| n.checked_sub(1))
+                    .and_then(|n| units.get_mut(n as usize))
+                {
+                    unit.details.date = episode["airingAt"]
+                        .as_i64()
+                        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+                        .map(|date| date.date_naive().to_string());
+                }
             }
         }
         Ok((complete, units))
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
-        vec![(
-            "media:1",
-            serde_json::json!({"id":1,"type":"ANIME","status":"RELEASING","episodes":12,"nextAiringEpisode":{"episode":5},"airingSchedule":{"nodes":[{"id":4,"episode":4,"airingAt":12345678}]},"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":2}}]}}),
-            Value::Null,
-        )]
+        match self {
+            Self::Anime => vec![(
+                "media:1",
+                serde_json::json!({"id":1,"type":"ANIME","status":"RELEASING","episodes":12,"nextAiringEpisode":{"episode":5},"airingSchedule":{"nodes":[{"id":4,"episode":4,"airingAt":12345678}]},"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":2}}]}}),
+                Value::Null,
+            )],
+            Self::Manga => vec![(
+                "media:2",
+                serde_json::json!({"id":2,"type":"MANGA","status":"FINISHED","chapters":5,"volumes":2}),
+                Value::Null,
+            )],
+        }
     }
 }

@@ -22,8 +22,8 @@ fn projection_identity_is_scoped_to_the_source_variant_domains_and_revision() {
 
 #[test]
 fn independent_definitions_do_not_leak_into_another_run() {
-    let chosen = Definitions::new(&SOURCES[..1]).unwrap();
-    let other = Definitions::new(&SOURCES[1..]).unwrap();
+    let chosen = Definitions::new(Some("left"), &SOURCES[..1]).unwrap();
+    let other = Definitions::new(Some("right"), &SOURCES[1..]).unwrap();
     chosen.run(|| {
         assert_eq!(registered().len(), 1);
         other.run(|| {

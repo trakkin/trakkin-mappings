@@ -12,7 +12,7 @@ use trakkin_mappings_source::{
 
 use super::fixtures::{
     BOOTSTRAP_AT, DAY, airing_evidence, airing_response, anime_provider, latest_response,
-    media_response,
+    manga_provider, media_response,
 };
 use crate::AniList;
 
@@ -571,7 +571,7 @@ fn cached_full_discovery_still_confirms_deletions_during_reconciliation() {
 
 #[test]
 fn maintenance_rechecks_only_records_whose_refresh_is_due() {
-    install(&[crate::ANIME]);
+    install(&[crate::MANGA]);
     let database = Database::start();
     let mut store = PostgresStore::connect(
         database.url.as_str(),
@@ -579,14 +579,14 @@ fn maintenance_rechecks_only_records_whose_refresh_is_due() {
         crate::CATALOGUE.domains,
     )
     .unwrap();
-    let mut anime = json!({"id":1,"status":"RELEASING","episodes":9});
+    let mut manga = json!({"id":1,"type":"MANGA","status":"RELEASING","chapters":9});
     let (endpoint, handle) = server(vec![
         latest_response(5),
         reply(
             "\"ids\":[1,2,3,4,5]",
             media_response(&[
-                anime.clone(),
-                json!({"id":2,"status":"FINISHED"}),
+                manga.clone(),
+                json!({"id":2,"type":"MANGA","status":"FINISHED"}),
                 json!({"id":3,"status":"FINISHED"}),
                 json!({"id":4,"status":"NOT_YET_RELEASED"}),
                 json!({"id":5,"status":"HIATUS"}),
@@ -594,7 +594,7 @@ fn maintenance_rechecks_only_records_whose_refresh_is_due() {
         ),
     ]);
     sync(
-        &mut anime_provider(&endpoint),
+        &mut manga_provider(&endpoint),
         &mut store,
         SyncOptions::default(),
         BOOTSTRAP_AT,
@@ -605,14 +605,13 @@ fn maintenance_rechecks_only_records_whose_refresh_is_due() {
 
     let now = BOOTSTRAP_AT + 7 * DAY;
     postpone_rolling(&mut store, now);
-    anime["episodes"] = json!(10);
+    manga["chapters"] = json!(10);
     let (endpoint, handle) = server(vec![
         latest_response(5),
-        reply("AiringSchedules", airing_response(false, vec![])),
-        reply("\"ids\":[1]", media_response(&[anime])),
+        reply("\"ids\":[1]", media_response(&[manga])),
     ]);
     let summary = sync(
-        &mut anime_provider(&endpoint),
+        &mut manga_provider(&endpoint),
         &mut store,
         SyncOptions::default(),
         now,
@@ -620,12 +619,12 @@ fn maintenance_rechecks_only_records_whose_refresh_is_due() {
     )
     .unwrap();
     handle.join().unwrap();
-    assert_eq!(summary.report.requests, 3);
+    assert_eq!(summary.report.requests, 2);
     assert_eq!(summary.report.discovered, 0);
     assert_eq!(summary.report.fetched, 1);
     assert_eq!(summary.report.changed, 1);
     assert_eq!(
-        store.get("media:1").unwrap().unwrap().payload["episodes"],
+        store.get("media:1").unwrap().unwrap().payload["chapters"],
         10
     );
     assert_eq!(store.state().unwrap()["provider"]["after"], 5);

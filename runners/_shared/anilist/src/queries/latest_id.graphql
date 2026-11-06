@@ -1,5 +1,5 @@
-query LatestId {
-  Media(type: ANIME, sort: ID_DESC) {
+query LatestId($type: MediaType!) {
+  Media(type: $type, sort: ID_DESC) {
     id
   }
 }

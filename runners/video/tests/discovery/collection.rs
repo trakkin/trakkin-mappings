@@ -453,12 +453,25 @@ SET projections = jsonb_set(projections, '{co.anilist}', to_jsonb($1::text))
     assert!(record.record.metadata().annotation(DISCOVERED).is_none());
     git(directory, &["reset", "--quiet", "--hard"]);
     let manifest = fs::read_to_string(directory.join("manifest.toml")).unwrap();
-    fixture.write(
-        "manifest.toml",
-        manifest.replace(r#"classes = ["video"]"#, r#"classes = ["game"]"#),
+    let scoped = |classes: &str| {
+        fixture.write(
+            "manifest.toml",
+            manifest.replace(r#"classes = ["video", "print"]"#, classes),
+        );
+        fixture.commit();
+        cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
+    };
+    scoped(r#"classes = ["print"]"#);
+    let proposed = cli(&["discovery", "propose"]);
+    assert!(
+        proposed["accepted"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|accepted| accepted["count"] == 0),
+        "{proposed}"
     );
-    fixture.commit();
-    cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
+    scoped(r#"classes = ["game"]"#);
     let external = cli(&["discovery", "propose"]);
     assert_eq!(external["items"], 0);
 }

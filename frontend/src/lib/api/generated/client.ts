@@ -456,6 +456,7 @@ export interface SessionAccount {
 
 export interface Session {
   account: SessionAccount | null;
+  runner: string | null;
   sign_in: boolean;
 }
 

@@ -33,15 +33,16 @@ fn initialize_collection(fixture: &Repository) -> String {
         r#"version = 1
 instance = "fixture"
 licenses = ["CC0-1.0"]
-classes = ["video"]
+classes = ["video", "print"]
 [namespaces]
 a = {}
 b = {}
 [namespaces."co.anilist".references]
-'media/[0-9]+' = { episode = ["episode"] }
+'media/[0-9]+' = { episode = ["episode"], chapter = ["chapter"], volume = ["volume"] }
 
 [namespaces."net.myanimelist".references]
 'anime/[0-9]+' = { episode = ["episode"] }
+'manga/[0-9]+' = { chapter = ["chapter"], volume = ["volume"] }
 
 [namespaces."org.themoviedb".references]
 '(movie|episode)/[0-9]+' = {}

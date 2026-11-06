@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{Discovered, FetchRequest, ObservedRecord, Page, RefreshPolicy};
 
-use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, RollingCursor, RollingState, media_id};
+use crate::{AniList, CatalogueCursor, IDS_PER_PAGE, Media, RollingCursor, RollingState, media_id};
 
 const CATALOGUE_ID_WINDOW: u64 = 5_000;
 const MAX_ROLLING_IDS_PER_DAY: u64 = 50_000;
@@ -37,7 +37,10 @@ impl AniList {
             after: self.checkpoint.after,
             through: self.latest_id()?,
         };
-        let changes = self.airing_changes(watermark, until, cursor.after)?;
+        let changes = match self.media {
+            Media::Anime => self.airing_changes(watermark, until, cursor.after)?,
+            Media::Manga => Vec::new(),
+        };
         Ok(Page {
             changes,
             next: if cursor.after < cursor.through {

@@ -5,14 +5,19 @@ use trakkin_mappings_source::{
 
 #[test]
 fn source_pages_use_the_media_id_instead_of_the_supplied_link() {
-    install(&[source_anilist::ANIME]);
     let reference = "co.anilist://media/4".parse().unwrap();
-    let raw = record(
-        "media:4",
-        json!({"id": 4, "type": "ANIME", "siteUrl": "https://example.invalid"}),
-    );
-    let page = Observation::project(&reference, &raw).unwrap().source_url;
-    assert_eq!(page.as_deref(), Some("https://anilist.co/anime/4"));
+    for (sources, kind) in [
+        (&[source_anilist::ANIME], "anime"),
+        (&[source_anilist::MANGA], "manga"),
+    ] {
+        install(sources);
+        let raw = record(
+            "media:4",
+            json!({"id": 4, "type": kind.to_uppercase(), "siteUrl": "https://example.invalid"}),
+        );
+        let page = Observation::project(&reference, &raw).unwrap().source_url;
+        assert_eq!(page, Some(format!("https://anilist.co/{kind}/4")));
+    }
 }
 
 #[test]

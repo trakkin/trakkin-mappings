@@ -96,8 +96,8 @@ afterNavigate(({ from, to, type }) => {
 {/snippet}
 
 <WorkspaceShell
-  brand={{ icon, name: "Trakkin", section: "Mappings", href: root, loading: !!navigating.to }}
-  formatTitle={(title) => [title, "Trakkin Mappings"].filter(Boolean).join(" \u00b7 ")}
+  brand={{ icon, name: "Trakkin", section: "Mappings", href: root, detail: session.runner, loading: !!navigating.to }}
+  formatTitle={(title) => [session.runner, title, "Trakkin Mappings"].filter(Boolean).join(" \u00b7 ")}
   {navigation}
   {current}
   onnavigate={(href) => void goto(href)}

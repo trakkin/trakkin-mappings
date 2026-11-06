@@ -6,9 +6,9 @@ use trakkin_mappings_source::{
     storage::{ObservationReader, Record},
 };
 
-pub(super) struct NativeProjection;
+use crate::Media;
 
-impl Projection for NativeProjection {
+impl Projection for Media {
     fn describe<'a>(
         &self,
         obs: &mut Observation<'a>,
@@ -25,7 +25,10 @@ impl Projection for NativeProjection {
             .flat_map(|size| [&images["webp"][size], &images["jpg"][size]])
             .filter_map(Value::as_str)
             .find_map(public_https_url);
-        let dates = &payload["aired"];
+        let dates = match self {
+            Self::Anime => &payload["aired"],
+            Self::Manga => &payload["published"],
+        };
         obs.year = payload["year"].as_u64().or_else(|| year(&dates["from"]));
         obs.first_date = dates["from"]
             .as_str()
@@ -35,8 +38,23 @@ impl Projection for NativeProjection {
             .as_str()
             .and_then(|s| s.get(..10))
             .map(str::to_owned);
-        obs.add_count("episode", payload["episodes"].as_u64());
-        obs.fact("tags", vec!["animation"]);
+        match self {
+            Self::Anime => {
+                obs.add_count("episode", payload["episodes"].as_u64());
+                obs.fact("tags", vec!["animation"]);
+            }
+            Self::Manga => {
+                obs.add_count("chapter", payload["chapters"].as_u64());
+                obs.add_count("volume", payload["volumes"].as_u64());
+                if let Some(format) = payload["type"].as_str() {
+                    let tag = match format {
+                        "Light Novel" | "Novel" => "prose",
+                        _ => "comic",
+                    };
+                    obs.fact("tags", vec![tag]);
+                }
+            }
+        }
         obs.title("title", TitleKind::Romanized, payload["title"].as_str());
         obs.title(
             "title_english",
@@ -76,19 +94,30 @@ impl Projection for NativeProjection {
     }
 
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
-        (kind == "anime").then(|| "video".parse().unwrap())
+        match (self, kind) {
+            (Self::Anime, "anime") => "video".parse().ok(),
+            (Self::Manga, "manga") => "print".parse().ok(),
+            _ => None,
+        }
     }
 
     fn targets(&self, kind: &str) -> &'static [&'static str] {
-        match kind {
-            "anime" => &["episode"],
+        match (self, kind) {
+            (Self::Anime, "anime") => &["episode"],
+            (Self::Manga, "manga") => &["chapter", "volume"],
             _ => &[],
         }
     }
 
     fn target(&self, kind: &str, target: &str) -> Option<TargetDescriptor> {
-        ((kind, target) == ("anime", "episode")).then_some(TargetDescriptor {
-            dimensions: &[("episode", DimensionRole::Ordinal)],
+        let dimensions: &'static [(&str, DimensionRole)] = match (self, kind, target) {
+            (Self::Manga, "manga", "chapter") => &[("chapter", DimensionRole::Ordinal)],
+            (Self::Manga, "manga", "volume") => &[("volume", DimensionRole::Ordinal)],
+            (Self::Anime, "anime", "episode") => &[("episode", DimensionRole::Ordinal)],
+            _ => return None,
+        };
+        Some(TargetDescriptor {
+            dimensions,
             comparable: true,
             views: &[],
             extras: &[],
@@ -96,7 +125,10 @@ impl Projection for NativeProjection {
     }
 
     fn complete(&self, obs: &Observation<'_>, _target: &str) -> bool {
-        obs.status == Some("Finished Airing")
+        match self {
+            Self::Anime => obs.status == Some("Finished Airing"),
+            Self::Manga => matches!(obs.status, Some("Finished" | "Finished Publishing")),
+        }
     }
 
     fn structure(
@@ -114,35 +146,51 @@ impl Projection for NativeProjection {
             .counts
             .get(target.as_str())
             .copied()
-            .or_else(|| episodes.iter().filter_map(|e| e["mal_id"].as_u64()).max())
+            .or_else(|| {
+                (target.as_str() == "episode")
+                    .then(|| episodes.iter().filter_map(|e| e["mal_id"].as_u64()).max())
+                    .flatten()
+            })
             .unwrap_or_default();
         let mut units = sequence(target, count)?;
-        for episode in episodes {
-            let Some(id) = episode["mal_id"].as_u64() else {
-                continue;
-            };
-            if let Some(unit) = id.checked_sub(1).and_then(|n| units.get_mut(n as usize)) {
-                unit.native_id = Some(id.to_string());
-                unit.details = UnitDetails::from_fields(
-                    episode,
-                    &["title", "title_japanese", "title_romanji"],
-                    episode["aired"].as_str(),
-                    episode["duration"].as_u64(),
-                );
+        if target.as_str() == "episode" {
+            for episode in episodes {
+                let Some(id) = episode["mal_id"].as_u64() else {
+                    continue;
+                };
+                if let Some(unit) = id.checked_sub(1).and_then(|n| units.get_mut(n as usize)) {
+                    unit.native_id = Some(id.to_string());
+                    unit.details = UnitDetails::from_fields(
+                        episode,
+                        &["title", "title_japanese", "title_romanji"],
+                        episode["aired"].as_str(),
+                        episode["duration"].as_u64(),
+                    );
+                }
             }
         }
         Ok((self.complete(obs, target.as_str()), units))
     }
 
     fn structural_routes(&self, _kind: &str, record: &Record) -> Value {
-        record.payload["episode_records"].clone()
+        match self {
+            Self::Anime => record.payload["episode_records"].clone(),
+            Self::Manga => Value::Null,
+        }
     }
 
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
-        vec![(
-            "anime:1",
-            serde_json::json!({"mal_id":1,"episodes":4,"status":"Finished Airing","episode_records":[{"mal_id":3,"aired":"2027-01-02","title":"Third"}]}),
-            Value::Null,
-        )]
+        match self {
+            Self::Anime => vec![(
+                "anime:1",
+                serde_json::json!({"mal_id":1,"episodes":4,"status":"Finished Airing","episode_records":[{"mal_id":3,"aired":"2027-01-02","title":"Third"}]}),
+                Value::Null,
+            )],
+            Self::Manga => vec![(
+                "manga:2",
+                serde_json::json!({"mal_id":2,"chapters":5,"volumes":2,"status":"Finished Publishing"}),
+                Value::Null,
+            )],
+        }
     }
 }

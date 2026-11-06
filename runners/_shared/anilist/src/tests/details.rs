@@ -15,7 +15,7 @@ use super::fixtures::{
     airing_response, anime_provider, dirty_keys, discover_incremental, latest_response,
     media_response, payload,
 };
-use crate::AniList;
+use crate::{AniList, Media};
 
 #[test]
 fn each_query_and_rate_limit_retry_gets_its_own_pacing_slot() {
@@ -40,6 +40,7 @@ fn each_query_and_rate_limit_retry_gets_its_own_pacing_slot() {
             let (_, body) = request.split_once("\r\n\r\n").unwrap();
             let body: Value = serde_json::from_str(body).unwrap();
             if body["operationName"] == "MediaBatch" {
+                assert_eq!(body["variables"]["type"], "ANIME");
                 assert_eq!(body["variables"]["ids"], json!([1]));
             }
             testing::write_reply(&mut stream, reply, "0");
@@ -47,7 +48,8 @@ fn each_query_and_rate_limit_retry_gets_its_own_pacing_slot() {
     });
 
     let interval = Duration::from_millis(10);
-    let mut provider = AniList::with_endpoint_and_interval(&endpoint, interval).unwrap();
+    let mut provider =
+        AniList::with_endpoint_and_interval(Media::Anime, &endpoint, interval).unwrap();
     let started = Instant::now();
     let discovered = discover_incremental(&mut provider, 100, 200).unwrap();
     assert_eq!(dirty_keys(&discovered), vec!["media:1"]);

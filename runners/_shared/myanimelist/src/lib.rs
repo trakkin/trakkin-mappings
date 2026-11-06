@@ -16,7 +16,8 @@ use trakkin_mappings_source::{
 };
 
 const NAMESPACE: &str = "net.myanimelist";
-const CATALOGUE: Catalogue = Catalogue::new("anime", &["anime"]);
+const ANIME_CATALOGUE: Catalogue = Catalogue::new("anime", &["anime"]);
+const MANGA_CATALOGUE: Catalogue = Catalogue::new("manga", &["manga"]);
 
 pub const ANIME: SourceDefinition = SourceDefinition {
     namespace: NAMESPACE,
@@ -26,35 +27,70 @@ pub const ANIME: SourceDefinition = SourceDefinition {
         url: "https://myanimelist.net",
         note: "Data sourced through the Tenrai API.",
     }),
-    domains: CATALOGUE.domains,
-    catalogues: &[CATALOGUE],
-    open: |catalogue| {
-        ensure!(catalogue == CATALOGUE, "Invalid MyAnimeList catalogue");
-        let key = required_env("TRAKKIN_MAPPINGS_SOURCE_TENRAI_SERVER_KEY")?;
-        Ok(Box::new(MyAnimeList::new(&key)?))
-    },
+    domains: ANIME_CATALOGUE.domains,
+    catalogues: &[ANIME_CATALOGUE],
+    open: |catalogue| Media::Anime.open(catalogue),
     record_key: numeric_key,
-    projection: &projection::NativeProjection,
-    projection_id: CATALOGUE.root,
+    projection: &Media::Anime,
+    projection_id: ANIME_CATALOGUE.root,
     projection_revision: 1,
+};
+
+pub const MANGA: SourceDefinition = SourceDefinition {
+    domains: MANGA_CATALOGUE.domains,
+    catalogues: &[MANGA_CATALOGUE],
+    open: |catalogue| Media::Manga.open(catalogue),
+    projection: &Media::Manga,
+    projection_id: MANGA_CATALOGUE.root,
+    ..ANIME
 };
 
 const DETAIL_REFRESH: RefreshPolicy = RefreshPolicy::Rolling {
     interval_seconds: NonZeroU32::new(30 * 86_400).unwrap(),
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Media {
+    Anime,
+    Manga,
+}
+
 struct MyAnimeList {
     http: AsyncHttp,
     runtime: Runtime,
     endpoint: Url,
     server_key: HeaderValue,
+    media: Media,
+}
+
+impl Media {
+    fn catalogue(self) -> Catalogue {
+        match self {
+            Self::Anime => ANIME_CATALOGUE,
+            Self::Manga => MANGA_CATALOGUE,
+        }
+    }
+
+    fn domain(self) -> &'static str {
+        self.catalogue().root
+    }
+
+    fn open(self, catalogue: Catalogue) -> Result<Box<dyn Source>> {
+        ensure!(
+            self.catalogue() == catalogue,
+            "Invalid MyAnimeList catalogue"
+        );
+        let key = required_env("TRAKKIN_MAPPINGS_SOURCE_TENRAI_SERVER_KEY")?;
+        Ok(Box::new(MyAnimeList::new(&key, self)?))
+    }
 }
 
 impl MyAnimeList {
-    fn new(server_key: &str) -> Result<Self> {
+    fn new(server_key: &str, media: Media) -> Result<Self> {
         Self::with_endpoint_and_interval(
             server_key,
             "https://api.tenrai.org/v1/",
+            media,
             Duration::from_millis(250),
         )
     }
@@ -62,6 +98,7 @@ impl MyAnimeList {
     fn with_endpoint_and_interval(
         server_key: &str,
         endpoint: &str,
+        media: Media,
         interval: Duration,
     ) -> Result<Self> {
         ensure!(!server_key.trim().is_empty(), "Tenrai server key is empty");
@@ -83,17 +120,19 @@ impl MyAnimeList {
             runtime: Builder::new_current_thread().enable_all().build()?,
             endpoint,
             server_key,
+            media,
         })
     }
 }
 
 impl Source for MyAnimeList {
     fn record_domain<'a>(&self, key: &'a str) -> Option<&'a str> {
-        parse_key(key).ok().map(|_| CATALOGUE.root)
+        let domain = self.media.domain();
+        parse_key(key, domain).ok().map(|_| domain)
     }
 
     fn replication_catalogue(&self) -> Option<Catalogue> {
-        Some(CATALOGUE)
+        Some(self.media.catalogue())
     }
 
     fn source(&self) -> &str {
@@ -105,11 +144,11 @@ impl Source for MyAnimeList {
     }
 
     fn required_catalogue_domains(&self) -> Vec<&str> {
-        CATALOGUE.domains.to_vec()
+        self.media.catalogue().domains.to_vec()
     }
 
     fn refresh_policy(&self, domain: &str) -> RefreshPolicy {
-        if domain == CATALOGUE.root {
+        if domain == self.media.domain() {
             DETAIL_REFRESH
         } else {
             RefreshPolicy::OnChange
@@ -143,9 +182,9 @@ impl Source for MyAnimeList {
     }
 }
 
-fn parse_key(key: &str) -> Result<u64> {
+fn parse_key(key: &str, domain: &str) -> Result<u64> {
     let (kind, id) = key.split_once(':').context("Invalid MAL key")?;
-    ensure!(kind == CATALOGUE.root, "Unselected Tenrai fetch domain");
+    ensure!(kind == domain, "Unselected Tenrai fetch domain");
     let number = id.parse::<u64>().context("Invalid MAL ID")?;
     ensure!(number > 0 && id == number.to_string(), "Invalid MAL key");
     Ok(number)

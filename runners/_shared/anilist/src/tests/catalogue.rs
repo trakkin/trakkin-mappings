@@ -14,7 +14,7 @@ use super::fixtures::{
     airing_response, anime_provider, dirty_keys, discover_incremental, latest_response,
     media_response, payload,
 };
-use crate::{AniList, IDS_PER_PAGE};
+use crate::{AniList, IDS_PER_PAGE, Media};
 
 #[test]
 fn full_sync_replays_a_cached_partial_page_without_recounting_committed_records() {
@@ -363,25 +363,31 @@ fn catalogue_rejects_missing_pages_and_invalid_records() {
 
 #[test]
 #[ignore = "Requires the live AniList API"]
-fn live_catalogue_returns_distinct_records_with_the_requested_fields() {
-    let now = chrono::Utc::now().timestamp();
-    let mut provider = AniList::new().unwrap();
-    let mut cursor = Some(Value::Null);
-    let mut seen = std::collections::BTreeSet::new();
-    while seen.len() <= IDS_PER_PAGE {
-        let current = cursor.expect("catalogue ended before a second page of records");
-        let page = provider.discover(Mode::Full, None, &current, now).unwrap();
-        for change in &page.changes {
-            let key = change.key();
-            let record = payload(&page, key);
-            assert_eq!(key, format!("media:{}", record["id"].as_u64().unwrap()));
-            assert_eq!(record["type"], "ANIME");
-            for field in ["title", "relations", "externalLinks"] {
-                assert!(record.get(field).is_some(), "{field}");
+fn live_catalogues_return_distinct_records_with_the_requested_fields() {
+    for media in [Media::Anime, Media::Manga] {
+        let now = chrono::Utc::now().timestamp();
+        let mut provider = AniList::new(media).unwrap();
+        let mut cursor = Some(Value::Null);
+        let mut seen = std::collections::BTreeSet::new();
+        // The first few ID windows have no manga.
+        while seen.len() <= IDS_PER_PAGE {
+            let current = cursor.expect("catalogue ended before a second page of records");
+            let page = provider.discover(Mode::Full, None, &current, now).unwrap();
+            for change in &page.changes {
+                let key = change.key();
+                let record = payload(&page, key);
+                assert_eq!(key, format!("media:{}", record["id"].as_u64().unwrap()));
+                assert_eq!(record["type"], json!(media));
+                for field in ["title", "relations", "externalLinks"] {
+                    assert!(record.get(field).is_some(), "{field}");
+                }
+                match media {
+                    Media::Anime => assert!(record.get("nextAiringEpisode").is_some()),
+                    Media::Manga => assert!(record.get("chapters").is_some()),
+                }
+                assert!(seen.insert(key.to_owned()));
             }
-            assert!(record.get("nextAiringEpisode").is_some());
-            assert!(seen.insert(key.to_owned()));
+            cursor = page.next;
         }
-        cursor = page.next;
     }
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Entry } from "$/lib/api/generated/client";
-import { ArrowUpRight, Film, Image } from "@lucide/svelte";
+import { ArrowUpRight, BookOpen, Film, Image } from "@lucide/svelte";
 import { Chip, CopyButton, MediaArtwork } from "@trakkin/svelte";
 
 type Props = {
@@ -13,7 +13,7 @@ type Props = {
 
 let { media, detail, additional = 0, expanded = false, paired = false }: Props = $props();
 
-const Icon = $derived(media.icon === "film" ? Film : Image);
+const Icon = $derived(media.icon === "book" ? BookOpen : media.icon === "film" ? Film : Image);
 const title = $derived(media.title || media.reference);
 const titleClass = $derived(expanded ? "text-heading font-semibold wrap-anywhere" : "truncate font-medium");
 const metadata = $derived([media.kind, media.year].filter(Boolean).join(" \u00b7 "));
