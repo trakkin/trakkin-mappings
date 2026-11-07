@@ -62,6 +62,10 @@ impl Snapshot {
         let mut archive = ZipArchive::new(input).context("Open AniDB dump")?;
         ensure!(!archive.is_empty(), "Empty AniDB dump");
         ensure!(archive.len() <= MAX_ENTRIES, "Too many AniDB dump entries");
+        ensure!(
+            !archive.has_duplicate_names(),
+            "Duplicate AniDB dump entries"
+        );
 
         let mut remaining = MAX_EXPANDED_BYTES;
         let mut xml = String::new();

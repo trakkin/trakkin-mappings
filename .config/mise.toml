@@ -16,16 +16,16 @@ npm.package_manager = "pnpm"
 CARGO_TARGET_DIR = "{{config_root}}/target"
 
 [tools]
-"aqua:evilmartians/lefthook" = "2.2.1"
+"aqua:evilmartians/lefthook" = "2.2.2"
 "aqua:pnpm/pnpm" = "12.8.1"
 "aqua:quarylabs/sqruff" = "0.38.0"
 "cargo:cargo-edit" = "0.13.13"
 "conda:postgresql" = "18.6"
 "core:node" = "26.10.0"
 "core:rust" = { version = "1.97.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
-"npm:oxfmt" = "0.72.0"
-"npm:oxlint" = "1.87.0"
-"npm:oxlint-tsgolint" = "7.0.2004"
+"npm:oxfmt" = "0.75.0"
+"npm:oxlint" = "1.90.0"
+"npm:oxlint-tsgolint" = "7.0.2005"
 
 [tasks.build]
 description = "Build the mappings CLI, web app and catalog runners"

@@ -12,14 +12,14 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
-roxmltree = "0.21.1"
+roxmltree = "0.21.2"
 serde.workspace = true
 serde_json.workspace = true
 source-imdb.workspace = true
 tempfile.workspace = true
 trakkin-mappings-language.workspace = true
 trakkin-mappings-source.workspace = true
-zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
