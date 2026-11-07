@@ -17,7 +17,7 @@ use trakkin_web::PublicUrl;
 use crate::{
     admin, auth, author, explore,
     github::GitHub,
-    health, review,
+    health, publication, review,
     state::{App, WebState},
 };
 
@@ -44,7 +44,7 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/compose", get(author::compose).post(author::edit))
         .route("/api/compose/positions", get(author::positions))
         .route("/api/picker", get(author::picker))
-        .route("/api/changes", get(author::changes::changes))
+        .route("/api/changes", get(publication::changes))
         .route("/api/changes/remove", post(author::remove))
         .layer(DefaultBodyLimit::max(128 * 1024));
     app.public_url
@@ -106,7 +106,7 @@ impl Server {
         let app = Arc::new(App::new(pool, database_url, public_url, github));
         match &app.github {
             Some(github) => eprintln!(
-                "Sign-in checks access to {}; admins are {}",
+                "Contributions target {}; admins are {}",
                 github.api.repository, github.admins
             ),
             None => eprintln!("GitHub is not configured; sign-in and contribution are disabled"),

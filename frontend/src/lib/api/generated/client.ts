@@ -1,4 +1,4 @@
-import { generatedFetch } from "../client.ts";
+import { generatedFetch } from "$/lib/api/client";
 export type Role = (typeof Role)[keyof typeof Role];
 
 export const Role = {
@@ -74,11 +74,49 @@ export interface ChangeRow {
   key: string;
 }
 
+export interface Line {
+  missing_newline: boolean;
+  new: number | null;
+  old: number | null;
+  text: string;
+}
+
+export interface Hunk {
+  header: string;
+  lines: Line[];
+}
+
+export interface Stats {
+  additions: number;
+  deletions: number;
+}
+
+export interface FileDiff {
+  hunks: Hunk[];
+  path: string;
+  stats: Stats;
+  status: string;
+}
+
+export interface PatchDiff {
+  files: FileDiff[];
+  stats: Stats;
+}
+
+export interface PatchPreview {
+  base_branch: string;
+  diff: PatchDiff;
+  repository: string;
+  revision: string;
+}
+
 export interface Changes {
   back: string;
   draft_count: number;
   drafts: ChangeRow[];
+  error: string | null;
   findings: string[];
+  preview: PatchPreview | null;
   selected: number | null;
   version: number;
 }
@@ -494,6 +532,7 @@ export type GetAdminParams = {
 };
 
 export type GetChangesParams = {
+  preview?: boolean;
   page?: number;
   limit?: number;
   change?: string;
@@ -600,7 +639,7 @@ export const getGetChangesUrl = (params?: GetChangesParams) => {
 };
 
 /**
- * @summary List staged edits
+ * @summary List staged edits or preview their patch
  */
 export const getChanges = async (
   params?: GetChangesParams,

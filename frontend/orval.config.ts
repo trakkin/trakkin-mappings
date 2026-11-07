@@ -11,7 +11,7 @@ export default defineConfig({
       override: {
         header: false,
         jsDoc: { filter: () => [] },
-        mutator: { path: "./src/lib/api/client.ts", name: "generatedFetch" },
+        mutator: { path: "$/lib/api/client", name: "generatedFetch" },
         fetch: { includeHttpResponseReturnType: false },
       },
     },

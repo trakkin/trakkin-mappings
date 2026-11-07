@@ -1,6 +1,6 @@
 use utoipa::OpenApi;
 
-use crate::{admin, auth, author, explore, review};
+use crate::{admin, auth, author, explore, publication, review};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -21,7 +21,7 @@ use crate::{admin, auth, author, explore, review};
         author::compose,
         author::edit,
         author::positions,
-        author::changes::changes,
+        publication::http::changes,
         author::remove,
     )
 )]

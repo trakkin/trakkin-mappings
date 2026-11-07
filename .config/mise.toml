@@ -2,6 +2,7 @@ monorepo_root = true
 
 [monorepo]
 config_roots = ["crates", "frontend", "runners/*"]
+lockfile = true
 
 [monorepo.path_aliases]
 print = "runners/print"

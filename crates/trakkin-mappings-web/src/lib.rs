@@ -6,12 +6,15 @@ mod github;
 mod health;
 mod openapi;
 mod presentation;
+mod publication;
 mod record;
 mod response;
 mod review;
 mod search;
 mod server;
 mod state;
+#[cfg(test)]
+mod testing;
 
 pub use openapi::openapi;
 pub use server::Server;

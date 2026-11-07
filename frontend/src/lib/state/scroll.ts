@@ -15,7 +15,8 @@ export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url
   const section = route.id === "/entity" || route.id === "/mapping/[id]" ? "/" : route.id;
   if (section !== "/" && section !== "/changes" && section !== "/contribute")
     return `page:${url.pathname}:${searchParams}`;
-  const keys = section === "/changes" ? ["page"] : section === "/contribute" ? ["cursor"] : ["context", "q", "cursor"];
+  const keys =
+    section === "/changes" ? ["preview", "page"] : section === "/contribute" ? ["cursor"] : ["context", "q", "cursor"];
   const values = keys.map((key) => {
     const value = searchParams.get(key);
     if (key === "context") return value ?? (route.id === "/entity" ? "catalog" : "mappings");

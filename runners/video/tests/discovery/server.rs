@@ -5,21 +5,25 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 use crate::RUNNER;
 
 pub(super) struct ReviewServer {
     process: Child,
+    _cache: TempDir,
     client: reqwest::Client,
     url: String,
 }
 
 impl ReviewServer {
     pub(super) async fn start(database: &str, pool: &sqlx::PgPool) -> Self {
+        let cache = tempfile::tempdir().unwrap();
         let process = RUNNER
             .command()
             .args(["serve"])
             .env_clear()
+            .env("TRAKKIN_MAPPINGS_CORPUS_CACHE", cache.path())
             .env("TRAKKIN_MAPPINGS_DATABASE_URL", database)
             .env("TRAKKIN_MAPPINGS_WEB_BIND", "127.0.0.1:0")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/review")
@@ -34,6 +38,7 @@ impl ReviewServer {
             .unwrap();
         let mut web = Self {
             process,
+            _cache: cache,
             client: reqwest::Client::builder()
                 .no_proxy()
                 .timeout(Duration::from_secs(5))

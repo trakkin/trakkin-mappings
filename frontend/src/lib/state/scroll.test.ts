@@ -14,7 +14,7 @@ test("result positions follow the inspector across deployment paths", () => {
   assert.equal(key("/", "context=mappings"), key("/mapping/[id]", "context=mappings"));
   assert.equal(key("/"), key("/mapping/[id]"));
   assert.equal(key("/contribute"), key("/contribute", "item=first"));
-  assert.equal(key("/changes", "page=1"), key("/changes", "page=1&change=2"));
+  assert.equal(key("/changes", "preview=true"), key("/changes", "preview=true&change=2"));
   assert.notEqual(key("/"), key("/sources"));
   assert.notEqual(key("/changes", "page=1"), key("/changes", "page=2"));
   assert.notEqual(key("/", "context=catalog&q=sky"), key("/", "context=mappings&q=sky"));

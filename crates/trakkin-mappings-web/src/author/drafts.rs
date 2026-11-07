@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
+use trakkin_mappings_corpus::{Edit, Patch};
 use trakkin_mappings_language::Digest;
 
 use crate::{
@@ -22,6 +23,29 @@ pub(crate) struct DraftItem {
 }
 
 impl DraftItem {
+    pub fn append_to(&self, patch: &mut Patch) {
+        match (&self.original, &self.expected, &self.text) {
+            (Some(id), Some(expected), Some(text)) if id == &self.key => {
+                patch.edits.push(Edit::Replace {
+                    id: id.clone(),
+                    expected: expected.clone(),
+                    text: text.clone(),
+                });
+            }
+            (original, expected, text) => {
+                if let (Some(id), Some(expected)) = (original, expected) {
+                    patch.edits.push(Edit::Remove {
+                        id: id.clone(),
+                        expected: expected.clone(),
+                    });
+                }
+                if let Some(text) = text {
+                    patch.edits.push(Edit::Add { text: text.clone() });
+                }
+            }
+        }
+    }
+
     pub(super) fn identity(&self) -> &Digest {
         self.original.as_ref().unwrap_or(&self.key)
     }
@@ -46,7 +70,7 @@ pub(crate) async fn save(
 ) -> WebResult<()> {
     if edits.len() > DRAFT_LIMIT || serde_json::to_vec(&edits)?.len() > 8 * 1024 * 1024 {
         return Err(WebError::bad(
-            "This draft is full. Remove changes before staging more.",
+            "This draft is full. Submit or remove changes before staging more.",
         ));
     }
     let mut tx = app.pool.begin().await?;

@@ -1,4 +1,3 @@
-pub(crate) mod changes;
 mod drafts;
 mod editor;
 mod validation;
