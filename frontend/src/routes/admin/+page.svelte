@@ -4,8 +4,8 @@ import type { PageProps as Props } from "$/routes/admin/$types";
 import { afterNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating } from "$app/state";
-import { Users } from "@lucide/svelte";
-import { PageFrame, Pagination, SectionHeading, Table, TextInput } from "@trakkin/svelte";
+import { GitBranch, Users } from "@lucide/svelte";
+import { Chip, PageFrame, Pagination, SectionHeading, Table, TextInput } from "@trakkin/svelte";
 
 let { data }: Props = $props();
 
@@ -34,7 +34,7 @@ function showAccounts(pageIndex: number, searching = false) {
 <PageFrame title="Administration">
   <section
     id="accounts"
-    class="page-gutter @container space-y-3 py-(--section-gap)"
+    class="page-gutter @container space-y-3 border-b border-border-subtle py-(--section-gap)"
   >
     <div class="flex flex-wrap items-center gap-3">
       <SectionHeading
@@ -106,5 +106,27 @@ function showAccounts(pageIndex: number, searching = false) {
       {/each}
     </Table>
     <p class="text-meta text-text-muted">Most recent sign-ins first. Times are UTC.</p>
+  </section>
+  <section class="page-gutter space-y-2 py-(--section-gap)">
+    <SectionHeading icon={GitBranch}>Publication</SectionHeading>
+    <div class="flex flex-wrap items-center gap-3">
+      <Chip
+        status
+        tone={data.publishing ? "success" : "warning"}>{data.publishing ? "Enabled" : "Disabled"}</Chip
+      >
+      <a
+        class="min-w-0 wrap-anywhere text-accent hover:underline"
+        href={`https://github.com/${data.repository}`}
+        rel="noopener noreferrer"
+        target="_blank">{data.repository}</a
+      >
+    </div>
+    <p class="wrap-anywhere text-label text-text-muted">
+      {#if data.publishing}
+        Contributions open pull requests in this repository.
+      {:else}
+        {data.corpus ? `The index follows ${data.corpus}.` : "No corpus is indexed."} Index this repository to publish contributions.
+      {/if}
+    </p>
   </section>
 </PageFrame>

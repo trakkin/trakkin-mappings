@@ -27,6 +27,10 @@ pub(crate) struct AccountsQuery {
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Admin {
+    repository: String,
+    #[schema(required = true)]
+    corpus: Option<String>,
+    publishing: bool,
     accounts: Vec<Listed>,
     has_more: bool,
 }
@@ -67,8 +71,17 @@ pub(crate) async fn admin(
         .github
         .as_ref()
         .ok_or_else(|| WebError::unavailable("GitHub is not configured."))?;
+    let location = app.index.status().await?.map(|status| status.location);
     let (accounts, has_more) = accounts(&app.pool, &github.admins, query.page, &query.q).await?;
-    Ok(Json(Admin { accounts, has_more }))
+    Ok(Json(Admin {
+        repository: github.api.repository.to_string(),
+        publishing: location
+            .as_ref()
+            .is_some_and(|location| github.api.repository.matches_location(location)),
+        corpus: location.as_ref().map(ToString::to_string),
+        accounts,
+        has_more,
+    }))
 }
 
 async fn accounts(
@@ -185,10 +198,15 @@ VALUES
             ]
         );
         let page = serde_json::to_value(Admin {
+            repository: "upstream/mappings".into(),
+            corpus: Some("https://example.invalid/mirror.git (branch main)".into()),
+            publishing: false,
             accounts: listed,
             has_more,
         })
         .unwrap();
+        assert_eq!(page["repository"], "upstream/mappings");
+        assert_eq!(page["publishing"], false);
         assert_eq!(page["accounts"][0]["role"], "Admin");
         assert_eq!(page["accounts"][1]["account"]["login"], "owner");
 

@@ -23,7 +23,10 @@ export interface Listed {
 
 export interface Admin {
   accounts: Listed[];
+  corpus: string | null;
   has_more: boolean;
+  publishing: boolean;
+  repository: string;
 }
 
 export interface Attribution {
@@ -74,6 +77,13 @@ export interface ChangeRow {
   key: string;
 }
 
+export interface Contribution {
+  edits: number;
+  id: number;
+  pull_number: number | null;
+  repository: string;
+}
+
 export interface Line {
   missing_newline: boolean;
   new: number | null;
@@ -104,20 +114,25 @@ export interface PatchDiff {
 }
 
 export interface PatchPreview {
+  author_email: string;
   base_branch: string;
   diff: PatchDiff;
   repository: string;
   revision: string;
+  token: string;
 }
 
 export interface Changes {
   back: string;
+  contributions: Contribution[];
   draft_count: number;
   drafts: ChangeRow[];
   error: string | null;
   findings: string[];
+  next: string | null;
   preview: PatchPreview | null;
   selected: number | null;
+  show_submitted: boolean;
   version: number;
 }
 
@@ -466,6 +481,11 @@ export interface Remove {
   version: number;
 }
 
+export interface Retry {
+  csrf: string;
+  id: number;
+}
+
 export interface Review {
   acceptable: boolean;
   back: string;
@@ -512,6 +532,12 @@ export interface Sources {
   sources: SourceSummary[];
 }
 
+export interface Submit {
+  csrf: string;
+  preview: string;
+  version: number;
+}
+
 export type SuggestionAction = (typeof SuggestionAction)[keyof typeof SuggestionAction];
 
 export const SuggestionAction = {
@@ -533,7 +559,9 @@ export type GetAdminParams = {
 
 export type GetChangesParams = {
   preview?: boolean;
+  submitted?: boolean;
   page?: number;
+  cursor?: number;
   limit?: number;
   change?: string;
 };
@@ -639,7 +667,7 @@ export const getGetChangesUrl = (params?: GetChangesParams) => {
 };
 
 /**
- * @summary List staged edits or preview their patch
+ * @summary List staged edits, preview a patch or view submitted contributions
  */
 export const getChanges = async (
   params?: GetChangesParams,
@@ -678,6 +706,66 @@ export const unstageMapping = async (remove: Remove, options?: Parameters<typeof
     method: "POST",
     headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
     body: JSON.stringify(remove),
+  });
+};
+
+export const getRetrySubmissionUrl = () => {
+  return `/api/changes/retry`;
+};
+
+/**
+ * @summary Open the pull request of an interrupted submission
+ */
+export const retrySubmission = async (retry: Retry, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
+  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return generatedFetch<void>(getRetrySubmissionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(retry),
+  });
+};
+
+export const getSubmitDraftUrl = () => {
+  return `/api/changes/submit`;
+};
+
+/**
+ * @summary Submit the previewed draft as a pull request
+ */
+export const submitDraft = async (submit: Submit, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
+  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return generatedFetch<void>(getSubmitDraftUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(submit),
   });
 };
 

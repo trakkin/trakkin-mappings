@@ -1,13 +1,18 @@
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
+use sqlx::types::Json;
 use trakkin_mappings_corpus::{Corpus, Location};
 use trakkin_mappings_language::parse_record;
 
-use super::{Checkout, Upstream};
-use crate::{author::DraftItem, github::Repository};
+use super::{Checkout, Preview, Upstream, build_preview};
+use crate::{author::DraftItem, github::Repository, response::WebError, state::App};
 
-pub(super) fn local(repository: Repository, location: Location, corpus: Corpus) -> Upstream {
+fn failure(error: WebError) -> anyhow::Error {
+    anyhow::anyhow!("{}", error.into_message())
+}
+
+pub(crate) fn local(repository: Repository, location: Location, corpus: Corpus) -> Upstream {
     Upstream {
         cache: corpus.location().repository().into(),
         repository,
@@ -24,4 +29,23 @@ pub(super) fn item(text: &str) -> Result<DraftItem> {
         findings: vec![],
         proposal: None,
     })
+}
+
+pub(super) async fn stage(app: &App, account: i64, text: &str) -> Result<Preview> {
+    let edits = vec![item(text)?];
+    sqlx::query(
+        "INSERT INTO mappings_web.account VALUES (
+             $1, $2, 'contributor', now(), now(), now()
+         ) ON CONFLICT DO NOTHING",
+    )
+    .bind(account)
+    .bind(format!("reader-{account}"))
+    .execute(&app.pool)
+    .await?;
+    sqlx::query("INSERT INTO mappings_web.draft (account, version, edits) VALUES ($1, 1, $2)")
+        .bind(account)
+        .bind(Json(&edits))
+        .execute(&app.pool)
+        .await?;
+    build_preview(app, &edits).await.map_err(failure)
 }

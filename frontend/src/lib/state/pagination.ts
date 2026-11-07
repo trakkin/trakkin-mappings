@@ -16,6 +16,7 @@ const compact = {
   mappings: { controls: 285, row: 135 },
   catalog: { controls: 285, row: 75 },
   draft: { controls: 210, row: 135 },
+  submitted: { controls: 210, row: 65 },
 };
 
 function isPosition(value: unknown): value is Position {
@@ -37,7 +38,9 @@ export function tableParams(url: URL, table: Table) {
   if (Number.isInteger(requested) && requested > 0) return { ...params, limit: Math.min(requested, 100) };
 
   // Estimate the first request before the workspace and its rows have mounted.
-  const { controls, row } = window.matchMedia("(width < 40rem)").matches ? compact[table] : { controls: 181, row: 55 };
+  const { controls, row } = window.matchMedia("(width < 40rem)").matches
+    ? compact[table]
+    : { controls: 181, row: table === "submitted" ? 65 : 55 };
   return { ...params, limit: pageSize(window.innerHeight - controls, row) };
 }
 

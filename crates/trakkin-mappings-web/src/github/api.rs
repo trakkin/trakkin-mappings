@@ -1,7 +1,7 @@
 use std::{fmt, time::Duration};
 
 use anyhow::Result;
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, Method, StatusCode};
 use serde_json::Value;
 
 use super::Repository;
@@ -43,10 +43,22 @@ impl Api {
         })
     }
 
-    async fn get(&self, path: &str, token: &str) -> Result<Option<Value>, ApiError> {
-        let response = self
-            .client
-            .get(format!("{}{path}", self.base))
+    pub(super) async fn get(&self, path: &str, token: &str) -> Result<Option<Value>, ApiError> {
+        self.request(Method::GET, path, token, None).await
+    }
+
+    async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: Option<&Value>,
+    ) -> Result<Option<Value>, ApiError> {
+        let mut request = self.client.request(method, format!("{}{path}", self.base));
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request
             .bearer_auth(token)
             .header("Accept", "application/vnd.github+json")
             .send()
@@ -61,6 +73,18 @@ impl Api {
                 response.json().await.map_err(|_| ApiError::Unreadable)?,
             )),
         }
+    }
+
+    pub(super) async fn required(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, ApiError> {
+        self.request(method, path, token, body)
+            .await?
+            .ok_or(ApiError::Missing)
     }
 
     pub(crate) async fn identity(&self, token: &str) -> Result<Identity, ApiError> {

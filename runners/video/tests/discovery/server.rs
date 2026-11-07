@@ -1,9 +1,16 @@
 use std::{
+    fs,
     io::{BufRead, BufReader},
+    path::{Path, PathBuf},
     process::{Child, Stdio},
     time::Duration,
 };
 
+use aws_lc_rs::{
+    encoding::{AsDer, Pkcs8V1Der},
+    rsa::{KeyPair, KeySize},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -29,6 +36,12 @@ impl ReviewServer {
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/review")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_ID", "fixture")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_SECRET", "fixture")
+            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_APP_ID", "42")
+            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_INSTALLATION_ID", "123")
+            .env(
+                "TRAKKIN_MAPPINGS_WEB_GITHUB_PRIVATE_KEY_FILE",
+                app_key(cache.path()),
+            )
             .env(
                 "TRAKKIN_MAPPINGS_WEB_PUBLIC_URL",
                 "https://mappings.trakkin.dev/video",
@@ -159,4 +172,19 @@ impl Drop for ReviewServer {
         let _ = self.process.kill();
         let _ = self.process.wait();
     }
+}
+
+fn app_key(directory: &Path) -> PathBuf {
+    let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+    let der: Pkcs8V1Der<'_> = key.as_der().unwrap();
+    let pem = directory.join("app.pem");
+    fs::write(
+        &pem,
+        format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            STANDARD.encode(der.as_ref())
+        ),
+    )
+    .unwrap();
+    pem
 }

@@ -1,8 +1,9 @@
 pub(crate) mod http;
+mod submissions;
 #[cfg(test)]
-mod testing;
+pub mod testing;
 
-pub(crate) use http::changes;
+pub(crate) use http::{changes, retry, submit};
 
 use std::{
     path::PathBuf,
@@ -10,7 +11,9 @@ use std::{
 };
 
 use anyhow::Result;
+use serde::Serialize;
 use trakkin_mappings_corpus::{Commit, Corpus, Location, Patch, cache_directory};
+use trakkin_mappings_language::{Digest, domain_digest};
 
 use crate::{
     author,
@@ -19,6 +22,11 @@ use crate::{
     review,
     state::{App, Indexed},
 };
+
+struct SubmissionPatch {
+    patch: Patch,
+    content: Digest,
+}
 
 struct Checkout {
     location: Location,
@@ -31,20 +39,49 @@ pub(crate) struct Upstream {
     corpus: Arc<Mutex<Option<Checkout>>>,
 }
 
-struct PatchFile {
-    path: String,
+#[derive(Serialize)]
+pub(crate) struct PatchFile {
+    pub(crate) path: String,
     before: Option<String>,
-    after: Option<String>,
+    pub(crate) after: Option<String>,
 }
 
 struct Preview {
+    instance: String,
     base_branch: String,
     revision: Commit,
+    tree: String,
+    digest: Digest,
     files: Vec<PatchFile>,
 }
 
+impl SubmissionPatch {
+    fn new(items: &[author::DraftItem]) -> Result<Self> {
+        let mut patch = Patch::default();
+        for item in items {
+            item.append_to(&mut patch);
+        }
+        let content = Digest::of_bytes(&serde_json::to_vec(items)?);
+        Ok(Self { patch, content })
+    }
+
+    fn digest(&self, location: &Location, revision: &Commit) -> Result<Digest> {
+        let basis = (
+            location.repository(),
+            location.branch(),
+            revision.as_str(),
+            &self.content,
+        );
+        Ok(domain_digest(
+            "trakkin:contribution:v1",
+            &serde_json::to_vec(&basis)?,
+        ))
+    }
+}
+
 impl Checkout {
-    fn preview(&mut self, patch: &Patch, indexed: &Indexed) -> WebResult<Preview> {
+    fn preview(&mut self, submission: SubmissionPatch, indexed: Indexed) -> WebResult<Preview> {
+        let patch = &submission.patch;
         let snapshot = self.corpus.refresh().map_err(|error| unavailable(&error))?;
         let revision = snapshot.commit().clone();
         if revision != indexed.revision {
@@ -69,9 +106,19 @@ impl Checkout {
                 after: file.content.map(String::from_utf8).transpose()?,
             });
         }
+        if files.len() > 128 || serde_json::to_vec(&files)?.len() > 16 * 1024 * 1024 {
+            return Err(WebError::bad(
+                "This patch is too large to submit here. Stage fewer changes.",
+            ));
+        }
+        let digest = submission.digest(&self.location, &revision)?;
+        let tree = self.corpus.tree_id(&revision)?;
         Ok(Preview {
+            instance: indexed.instance,
             base_branch: self.location.branch().to_owned(),
             revision,
+            tree,
+            digest,
             files,
         })
     }
@@ -99,10 +146,7 @@ impl Upstream {
 
     async fn preview(&self, items: &[author::DraftItem], indexed: Indexed) -> WebResult<Preview> {
         let location = self.target(&indexed)?;
-        let mut patch = Patch::default();
-        for item in items {
-            item.append_to(&mut patch);
-        }
+        let patch = SubmissionPatch::new(items)?;
         let corpus = self.corpus.clone();
         let cache = self.cache.clone();
         tokio::task::spawn_blocking(move || {
@@ -123,7 +167,7 @@ impl Upstream {
                     slot.insert(Checkout { location, corpus })
                 }
             };
-            checkout.preview(&patch, &indexed)
+            checkout.preview(patch, indexed)
         })
         .await?
     }

@@ -3084,6 +3084,8 @@ name = "trakkin-mappings-video"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
+ "base64 0.22.1",
  "reqwest",
  "serde_json",
  "source-anidb",
@@ -3105,13 +3107,16 @@ name = "trakkin-mappings-web"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "axum",
+ "base64 0.22.1",
  "chacha20poly1305",
  "getrandom 0.4.3",
  "hex",
  "hkdf",
  "num-traits",
  "reqwest",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2 0.11.1",

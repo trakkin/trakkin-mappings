@@ -1,23 +1,33 @@
 mod api;
+mod git;
+mod installation;
+mod pulls;
 
 use std::{env, fmt};
 
 use anyhow::{Result, ensure};
-use trakkin_mappings_corpus::Location;
+use reqwest::Method;
+use serde_json::Value;
+use trakkin_mappings_corpus::{Commit, Location};
 use trakkin_web::PublicUrl;
 
+use self::installation::Access;
 use crate::{
     auth::{Admins, OAuth},
     publication::Upstream,
+    response::WebResult,
 };
 
 pub(crate) use api::{Api, ApiError, Identity};
+pub(crate) use git::noreply;
+pub(crate) use installation::Installation;
 
 const API: &str = "https://api.github.com";
 const REPOSITORY_VARIABLE: &str = "TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY";
 
 pub(crate) struct GitHub {
     pub(crate) api: Api,
+    pub(crate) installation: Installation,
     pub(crate) oauth: OAuth,
     pub(crate) upstream: Upstream,
     pub(crate) admins: Admins,
@@ -25,6 +35,11 @@ pub(crate) struct GitHub {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Repository(String);
+
+pub(crate) struct Publisher<'a> {
+    api: &'a Api,
+    access: Access,
+}
 
 impl GitHub {
     pub(crate) fn from_env(public_url: &PublicUrl) -> Result<Option<Self>> {
@@ -34,10 +49,18 @@ impl GitHub {
         let repository = Repository::parse(&repository)?;
         Ok(Some(Self {
             api: Api::new(API, repository.clone())?,
+            installation: Installation::from_env()?,
             oauth: OAuth::from_env(public_url)?,
             upstream: Upstream::new(repository)?,
             admins: Admins::from_env()?,
         }))
+    }
+
+    pub(crate) async fn publisher(&self) -> WebResult<Publisher<'_>> {
+        Ok(Publisher {
+            api: &self.api,
+            access: self.installation.access(&self.api).await?,
+        })
     }
 }
 
@@ -58,6 +81,14 @@ impl Repository {
         Ok(Self(slug.to_ascii_lowercase()))
     }
 
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn parts(&self) -> (&str, &str) {
+        self.0.split_once('/').expect("validated repository slug")
+    }
+
     pub(crate) fn matches_location(&self, location: &Location) -> bool {
         let Ok(url) = url::Url::parse(location.repository()) else {
             return false;
@@ -75,6 +106,30 @@ impl fmt::Display for Repository {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
+}
+
+impl Publisher<'_> {
+    async fn repo(&self, method: Method, path: &str, body: Option<&Value>) -> WebResult<Value> {
+        let path = format!("/repos/{}/{path}", self.api.repository);
+        Ok(self
+            .api
+            .required(method, &path, &self.access.token, body)
+            .await?)
+    }
+}
+
+fn string(value: &Value) -> WebResult<&str> {
+    Ok(value
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or(ApiError::Unreadable)?)
+}
+
+fn oid(value: &Value) -> WebResult<String> {
+    Ok(string(value)?
+        .parse::<Commit>()
+        .map_err(|_| ApiError::Unreadable)?
+        .to_string())
 }
 
 #[cfg(test)]

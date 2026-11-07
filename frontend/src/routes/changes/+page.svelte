@@ -1,6 +1,6 @@
 <script lang="ts">
 import { getErrorMessage } from "$/lib/api/client";
-import { unstageMapping } from "$/lib/api/generated/client";
+import { submitDraft, unstageMapping } from "$/lib/api/generated/client";
 import Inspector from "$/lib/components/catalog/Inspector.svelte";
 import MappingRecord from "$/lib/components/catalog/MappingRecord.svelte";
 import PairDetails from "$/lib/components/catalog/PairDetails.svelte";
@@ -9,10 +9,11 @@ import PagedList from "$/lib/components/layout/PagedList.svelte";
 import { composeLink } from "$/lib/state/compose";
 import type { PageProps as Props } from "$/routes/changes/$types";
 import Patch from "$/routes/changes/Patch.svelte";
+import Submitted from "$/routes/changes/Submitted.svelte";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { GitPullRequest, Pencil } from "@lucide/svelte";
-import { Button, Chip, EmptyState, Notice, PageFrame, SectionHeading } from "@trakkin/svelte";
+import { Button, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
 
 let { data }: Props = $props();
 
@@ -28,14 +29,26 @@ $effect(() => {
   failure = "";
 });
 
-async function unstage() {
-  if (!data.account || !selected || pending) return;
+async function save(action: "unstage" | "submit") {
+  if (!data.account || pending) return;
   const current = view;
+  const draft = { csrf: data.account.csrf, version: current.version };
   pending = true;
   failure = "";
   try {
-    await unstageMapping({ csrf: data.account.csrf, version: current.version, key: selected.key });
-    if (current === view) await goto(current.back, { invalidateAll: true, replaceState: true });
+    if (action === "unstage") {
+      if (!selected) return;
+      await unstageMapping({ ...draft, key: selected.key });
+    } else {
+      const { preview } = current;
+      if (!preview) return;
+      await submitDraft({ ...draft, preview: preview.token });
+    }
+    if (current === view)
+      await goto(action === "unstage" ? current.back : resolve("/changes?submitted=true"), {
+        invalidateAll: true,
+        replaceState: true,
+      });
   } catch (e) {
     if (current === view) failure = getErrorMessage(e);
   } finally {
@@ -44,8 +57,23 @@ async function unstage() {
 }
 </script>
 
-<PageFrame title="Changes">
+{#if view.show_submitted}
+  <PagedList
+    label="Submission pagination"
+    back={view.back}
+    count={view.contributions.length}
+    next={view.next}
+  >
+    <Submitted
+      contributions={view.contributions}
+      csrf={data.account?.csrf}
+    />
+  </PagedList>
+{:else}
   <div class="max-h-[30%] shrink-0 space-y-2 overflow-y-auto empty:hidden">
+    {#if failure && !selected}
+      <Notice>{failure}</Notice>
+    {/if}
     {#if view.error}
       <Notice>{view.error}</Notice>
     {/if}
@@ -115,7 +143,19 @@ async function unstage() {
       class="page-gutter min-h-0 flex-1 space-y-(--section-gap) overflow-auto py-(--section-gap)"
     >
       <Patch patch={view.preview} />
+      <p class="wrap-anywhere text-label text-text-muted">
+        GitHub will show you as the commit author using <code>{view.preview.author_email}</code>. Trakkin will open a
+        pull request for this draft.
+      </p>
     </div>
+    <footer class="decision-bar page-gutter shrink-0">
+      <Button
+        class="ml-auto"
+        variant="primary"
+        loading={pending}
+        onclick={() => save("submit")}>Open pull request</Button
+      >
+    </footer>
   {/if}
   {#if selected && view.selected !== null}
     {#key selected.key}
@@ -161,10 +201,10 @@ async function unstage() {
           <Button
             variant="danger"
             loading={pending}
-            onclick={unstage}>Unstage</Button
+            onclick={() => save("unstage")}>Unstage</Button
           >
         {/snippet}
       </Inspector>
     {/key}
   {/if}
-</PageFrame>
+{/if}

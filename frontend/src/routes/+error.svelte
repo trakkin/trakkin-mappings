@@ -9,7 +9,7 @@ const signIn = $derived(page.status === 401 && page.data.sign_in);
 const title = $derived(
   signIn
     ? page.route.id === "/changes"
-      ? "Your draft"
+      ? "Your draft and pull requests"
       : "Sign in to continue"
     : page.status === 404
       ? "Not found"

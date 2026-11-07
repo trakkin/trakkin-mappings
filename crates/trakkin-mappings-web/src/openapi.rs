@@ -23,6 +23,8 @@ use crate::{admin, auth, author, explore, publication, review};
         author::positions,
         publication::http::changes,
         author::remove,
+        publication::http::submit,
+        publication::http::retry,
     )
 )]
 struct Api;

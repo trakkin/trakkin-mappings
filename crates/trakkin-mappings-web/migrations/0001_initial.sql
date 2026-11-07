@@ -37,6 +37,28 @@ CREATE TABLE mappings_web.dismissal (
     PRIMARY KEY (account, proposal)
 );
 
+CREATE TABLE mappings_web.contribution (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    account bigint NOT NULL REFERENCES mappings_web.account (id),
+    version bigint NOT NULL,
+    login text NOT NULL,
+    preview text NOT NULL,
+    edits jsonb NOT NULL CHECK (jsonb_array_length(edits) BETWEEN 1 AND 100),
+    repository text NOT NULL,
+    instance text NOT NULL,
+    base_branch text NOT NULL,
+    branch text NOT NULL UNIQUE,
+    commit_id text NOT NULL,
+    pull_number bigint CHECK (pull_number > 0),
+    submitted_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (account, version),
+    UNIQUE (repository, pull_number)
+);
+
+CREATE INDEX contribution_rate ON mappings_web.contribution (
+    account, submitted_at
+);
+
 CREATE TABLE mappings_web.draft (
     account bigint PRIMARY KEY
     REFERENCES mappings_web.account (id) ON DELETE CASCADE,
