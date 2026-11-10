@@ -13,7 +13,7 @@ import Submitted from "$/routes/changes/Submitted.svelte";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { GitPullRequest, Pencil } from "@lucide/svelte";
-import { Button, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
+import { Button, Checkbox, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
 
 let { data }: Props = $props();
 
@@ -21,12 +21,14 @@ const view = $derived(data.changes);
 const previewLink = $derived(`${view.back}&preview=true`);
 const selected = $derived(view.selected === null ? undefined : view.drafts[view.selected]);
 const edit = $derived(selected?.after ? { staged: selected.key } : null);
+let accepted = $state(false);
 let pending = $state(false);
 let failure = $state("");
 
 $effect(() => {
   void view;
   failure = "";
+  accepted = false;
 });
 
 async function save(action: "unstage" | "submit") {
@@ -41,8 +43,12 @@ async function save(action: "unstage" | "submit") {
       await unstageMapping({ ...draft, key: selected.key });
     } else {
       const { preview } = current;
-      if (!preview) return;
-      await submitDraft({ ...draft, preview: preview.token });
+      if (!preview || (preview.agreement && !accepted)) return;
+      await submitDraft({
+        ...draft,
+        preview: preview.token,
+        accepted_agreement: preview.agreement?.url,
+      });
     }
     if (current === view)
       await goto(action === "unstage" ? current.back : resolve("/changes?submitted=true"), {
@@ -149,10 +155,26 @@ async function save(action: "unstage" | "submit") {
       </p>
     </div>
     <footer class="decision-bar page-gutter shrink-0">
+      {#if view.preview.agreement}
+        <label class="control-group flex-wrap">
+          <Checkbox
+            bind:checked={accepted}
+            aria-label={`I agree to the ${view.preview.agreement.title}`}
+          />
+          I agree to the
+        </label>
+        <a
+          class="text-accent"
+          href={view.preview.agreement.url}
+          target="_blank"
+          rel="noopener noreferrer">{view.preview.agreement.title}</a
+        >
+      {/if}
       <Button
         class="ml-auto"
         variant="primary"
         loading={pending}
+        disabled={!!view.preview.agreement && !accepted}
         onclick={() => save("submit")}>Open pull request</Button
       >
     </footer>

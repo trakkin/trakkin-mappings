@@ -12,7 +12,7 @@ use std::{
 
 use anyhow::Result;
 use serde::Serialize;
-use trakkin_mappings_corpus::{Commit, Corpus, Location, Patch, cache_directory};
+use trakkin_mappings_corpus::{Agreement, Commit, Corpus, Location, Patch, cache_directory};
 use trakkin_mappings_language::{Digest, domain_digest};
 
 use crate::{
@@ -53,6 +53,7 @@ struct Preview {
     tree: String,
     digest: Digest,
     files: Vec<PatchFile>,
+    agreement: Option<Agreement>,
 }
 
 impl SubmissionPatch {
@@ -120,6 +121,7 @@ impl Checkout {
             tree,
             digest,
             files,
+            agreement: indexed.agreement,
         })
     }
 }

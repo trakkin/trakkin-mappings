@@ -43,6 +43,7 @@ CREATE TABLE mappings_web.contribution (
     version bigint NOT NULL,
     login text NOT NULL,
     preview text NOT NULL,
+    agreement text,
     edits jsonb NOT NULL CHECK (jsonb_array_length(edits) BETWEEN 1 AND 100),
     repository text NOT NULL,
     instance text NOT NULL,

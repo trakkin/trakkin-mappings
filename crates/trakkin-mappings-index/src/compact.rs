@@ -190,16 +190,21 @@ SELECT
                 "assertion digest collision across revisions".into(),
             ));
         }
+        let agreement = revision.manifest().agreement.as_ref();
         sqlx::query(
             r#"
 UPDATE corpus.state SET
     visible = $1,
     assertion_count = assertion_count + $2,
-    source_counts = $3
+    agreement_title = $3,
+    agreement_url = $4,
+    source_counts = $5
 "#,
         )
         .bind(revision.target().as_str())
         .bind(added - removed)
+        .bind(agreement.map(|agreement| agreement.title.as_str()))
+        .bind(agreement.map(|agreement| agreement.url.as_str()))
         .bind(Json(pending.source_counts))
         .execute(&mut **tx)
         .await?;
@@ -350,19 +355,24 @@ WHERE generation = $1
             .await?;
             Ok(false)
         } else {
+            let agreement = revision.manifest().agreement.as_ref();
             sqlx::query(
                 r#"
 UPDATE corpus.state SET
     visible = $1,
     generation = $2,
     assertion_count = $3,
-    evaluator = $4,
-    source_counts = $5
+    agreement_title = $4,
+    agreement_url = $5,
+    evaluator = $6,
+    source_counts = $7
 "#,
             )
             .bind(job.target.as_str())
             .bind(job.generation)
             .bind(written)
+            .bind(agreement.map(|agreement| agreement.title.as_str()))
+            .bind(agreement.map(|agreement| agreement.url.as_str()))
             .bind(job.evaluator)
             .bind(Json(source_counts))
             .execute(&mut **tx)

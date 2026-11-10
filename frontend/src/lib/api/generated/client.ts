@@ -29,6 +29,11 @@ export interface Admin {
   repository: string;
 }
 
+export interface Agreement {
+  title: string;
+  url: string;
+}
+
 export interface Attribution {
   name: string;
   note: string;
@@ -114,6 +119,7 @@ export interface PatchDiff {
 }
 
 export interface PatchPreview {
+  agreement: Agreement | null;
   author_email: string;
   base_branch: string;
   diff: PatchDiff;
@@ -533,6 +539,7 @@ export interface Sources {
 }
 
 export interface Submit {
+  accepted_agreement?: string | null;
   csrf: string;
   preview: string;
   version: number;

@@ -86,10 +86,12 @@ INSERT INTO corpus.state (
     visible,
     repository,
     branch,
+    agreement_title,
+    agreement_url,
     evaluator
 )
 VALUES (
-    'test', $1, $2, 'main', $3
+    'test', $1, $2, 'main', 'Agreement', 'https://example.invalid/CLA.md', $3
 )
 "#,
             )
@@ -139,32 +141,37 @@ async fn save_draft(app: &App, edits: &[author::DraftItem]) -> i64 {
 fn retrying_an_interrupted_submission_preserves_the_patch_and_attribution() {
     with_app(async |test| {
         let initial = testing::stage(&test.app, 1, TEXT).await.unwrap();
-        let submit = async |version, preview: &Digest| {
-            submissions::submit(&test.app, 1, "reader-1", version, preview).await
+        let agreement = initial.agreement.as_ref().map(|a| a.url.as_str());
+        let submit = async |version, preview: &Digest, accepted: Option<&str>| {
+            submissions::submit(&test.app, 1, "reader-1", version, preview, accepted).await
         };
         assert_eq!(
-            submit(1, &Digest::of_bytes(b"stale"))
+            submit(1, &Digest::of_bytes(b"stale"), agreement)
                 .await
                 .unwrap_err()
                 .status(),
             StatusCode::CONFLICT
         );
+        assert_eq!(
+            submit(1, &initial.digest, None).await.unwrap_err().status(),
+            StatusCode::BAD_REQUEST
+        );
         assert!(test.github().commits.is_empty());
         test.github().interrupt = Some("/git/commits");
-        assert!(submit(1, &initial.digest).await.is_err());
+        assert!(submit(1, &initial.digest, agreement).await.is_err());
         assert_eq!(author::draft(&test.app, 1).await.unwrap().1.len(), 1);
         test.github().interrupt = Some("/pulls");
         assert_eq!(
-            submit(1, &initial.digest).await.unwrap(),
+            submit(1, &initial.digest, agreement).await.unwrap(),
             StatusCode::ACCEPTED
         );
         assert!(author::draft(&test.app, 1).await.unwrap().1.is_empty());
         assert_eq!(
-            submit(1, &initial.digest).await.unwrap(),
+            submit(1, &initial.digest, agreement).await.unwrap(),
             StatusCode::NO_CONTENT
         );
         assert_eq!(
-            submit(1, &initial.digest).await.unwrap(),
+            submit(1, &initial.digest, agreement).await.unwrap(),
             StatusCode::NO_CONTENT
         );
         let mock = test.github();
@@ -244,7 +251,8 @@ fn paged_drafts_preview_and_submit_all_one_hundred_changes() {
         let selected = get(&format!("limit=9&change={}", edits[99].key)).await;
         assert_eq!(selected["selected"], 0);
         assert_eq!(selected["drafts"], last["drafts"]);
-        submissions::submit(app, 1, "reader-1", 2, &preview.digest)
+        let agreement = preview.agreement.as_ref().map(|a| a.url.as_str());
+        submissions::submit(app, 1, "reader-1", 2, &preview.digest, agreement)
             .await
             .unwrap();
         assert_eq!(test.entry(1).await["edits"], 100);
@@ -256,8 +264,10 @@ fn concurrent_retries_count_once_and_the_hourly_limit_preserves_the_draft() {
     with_app(async |test| {
         let app = &test.app;
         let draft = testing::stage(app, 1, TEXT).await.unwrap();
+        let agreement = draft.agreement.as_ref().map(|a| a.url.as_str());
         let (mut version, edits) = author::draft(app, 1).await.unwrap();
-        let submit = |version| submissions::submit(app, 1, "reader-1", version, &draft.digest);
+        let submit =
+            |version| submissions::submit(app, 1, "reader-1", version, &draft.digest, agreement);
         for _ in 0..10 {
             let (first, second) = tokio::join!(submit(version), submit(version));
             assert_eq!(first.unwrap(), StatusCode::NO_CONTENT);
@@ -291,7 +301,8 @@ fn concurrent_retries_count_once_and_the_hourly_limit_preserves_the_draft() {
 async fn preview_requires_the_indexed_revision() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path();
-    let (corpus, revision) = checkout(path);
+    let (mut corpus, revision) = checkout(path);
+    let agreement = corpus.refresh().unwrap().manifest().agreement.clone();
     let location = Location::new(UPSTREAM, "main").unwrap();
     let upstream = testing::local(
         Repository::parse(REPOSITORY).unwrap(),
@@ -306,6 +317,7 @@ async fn preview_requires_the_indexed_revision() {
                 revision: revision.clone(),
                 instance: "test".into(),
                 location: location.clone(),
+                agreement: agreement.clone(),
             },
         )
     };
@@ -331,6 +343,7 @@ fn contribution_requires_the_index_to_follow_the_configured_repository() {
         revision: COMMIT.parse().unwrap(),
         instance: "test".into(),
         location: Location::new(url, "main").unwrap(),
+        agreement: None,
     };
     let followed = upstream.target(&indexed(UPSTREAM)).unwrap();
     assert_eq!(followed.branch(), "main");

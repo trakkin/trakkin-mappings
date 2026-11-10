@@ -3,7 +3,10 @@ mod support;
 use std::fs;
 
 use support::with_index;
-use trakkin_mappings_corpus::{Corpus, Error, testing::Repository};
+use trakkin_mappings_corpus::{
+    Agreement, Corpus, Error,
+    testing::{MANIFEST, Repository},
+};
 use trakkin_mappings_index::{Browse, Index, MappingCoverage};
 use trakkin_mappings_language::{Digest, contradicts, evaluate, parse};
 
@@ -89,6 +92,56 @@ fn coverage_classifies_each_endpoint_not_the_assertion_shape() {
         let counts = index.mapping_counts().await.unwrap().unwrap();
         assert_eq!(counts.total, 1);
         assert_eq!(counts.by_source, [("a".into(), 1)].into());
+    });
+}
+
+#[test]
+fn status_reports_the_agreement_of_the_visible_revision() {
+    trakkin_mappings_source::registry::install(&[]);
+    with_index(async |index, _| {
+        let repo = Repository::example();
+        repo.write(SHARD, A);
+        let first = repo.commit();
+        let mut corpus = Corpus::local(repo.git.clone(), "refs/heads/main", "example").unwrap();
+        corpus.refresh().unwrap();
+        index
+            .bind("example", &corpus.location(), false)
+            .await
+            .unwrap();
+        let initial = corpus.compact_revision(None, None).unwrap();
+        index
+            .rebuild_compact(&corpus, &initial, None)
+            .await
+            .unwrap();
+        assert_eq!(index.status().await.unwrap().unwrap().agreement, None);
+
+        let agreement =
+            "agreement = { title = 'Terms', url = 'https://example.invalid/CLA.md' }\n[namespaces]";
+        repo.write("manifest.toml", MANIFEST.replace("[namespaces]", agreement));
+        let declared = repo.commit();
+        corpus.refresh().unwrap();
+        let full = corpus.compact_revision(Some(&first), None).unwrap();
+        assert!(full.is_full());
+        index
+            .rebuild_compact(&corpus, &full, Some(&first))
+            .await
+            .unwrap();
+
+        repo.write(MOVED, B);
+        let extended = repo.commit();
+        corpus.refresh().unwrap();
+        let delta = corpus.compact_revision(Some(&declared), None).unwrap();
+        assert!(!delta.is_full());
+        index.publish_compact(&corpus, &delta).await.unwrap();
+        let status = index.status().await.unwrap().unwrap();
+        assert_eq!(status.visible, Some(extended));
+        assert_eq!(
+            status.agreement,
+            Some(Agreement {
+                title: "Terms".into(),
+                url: "https://example.invalid/CLA.md".into(),
+            })
+        );
     });
 }
 

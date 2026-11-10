@@ -22,6 +22,7 @@ async fn take_draft(
     account: i64,
     version: i64,
     digest: &Digest,
+    agreement: Option<&str>,
 ) -> WebResult<Option<Draft>> {
     let (current, edits) = author::draft(app, account).await?;
     if current != version {
@@ -32,6 +33,9 @@ async fn take_draft(
         return Err(WebError::conflict(
             "The patch changed. Review the new preview.",
         ));
+    }
+    if agreement != preview.agreement.as_ref().map(|a| a.url.as_str()) {
+        return Err(WebError::bad("Accept the current contribution agreement."));
     }
     check_originals(app, &edits).await?;
     let mut tx = app.pool.begin().await?;
@@ -57,13 +61,14 @@ pub(crate) async fn submit(
     login: &str,
     version: i64,
     digest: &Digest,
+    agreement: Option<&str>,
 ) -> WebResult<StatusCode> {
     let github = github(app)?;
     let Some(Draft {
         mut tx,
         preview,
         edits,
-    }) = take_draft(app, account, version, digest).await?
+    }) = take_draft(app, account, version, digest, agreement).await?
     else {
         return resume(app, account, version, digest).await;
     };
@@ -95,6 +100,7 @@ pub(crate) async fn submit(
              version,
              login,
              preview,
+             agreement,
              edits,
              repository,
              instance,
@@ -102,13 +108,14 @@ pub(crate) async fn submit(
              branch,
              commit_id
          ) OVERRIDING SYSTEM VALUE
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(account)
     .bind(version)
     .bind(login)
     .bind(digest.to_string())
+    .bind(agreement)
     .bind(Json(edits))
     .bind(github.api.repository.as_str())
     .bind(preview.instance)

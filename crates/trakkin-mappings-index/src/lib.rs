@@ -8,7 +8,7 @@ pub use error::{Error, Result};
 pub use read::{Browse, BrowsePage, BrowseRow, MappingCounts, MappingCoverage};
 
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
-use trakkin_mappings_corpus::{Commit, Evaluated, Location, indexed_references};
+use trakkin_mappings_corpus::{Agreement, Commit, Evaluated, Location, indexed_references};
 use trakkin_mappings_language::{Digest, EVALUATION_REVISION, NativeRef};
 
 const REFERENCE_JOIN: &str =
@@ -27,6 +27,7 @@ pub struct Status {
     pub observed: Option<Commit>,
     pub observed_unix_seconds: Option<i64>,
     pub assertion_count: i64,
+    pub agreement: Option<Agreement>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -336,7 +337,9 @@ impl Index {
                  visible,
                  observed,
                  extract(EPOCH FROM observed_at)::bigint AS observed_at,
-                 assertion_count
+                 assertion_count,
+                 agreement_title,
+                 agreement_url
              FROM corpus.state",
         )
         .fetch_optional(connection)
@@ -354,6 +357,14 @@ impl Index {
                     row.try_get("assertion_count")?
                 } else {
                     0
+                },
+                agreement: match (
+                    published,
+                    row.try_get("agreement_title")?,
+                    row.try_get("agreement_url")?,
+                ) {
+                    (true, Some(title), Some(url)) => Some(Agreement { title, url }),
+                    _ => None,
                 },
             })
         })

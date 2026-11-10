@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use sqlx::PgPool;
-use trakkin_mappings_corpus::{Commit, Location};
+use trakkin_mappings_corpus::{Agreement, Commit, Location};
 use trakkin_mappings_discovery::proposals;
 use trakkin_mappings_index::Index;
 use trakkin_mappings_source::storage::catalog::Catalog;
@@ -28,6 +28,7 @@ pub(crate) struct Indexed {
     pub(crate) revision: Commit,
     pub(crate) instance: String,
     pub(crate) location: Location,
+    pub(crate) agreement: Option<Agreement>,
 }
 
 impl App {
@@ -54,6 +55,7 @@ impl App {
                 revision: status.visible?,
                 instance: status.instance,
                 location: status.location,
+                agreement: status.agreement,
             })
         }))
     }

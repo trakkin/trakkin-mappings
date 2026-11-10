@@ -54,9 +54,17 @@ struct ChangeRow {
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
+struct Agreement {
+    title: String,
+    url: String,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
 struct PatchPreview {
     repository: String,
     author_email: String,
+    #[schema(required = true)]
+    agreement: Option<Agreement>,
     base_branch: String,
     revision: String,
     token: String,
@@ -82,6 +90,7 @@ pub(crate) struct Submit {
     version: i64,
     #[schema(value_type = String)]
     preview: Digest,
+    accepted_agreement: Option<String>,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -223,6 +232,10 @@ async fn preview(
     Ok(PatchPreview {
         repository: github(app)?.api.repository.to_string(),
         author_email: noreply(user.id, &user.login),
+        agreement: preview.agreement.map(|agreement| Agreement {
+            title: agreement.title,
+            url: agreement.url,
+        }),
         base_branch: preview.base_branch,
         revision: preview.revision.to_string(),
         token: preview.digest.to_string(),
@@ -248,7 +261,15 @@ pub(crate) async fn submit(
 ) -> WebResult<StatusCode> {
     let user = auth::required(&app, &headers).await?;
     auth::check_csrf(&user, &form.csrf)?;
-    submissions::submit(&app, user.id, &user.login, form.version, &form.preview).await
+    submissions::submit(
+        &app,
+        user.id,
+        &user.login,
+        form.version,
+        &form.preview,
+        form.accepted_agreement.as_deref(),
+    )
+    .await
 }
 
 #[utoipa::path(

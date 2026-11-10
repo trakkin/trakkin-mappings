@@ -8,6 +8,7 @@ pub(crate) fn checkout(path: &Path) -> (Corpus, Commit) {
         path.join("manifest.toml"),
         concat!(
             "version = 1\ninstance = 'test'\nlicenses = ['CC0-1.0']\n",
+            "agreement = { title = 'Agreement', url = 'https://example.invalid/CLA.md' }\n",
             "[namespaces]\n'example.left' = {}\nlibrary = {}\n",
         ),
     )

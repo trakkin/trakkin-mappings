@@ -7,11 +7,14 @@ CREATE TABLE corpus.state (
     branch TEXT NOT NULL,
     evaluator INTEGER NOT NULL,
     visible TEXT,
+    agreement_title TEXT,
+    agreement_url TEXT,
     generation BIGINT NOT NULL DEFAULT 0,
     observed TEXT,
     observed_at TIMESTAMPTZ,
     assertion_count BIGINT NOT NULL DEFAULT 0,
-    source_counts JSONB NOT NULL DEFAULT '{}'
+    source_counts JSONB NOT NULL DEFAULT '{}',
+    CHECK ((agreement_title IS NULL) = (agreement_url IS NULL))
 );
 
 CREATE TABLE corpus.rebuild (
