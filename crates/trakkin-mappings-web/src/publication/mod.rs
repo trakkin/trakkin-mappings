@@ -2,8 +2,10 @@ pub(crate) mod http;
 mod submissions;
 #[cfg(test)]
 pub mod testing;
+mod webhook;
 
-pub(crate) use http::{changes, retry, submit};
+pub(crate) use http::{changes, manage, submit};
+pub(crate) use webhook::webhook;
 
 use std::{
     path::PathBuf,

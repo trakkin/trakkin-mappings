@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use sqlx::{PgConnection, Postgres, Transaction, types::Json};
 use trakkin_mappings_language::{Digest, parse_record};
 
-use super::{draft_changed, retry, summary};
+use super::{Action, draft_changed, manage, summary};
 use crate::{
     auth,
     author::{self, DraftItem},
@@ -126,7 +126,7 @@ pub(crate) async fn submit(
     .await?;
     // Persist the exact commit before changing a ref. A retry can then recognize an interrupted push.
     tx.commit().await?;
-    match retry(app, account, id).await {
+    match manage(app, account, id, Action::Retry).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(error) => {
             eprintln!(
@@ -139,8 +139,8 @@ pub(crate) async fn submit(
 }
 
 async fn resume(app: &App, account: i64, version: i64, digest: &Digest) -> WebResult<StatusCode> {
-    let previous: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM mappings_web.contribution
+    let previous: Option<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT id, pull_number FROM mappings_web.contribution
          WHERE account = $1 AND version = $2 AND preview = $3",
     )
     .bind(account)
@@ -148,7 +148,10 @@ async fn resume(app: &App, account: i64, version: i64, digest: &Digest) -> WebRe
     .bind(digest.to_string())
     .fetch_optional(&app.pool)
     .await?;
-    retry(app, account, previous.ok_or_else(draft_changed)?).await?;
+    let (id, pull) = previous.ok_or_else(draft_changed)?;
+    if pull.is_none() {
+        manage(app, account, id, Action::Retry).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

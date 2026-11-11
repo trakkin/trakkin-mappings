@@ -37,6 +37,11 @@ CREATE TABLE mappings_web.dismissal (
     PRIMARY KEY (account, proposal)
 );
 
+CREATE TYPE mappings_web.pull_status AS ENUM (
+    'opening', 'open', 'approved', 'changes_requested', 'changed',
+    'closed', 'merged'
+);
+
 CREATE TABLE mappings_web.contribution (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     account bigint NOT NULL REFERENCES mappings_web.account (id),
@@ -51,9 +56,11 @@ CREATE TABLE mappings_web.contribution (
     branch text NOT NULL UNIQUE,
     commit_id text NOT NULL,
     pull_number bigint CHECK (pull_number > 0),
+    status mappings_web.pull_status NOT NULL DEFAULT 'opening',
     submitted_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (account, version),
-    UNIQUE (repository, pull_number)
+    UNIQUE (repository, pull_number),
+    CHECK ((pull_number IS NULL) = (status = 'opening'))
 );
 
 CREATE INDEX contribution_rate ON mappings_web.contribution (

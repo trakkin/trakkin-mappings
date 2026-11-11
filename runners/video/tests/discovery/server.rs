@@ -42,6 +42,7 @@ impl ReviewServer {
                 "TRAKKIN_MAPPINGS_WEB_GITHUB_PRIVATE_KEY_FILE",
                 app_key(cache.path()),
             )
+            .env("TRAKKIN_MAPPINGS_WEB_GITHUB_WEBHOOK_SECRET", "fixture")
             .env(
                 "TRAKKIN_MAPPINGS_WEB_PUBLIC_URL",
                 "https://mappings.trakkin.dev/video",

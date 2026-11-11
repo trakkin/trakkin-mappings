@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
 const target = process.env.TRAKKIN_MAPPINGS_API_PROXY_TARGET ?? "http://127.0.0.1:8888";
-const routes = ["/api", "/login", "/logout", "/auth"];
+const routes = ["/api", "/login", "/logout", "/auth", "/webhooks"];
 
 function publicBase(): "" | `/${string}` {
   const publicUrl = process.env.TRAKKIN_MAPPINGS_WEB_PUBLIC_URL;

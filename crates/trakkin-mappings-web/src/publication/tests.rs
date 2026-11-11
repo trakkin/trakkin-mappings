@@ -3,6 +3,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+use aws_lc_rs::hmac;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::types::Json;
@@ -12,7 +13,11 @@ use trakkin_mappings_language::{Digest, EVALUATION_REVISION};
 use trakkin_mappings_source::testing::Database;
 use trakkin_web::PublicUrl;
 
-use super::{Upstream, build_preview, submissions, testing};
+use super::{
+    Upstream, build_preview,
+    submissions::{self, Action},
+    testing,
+};
 use crate::{
     auth, author,
     github::{GitHub, Installation, Repository},
@@ -54,12 +59,28 @@ impl TestApp {
         format!("trakkin_session={session}")
     }
 
+    async fn open(&self, account: i64) -> i64 {
+        testing::submit(&self.app, account, TEXT).await.unwrap();
+        self.entry(account).await["id"].as_i64().unwrap()
+    }
+
     async fn entry(&self, account: i64) -> Value {
         let entries = submissions::by_author(&self.app.pool, account, None, 2)
             .await
             .unwrap();
         assert_eq!(entries.len(), 1);
         serde_json::to_value(&entries[0]).unwrap()
+    }
+
+    async fn review(&self, repo: &str, valid: bool) -> StatusCode {
+        post_webhook(
+            &self.base,
+            "pull_request_review",
+            repo,
+            json!({"number": 1, "state": "closed"}),
+            valid,
+        )
+        .await
     }
 }
 
@@ -137,6 +158,36 @@ async fn save_draft(app: &App, edits: &[author::DraftItem]) -> i64 {
     .unwrap()
 }
 
+async fn post_webhook(base: &str, event: &str, repo: &str, pull: Value, valid: bool) -> StatusCode {
+    let payload = json!({
+        "repository": {"full_name": repo},
+        "installation": {"id": 123},
+        "pull_request": pull,
+    })
+    .to_string();
+    let key = hmac::Key::new(
+        hmac::HMAC_SHA256,
+        if valid {
+            b"fixture-secret"
+        } else {
+            b"invalid-secret"
+        },
+    );
+    let tag = hmac::sign(&key, payload.as_bytes());
+    reqwest::Client::new()
+        .post(format!("{base}/webhooks/github"))
+        .header("x-github-event", event)
+        .header(
+            "x-hub-signature-256",
+            format!("sha256={}", hex::encode(tag.as_ref())),
+        )
+        .body(payload)
+        .send()
+        .await
+        .unwrap()
+        .status()
+}
+
 #[test]
 fn retrying_an_interrupted_submission_preserves_the_patch_and_attribution() {
     with_app(async |test| {
@@ -194,6 +245,76 @@ fn retrying_an_interrupted_submission_preserves_the_patch_and_attribution() {
             mock.trees[0]["tree"][0]["content"],
             initial.files[0].after.as_ref().unwrap().as_str()
         );
+    });
+}
+
+#[test]
+fn signed_reviews_follow_github() {
+    with_app(async |test| {
+        let id = test.open(1).await;
+        let update = async || {
+            assert_eq!(test.review(REPOSITORY, true).await, StatusCode::NO_CONTENT);
+            test.entry(1).await["status"].clone()
+        };
+
+        test.github().pulls.get_mut(&1).unwrap().review = Some("CHANGES_REQUESTED");
+        assert_eq!(
+            test.review(REPOSITORY, false).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            test.review("wrong/repo", true).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(test.entry(1).await["status"], "open");
+        assert_eq!(update().await, "changes_requested");
+
+        let head = {
+            let mut mock = test.github();
+            std::mem::replace(&mut mock.pulls.get_mut(&1).unwrap().head, COMMIT.into())
+        };
+        assert_eq!(update().await, "changed");
+
+        test.github().pulls.get_mut(&1).unwrap().head = head;
+        submissions::manage(&test.app, 1, id, Action::Refresh)
+            .await
+            .unwrap();
+        assert_eq!(test.entry(1).await["status"], "changes_requested");
+        test.github().pulls.get_mut(&1).unwrap().review = Some("APPROVED");
+        assert_eq!(update().await, "approved");
+        test.github().pulls.get_mut(&1).unwrap().state = "MERGED";
+        assert_eq!(update().await, "merged");
+        assert_eq!(update().await, "merged");
+    });
+}
+
+#[test]
+fn only_an_app_pull_can_recover_an_interrupted_submission() {
+    with_app(async |test| {
+        test.github().interrupt = Some("/pulls");
+        let draft = testing::stage(&test.app, 2, TEXT).await.unwrap();
+        let agreement = draft.agreement.as_ref().map(|a| a.url.as_str());
+        assert_eq!(
+            submissions::submit(&test.app, 2, "reader-2", 1, &draft.digest, agreement)
+                .await
+                .unwrap(),
+            StatusCode::ACCEPTED
+        );
+        let branch = test.github().pulls[&1].branch.clone();
+        let opened = |author: i64| {
+            post_webhook(
+                &test.base,
+                "pull_request",
+                REPOSITORY,
+                json!({"number": 1, "head": {"ref": branch}, "user": {"id": author}}),
+                true,
+            )
+        };
+        assert_eq!(opened(999).await, StatusCode::NO_CONTENT);
+        assert_eq!(test.entry(2).await["status"], "opening");
+        assert_eq!(opened(300).await, StatusCode::NO_CONTENT);
+        assert_eq!(test.entry(2).await["status"], "open");
+        assert_eq!(test.github().pulls.len(), 1);
     });
 }
 

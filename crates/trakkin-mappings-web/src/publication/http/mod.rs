@@ -95,9 +95,10 @@ pub(crate) struct Submit {
 
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Retry {
+pub(crate) struct Manage {
     csrf: String,
     id: i64,
+    action: submissions::Action,
 }
 
 #[utoipa::path(
@@ -249,7 +250,7 @@ async fn preview(
     summary = "Submit the previewed draft as a pull request",
     request_body = Submit,
     responses(
-        (status = 204, description = "Pull request opened"),
+        (status = 204, description = "Pull request synchronized"),
         (status = 202, description = "Saved for retry after an interrupted delivery"),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
@@ -273,22 +274,22 @@ pub(crate) async fn submit(
 }
 
 #[utoipa::path(
-    post, path = "/api/changes/retry",
-    operation_id = "retrySubmission",
-    summary = "Open the pull request of an interrupted submission",
-    request_body = Retry,
+    post, path = "/api/changes/manage",
+    operation_id = "manageContribution",
+    summary = "Synchronize your GitHub pull request",
+    request_body = Manage,
     responses(
-        (status = 204, description = "Pull request opened"),
+        (status = 204, description = "Contribution updated"),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
-pub(crate) async fn retry(
+pub(crate) async fn manage(
     State(app): State<WebState>,
     headers: HeaderMap,
-    Json(form): Json<Retry>,
+    Json(form): Json<Manage>,
 ) -> WebResult<StatusCode> {
     let user = auth::required(&app, &headers).await?;
     auth::check_csrf(&user, &form.csrf)?;
-    submissions::retry(&app, user.id, form.id).await?;
+    submissions::manage(&app, user.id, form.id, form.action).await?;
     Ok(StatusCode::NO_CONTENT)
 }

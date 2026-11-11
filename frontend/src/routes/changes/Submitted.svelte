@@ -1,9 +1,9 @@
 <script lang="ts">
 import { getErrorMessage } from "$/lib/api/client";
-import { retrySubmission, type Contribution } from "$/lib/api/generated/client";
+import { manageContribution, type Contribution, type ContributionAction } from "$/lib/api/generated/client";
 import { invalidateAll } from "$app/navigation";
 import { GitPullRequest } from "@lucide/svelte";
-import { Button, EmptyState, Notice } from "@trakkin/svelte";
+import { Button, Chip, EmptyState, Notice } from "@trakkin/svelte";
 
 type Props = {
   contributions: Contribution[];
@@ -15,12 +15,12 @@ let { contributions, csrf }: Props = $props();
 let pending = $state(false);
 let failure = $state("");
 
-async function retry(id: number) {
+async function manage({ id }: Contribution, action: ContributionAction) {
   if (!csrf || pending) return;
   pending = true;
   failure = "";
   try {
-    await retrySubmission({ csrf, id });
+    await manageContribution({ csrf, id, action });
     await invalidateAll();
   } catch (e) {
     failure = getErrorMessage(e);
@@ -52,21 +52,30 @@ async function retry(id: number) {
         {:else}
           <span>Contribution #{entry.id}</span>
         {/if}
+        <Chip>{entry.status.replaceAll("_", " ")}</Chip>
       </div>
       <p class="text-label text-text-muted">
         {entry.edits}
         {entry.edits === 1 ? "edit" : "edits"}
-        {#if !entry.pull_number}
+        {#if entry.status === "changed"}
+          &middot; The branch changed outside Trakkin. Review the latest changes on GitHub.
+        {:else if entry.status === "opening"}
           &middot; Waiting for GitHub to confirm your submission.
         {/if}
       </p>
     </div>
-    {#if !entry.pull_number}
+    {#if entry.pull_number}
+      <Button
+        size="sm"
+        disabled={pending}
+        onclick={() => manage(entry, "refresh")}>Refresh</Button
+      >
+    {:else}
       <Button
         variant="primary"
         size="sm"
         disabled={pending}
-        onclick={() => retry(entry.id)}>Retry</Button
+        onclick={() => manage(entry, "retry")}>Retry</Button
       >
     {/if}
   </section>
@@ -74,6 +83,6 @@ async function retry(id: number) {
   <EmptyState
     title="No submissions yet"
     icon={GitPullRequest}
-    description="Your pull requests appear here."
+    description="Submit a draft to track its review here."
   />
 {/each}

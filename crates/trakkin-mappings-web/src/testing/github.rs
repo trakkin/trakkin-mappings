@@ -29,6 +29,8 @@ pub(crate) struct Pull {
     pub(crate) branch: String,
     pub(crate) head: String,
     base: String,
+    pub(crate) state: &'static str,
+    pub(crate) review: Option<&'static str>,
 }
 
 #[derive(Clone)]
@@ -56,6 +58,8 @@ impl Fixture {
             branch: branch.into(),
             head: self.refs[branch].clone(),
             base: base.into(),
+            state: "OPEN",
+            review: None,
         };
         self.pulls.insert(number, pull);
         (number, &self.pulls[&number])
@@ -69,6 +73,17 @@ impl Pull {
             "user": {"id": 300},
             "base": {"ref": self.base},
             "head": {"ref": self.branch, "sha": self.head, "repo": {"full_name": repo}},
+        })
+    }
+
+    fn graphql(&self, repo: &str) -> Value {
+        json!({
+            "headRefName": self.branch,
+            "headRefOid": self.head,
+            "headRepository": {"nameWithOwner": repo},
+            "baseRefName": self.base,
+            "state": self.state,
+            "reviewDecision": self.review,
         })
     }
 }
@@ -162,6 +177,11 @@ async fn request(
                 body["base"].as_str().unwrap(),
             );
             pull.rest(repo, number)
+        }
+        (Method::POST, "/graphql") => {
+            let number = body["variables"]["number"].as_i64().unwrap();
+            let pull = fixture.pulls.get(&number).map(|p| p.graphql(repo));
+            json!({"data": {"repository": {"pullRequest": pull}}})
         }
         _ => return Err(StatusCode::NOT_FOUND),
     };

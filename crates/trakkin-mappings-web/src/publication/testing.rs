@@ -1,15 +1,35 @@
 use std::sync::{Arc, Mutex};
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
+use axum::http::StatusCode;
 use sqlx::types::Json;
 use trakkin_mappings_corpus::{Corpus, Location};
 use trakkin_mappings_language::parse_record;
 
-use super::{Checkout, Preview, Upstream, build_preview};
+use super::{Checkout, Preview, Upstream, build_preview, submissions};
 use crate::{author::DraftItem, github::Repository, response::WebError, state::App};
 
 fn failure(error: WebError) -> anyhow::Error {
     anyhow::anyhow!("{}", error.into_message())
+}
+
+pub(crate) async fn submit(app: &App, account: i64, text: &str) -> Result<()> {
+    let preview = stage(app, account, text).await?;
+    let status = submissions::submit(
+        app,
+        account,
+        &format!("reader-{account}"),
+        1,
+        &preview.digest,
+        preview.agreement.as_ref().map(|a| a.url.as_str()),
+    )
+    .await
+    .map_err(failure)?;
+    ensure!(
+        status == StatusCode::NO_CONTENT,
+        "Failed to open fixture pull request"
+    );
+    Ok(())
 }
 
 pub(crate) fn local(repository: Repository, location: Location, corpus: Corpus) -> Upstream {

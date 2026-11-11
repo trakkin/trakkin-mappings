@@ -82,11 +82,24 @@ export interface ChangeRow {
   key: string;
 }
 
+export type PullStatus = (typeof PullStatus)[keyof typeof PullStatus];
+
+export const PullStatus = {
+  opening: "opening",
+  open: "open",
+  approved: "approved",
+  changes_requested: "changes_requested",
+  changed: "changed",
+  closed: "closed",
+  merged: "merged",
+} as const;
+
 export interface Contribution {
   edits: number;
   id: number;
   pull_number: number | null;
   repository: string;
+  status: PullStatus;
 }
 
 export interface Line {
@@ -295,6 +308,13 @@ export const Context = {
   catalog: "catalog",
 } as const;
 
+export type ContributionAction = (typeof ContributionAction)[keyof typeof ContributionAction];
+
+export const ContributionAction = {
+  refresh: "refresh",
+  retry: "retry",
+} as const;
+
 export type CorrespondenceCollectiveItem0Item = {
   extent: string;
   label: string;
@@ -427,6 +447,12 @@ export interface Location {
   side: Side;
 }
 
+export interface Manage {
+  action: ContributionAction;
+  csrf: string;
+  id: number;
+}
+
 export type MappingCheckEntries = { [key: string]: MappingEntry };
 
 /**
@@ -485,11 +511,6 @@ export interface Remove {
   csrf: string;
   key: string;
   version: number;
-}
-
-export interface Retry {
-  csrf: string;
-  id: number;
 }
 
 export interface Review {
@@ -686,6 +707,39 @@ export const getChanges = async (
   });
 };
 
+export const getManageContributionUrl = () => {
+  return `/api/changes/manage`;
+};
+
+/**
+ * @summary Synchronize your GitHub pull request
+ */
+export const manageContribution = async (
+  manage: Manage,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<void> => {
+  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return generatedFetch<void>(getManageContributionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(manage),
+  });
+};
+
 export const getUnstageMappingUrl = () => {
   return `/api/changes/remove`;
 };
@@ -713,36 +767,6 @@ export const unstageMapping = async (remove: Remove, options?: Parameters<typeof
     method: "POST",
     headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
     body: JSON.stringify(remove),
-  });
-};
-
-export const getRetrySubmissionUrl = () => {
-  return `/api/changes/retry`;
-};
-
-/**
- * @summary Open the pull request of an interrupted submission
- */
-export const retrySubmission = async (retry: Retry, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
-  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return generatedFetch<void>(getRetrySubmissionUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(retry),
   });
 };
 

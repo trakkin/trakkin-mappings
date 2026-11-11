@@ -21,6 +21,7 @@ use crate::{
 pub(crate) use api::{Api, ApiError, Identity};
 pub(crate) use git::noreply;
 pub(crate) use installation::Installation;
+pub(crate) use pulls::{Pull, PullStatus};
 
 const API: &str = "https://api.github.com";
 const REPOSITORY_VARIABLE: &str = "TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY";
@@ -109,6 +110,10 @@ impl fmt::Display for Repository {
 }
 
 impl Publisher<'_> {
+    pub(crate) fn bot_id(&self) -> i64 {
+        self.access.id
+    }
+
     async fn repo(&self, method: Method, path: &str, body: Option<&Value>) -> WebResult<Value> {
         let path = format!("/repos/{}/{path}", self.api.repository);
         Ok(self

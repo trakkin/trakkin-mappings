@@ -5,6 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use aws_lc_rs::{
+    hmac,
     rand::SystemRandom,
     signature::{RSA_PKCS1_SHA256, RsaKeyPair},
 };
@@ -20,9 +21,10 @@ use crate::response::{WebError, WebResult};
 const TOKEN_LIFETIME: Duration = Duration::from_secs(55 * 60);
 
 pub(crate) struct Installation {
-    id: i64,
+    pub(crate) id: i64,
     app_id: i64,
     key: RsaKeyPair,
+    webhook: hmac::Key,
     cached: Mutex<Option<(Instant, Access)>>,
 }
 
@@ -60,6 +62,7 @@ impl Installation {
             id,
             app_id: app,
             key,
+            webhook: hmac::Key::new(hmac::HMAC_SHA256, setting("WEBHOOK_SECRET")?.as_bytes()),
             cached: Mutex::default(),
         })
     }
@@ -70,8 +73,16 @@ impl Installation {
             id: 123,
             app_id: 42,
             key: RsaKeyPair::generate(aws_lc_rs::rsa::KeySize::Rsa2048).unwrap(),
+            webhook: hmac::Key::new(hmac::HMAC_SHA256, b"fixture-secret"),
             cached: Mutex::default(),
         }
+    }
+
+    pub(crate) fn verify(&self, signature: &str, body: &[u8]) -> bool {
+        signature
+            .strip_prefix("sha256=")
+            .and_then(|hex| hex::decode(hex).ok())
+            .is_some_and(|tag| hmac::verify(&self.webhook, body, &tag).is_ok())
     }
 
     pub(super) async fn access(&self, api: &Api) -> WebResult<Access> {

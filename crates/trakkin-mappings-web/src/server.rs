@@ -45,10 +45,14 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/compose/positions", get(author::positions))
         .route("/api/picker", get(author::picker))
         .route("/api/changes", get(publication::changes))
+        .route("/api/changes/manage", post(publication::manage))
         .route("/api/changes/remove", post(author::remove))
-        .route("/api/changes/retry", post(publication::retry))
         .route("/api/changes/submit", post(publication::submit))
-        .layer(DefaultBodyLimit::max(128 * 1024));
+        .layer(DefaultBodyLimit::max(128 * 1024))
+        .route(
+            "/webhooks/github",
+            post(publication::webhook).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        );
     app.public_url
         .mount(router)
         .route("/livez", get(health::livez))
