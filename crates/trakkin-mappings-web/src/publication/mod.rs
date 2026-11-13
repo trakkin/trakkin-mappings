@@ -83,11 +83,16 @@ impl SubmissionPatch {
 }
 
 impl Checkout {
-    fn preview(&mut self, submission: SubmissionPatch, indexed: Indexed) -> WebResult<Preview> {
+    fn preview(
+        &mut self,
+        submission: SubmissionPatch,
+        indexed: Indexed,
+        original: Option<Commit>,
+    ) -> WebResult<Preview> {
         let patch = &submission.patch;
         let snapshot = self.corpus.refresh().map_err(|error| unavailable(&error))?;
         let revision = snapshot.commit().clone();
-        if revision != indexed.revision {
+        if revision != indexed.revision || original.is_some_and(|original| original != revision) {
             return Err(WebError::conflict(
                 "The mapping repository changed. Refresh the index and review this patch again.",
             ));
@@ -148,7 +153,12 @@ impl Upstream {
         Ok(location)
     }
 
-    async fn preview(&self, items: &[author::DraftItem], indexed: Indexed) -> WebResult<Preview> {
+    async fn preview(
+        &self,
+        items: &[author::DraftItem],
+        indexed: Indexed,
+        original: Option<Commit>,
+    ) -> WebResult<Preview> {
         let location = self.target(&indexed)?;
         let patch = SubmissionPatch::new(items)?;
         let corpus = self.corpus.clone();
@@ -171,7 +181,7 @@ impl Upstream {
                     slot.insert(Checkout { location, corpus })
                 }
             };
-            checkout.preview(patch, indexed)
+            checkout.preview(patch, indexed, original)
         })
         .await?
     }
@@ -182,7 +192,11 @@ fn unavailable(error: &dyn std::fmt::Display) -> WebError {
     WebError::unavailable("Trakkin couldn't load or validate the mapping repository.")
 }
 
-async fn build_preview(app: &App, items: &[author::DraftItem]) -> WebResult<Preview> {
+async fn build_preview(
+    app: &App,
+    items: &[author::DraftItem],
+    editing: Option<&submissions::Editing>,
+) -> WebResult<Preview> {
     if items.is_empty() {
         return Err(WebError::bad("There are no staged changes."));
     }
@@ -193,7 +207,10 @@ async fn build_preview(app: &App, items: &[author::DraftItem]) -> WebResult<Prev
     review::current(app, &keys).await?;
     let upstream = &github(app)?.upstream;
     let indexed = app.require_indexed().await?;
-    upstream.preview(items, indexed).await
+    let original = editing
+        .map(|edit| edit.original(upstream, &indexed))
+        .transpose()?;
+    upstream.preview(items, indexed, original).await
 }
 
 fn github(app: &App) -> WebResult<&GitHub> {

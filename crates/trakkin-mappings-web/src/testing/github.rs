@@ -52,6 +52,14 @@ impl Fixture {
         Ok((Api::new(&base, repository)?, fixture))
     }
 
+    fn advance(&mut self, branch: &str, head: &str) {
+        self.refs.insert(branch.into(), head.into());
+        for pull in self.pulls.values_mut().filter(|p| p.branch == branch) {
+            pull.head = head.into();
+            pull.review = None;
+        }
+    }
+
     fn open(&mut self, branch: &str, base: &str) -> (i64, &Pull) {
         let number = self.pulls.last_key_value().map_or(1, |(n, _)| n + 1);
         let pull = Pull {
@@ -156,6 +164,14 @@ async fn request(
                 .insert(branch.into(), body["sha"].as_str().unwrap().into());
             body
         }
+        (Method::PATCH, path) if path.starts_with("/git/refs/heads/") => {
+            assert_eq!(body["force"], false);
+            fixture.advance(
+                &path["/git/refs/heads/".len()..],
+                body["sha"].as_str().unwrap(),
+            );
+            body
+        }
         (Method::GET, "/pulls") => {
             let head = url::form_urlencoded::parse(uri.query().unwrap().as_bytes())
                 .find(|(k, _)| k == "head")
@@ -176,6 +192,13 @@ async fn request(
                 body["head"].as_str().unwrap(),
                 body["base"].as_str().unwrap(),
             );
+            pull.rest(repo, number)
+        }
+        (Method::PATCH, path) if path.starts_with("/pulls/") => {
+            let number = path["/pulls/".len()..].parse::<i64>().unwrap();
+            assert_eq!(body["state"], "closed");
+            let pull = fixture.pulls.get_mut(&number).unwrap();
+            pull.state = "CLOSED";
             pull.rest(repo, number)
         }
         (Method::POST, "/graphql") => {

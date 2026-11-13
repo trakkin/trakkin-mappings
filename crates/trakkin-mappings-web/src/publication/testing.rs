@@ -67,5 +67,5 @@ pub(super) async fn stage(app: &App, account: i64, text: &str) -> Result<Preview
         .bind(Json(&edits))
         .execute(&app.pool)
         .await?;
-    build_preview(app, &edits).await.map_err(failure)
+    build_preview(app, &edits, None).await.map_err(failure)
 }

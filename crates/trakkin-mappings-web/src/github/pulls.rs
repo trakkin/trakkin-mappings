@@ -100,6 +100,16 @@ impl Publisher<'_> {
             .ok_or(ApiError::Unreadable)?)
     }
 
+    pub(crate) async fn close(&self, number: i64) -> WebResult<()> {
+        self.repo(
+            Method::PATCH,
+            &format!("pulls/{number}"),
+            Some(&json!({"state": "closed"})),
+        )
+        .await?;
+        Ok(())
+    }
+
     pub(crate) async fn pull(&self, number: i64) -> WebResult<Pull> {
         let (owner, name) = self.api.repository.parts();
         let response = self

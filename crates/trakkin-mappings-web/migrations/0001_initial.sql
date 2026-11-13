@@ -45,31 +45,63 @@ CREATE TYPE mappings_web.pull_status AS ENUM (
 CREATE TABLE mappings_web.contribution (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     account bigint NOT NULL REFERENCES mappings_web.account (id),
-    version bigint NOT NULL,
-    login text NOT NULL,
-    preview text NOT NULL,
-    agreement text,
-    edits jsonb NOT NULL CHECK (jsonb_array_length(edits) BETWEEN 1 AND 100),
     repository text NOT NULL,
     instance text NOT NULL,
     base_branch text NOT NULL,
+    revision text NOT NULL,
     branch text NOT NULL UNIQUE,
-    commit_id text NOT NULL,
     pull_number bigint CHECK (pull_number > 0),
     status mappings_web.pull_status NOT NULL DEFAULT 'opening',
-    submitted_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (account, version),
+    UNIQUE (account, id),
     UNIQUE (repository, pull_number),
     CHECK ((pull_number IS NULL) = (status = 'opening'))
 );
 
-CREATE INDEX contribution_rate ON mappings_web.contribution (
-    account, submitted_at
+CREATE TABLE mappings_web.submission (
+    account bigint NOT NULL,
+    version bigint NOT NULL,
+    contribution bigint NOT NULL,
+    login text NOT NULL,
+    preview text NOT NULL,
+    agreement text,
+    edits jsonb NOT NULL CHECK (jsonb_array_length(edits) BETWEEN 1 AND 100),
+    parent text NOT NULL,
+    commit_id text NOT NULL,
+    delivered boolean NOT NULL DEFAULT FALSE,
+    submitted_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (account, version),
+    FOREIGN KEY (account, contribution)
+    REFERENCES mappings_web.contribution (account, id)
 );
+
+CREATE INDEX submission_history ON mappings_web.submission (
+    contribution, version DESC
+);
+CREATE INDEX submission_rate ON mappings_web.submission (account, submitted_at);
+
+CREATE VIEW mappings_web.current_submission AS
+SELECT
+    c.*,
+    s.version,
+    s.login,
+    s.edits,
+    s.parent,
+    s.commit_id,
+    s.delivered
+FROM mappings_web.contribution AS c
+INNER JOIN LATERAL (
+    SELECT version, login, edits, parent, commit_id, delivered
+    FROM mappings_web.submission
+    WHERE contribution = c.id
+    ORDER BY version DESC LIMIT 1
+) AS s ON TRUE;
 
 CREATE TABLE mappings_web.draft (
     account bigint PRIMARY KEY
     REFERENCES mappings_web.account (id) ON DELETE CASCADE,
     version bigint NOT NULL DEFAULT 0,
-    edits jsonb NOT NULL DEFAULT '[]'::jsonb
+    edits jsonb NOT NULL DEFAULT '[]'::jsonb,
+    contribution bigint,
+    FOREIGN KEY (account, contribution)
+    REFERENCES mappings_web.contribution (account, id)
 );

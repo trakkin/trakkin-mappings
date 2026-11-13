@@ -249,9 +249,10 @@ fn retrying_an_interrupted_submission_preserves_the_patch_and_attribution() {
 }
 
 #[test]
-fn signed_reviews_follow_github() {
+fn signed_reviews_follow_github_and_block_changes_to_diverged_or_merged_pulls() {
     with_app(async |test| {
         let id = test.open(1).await;
+        let manage = |action| submissions::manage(&test.app, 1, id, 1, action);
         let update = async || {
             assert_eq!(test.review(REPOSITORY, true).await, StatusCode::NO_CONTENT);
             test.entry(1).await["status"].clone()
@@ -274,17 +275,77 @@ fn signed_reviews_follow_github() {
             std::mem::replace(&mut mock.pulls.get_mut(&1).unwrap().head, COMMIT.into())
         };
         assert_eq!(update().await, "changed");
+        assert!(manage(Action::Edit).await.is_err());
+        assert!(manage(Action::Withdraw).await.is_err());
 
         test.github().pulls.get_mut(&1).unwrap().head = head;
-        submissions::manage(&test.app, 1, id, Action::Refresh)
-            .await
-            .unwrap();
+        manage(Action::Refresh).await.unwrap();
         assert_eq!(test.entry(1).await["status"], "changes_requested");
         test.github().pulls.get_mut(&1).unwrap().review = Some("APPROVED");
         assert_eq!(update().await, "approved");
         test.github().pulls.get_mut(&1).unwrap().state = "MERGED";
         assert_eq!(update().await, "merged");
         assert_eq!(update().await, "merged");
+        assert!(manage(Action::Withdraw).await.is_err());
+        assert!(manage(Action::Edit).await.is_err());
+    });
+}
+
+#[test]
+fn revisions_advance_the_same_pull_request_once() {
+    with_app(async |test| {
+        let app = &test.app;
+        let initial = testing::stage(app, 1, TEXT).await.unwrap();
+        let agreement = initial.agreement.as_ref().map(|a| a.url.as_str());
+        let submit = async |version, digest: &Digest| {
+            submissions::submit(app, 1, "reader-1", version, digest, agreement).await
+        };
+        assert_eq!(
+            submit(1, &initial.digest).await.unwrap(),
+            StatusCode::NO_CONTENT
+        );
+        let id = test.entry(1).await["id"].as_i64().unwrap();
+        let original_head = test.github().pulls[&1].head.clone();
+
+        submissions::manage(app, 1, id, 1, Action::Edit)
+            .await
+            .unwrap();
+        let (version, _) = author::draft(app, 1).await.unwrap();
+        submissions::manage(app, 1, id, version, Action::Cancel)
+            .await
+            .unwrap();
+        assert!(author::draft(app, 1).await.unwrap().1.is_empty());
+
+        submissions::manage(app, 1, id, 1, Action::Edit)
+            .await
+            .unwrap();
+        let (version, mut edits) = author::draft(app, 1).await.unwrap();
+        assert_eq!(edits.len(), 1);
+        assert!(submit(version, &initial.digest).await.is_err());
+        edits[0].text = Some(TEXT.replace("Authored title", "Corrected title"));
+        let version = save_draft(app, &edits).await;
+        let editing = submissions::editing(&app.pool, 1, version)
+            .await
+            .unwrap()
+            .unwrap();
+        let revised = build_preview(app, &edits, Some(&editing)).await.unwrap();
+        let (first, second) = tokio::join!(
+            submit(version, &revised.digest),
+            submit(version, &revised.digest),
+        );
+        assert_eq!(first.unwrap(), StatusCode::NO_CONTENT);
+        assert_eq!(second.unwrap(), StatusCode::NO_CONTENT);
+        assert_eq!(test.entry(1).await["status"], "open");
+
+        let mock = test.github();
+        let pull = &mock.pulls[&1];
+        assert_eq!(mock.pulls.len(), 1);
+        assert_eq!(mock.refs.len(), 1);
+        assert_eq!(mock.commits.len(), 2);
+        assert_ne!(pull.head, original_head);
+        assert_eq!(mock.refs[&pull.branch], pull.head);
+        assert_eq!(mock.commits[1]["parents"], json!([original_head]));
+        assert_eq!(mock.trees[1]["base_tree"], initial.tree);
     });
 }
 
@@ -315,6 +376,31 @@ fn only_an_app_pull_can_recover_an_interrupted_submission() {
         assert_eq!(opened(300).await, StatusCode::NO_CONTENT);
         assert_eq!(test.entry(2).await["status"], "open");
         assert_eq!(test.github().pulls.len(), 1);
+    });
+}
+
+#[test]
+fn withdrawal_requires_the_author_and_a_valid_token() {
+    with_app(async |test| {
+        let id = test.open(2).await;
+        assert!(
+            submissions::manage(&test.app, 1, id, 1, Action::Withdraw)
+                .await
+                .is_err()
+        );
+        testing::stage(&test.app, 1, TEXT).await.unwrap();
+        let response = reqwest::Client::new()
+            .post(format!("{}/api/changes/manage", test.base))
+            .header("cookie", test.cookie().await)
+            .json(&json!({"id": id, "version": 1, "action": "withdraw", "csrf": "bad"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        submissions::manage(&test.app, 2, id, 1, Action::Withdraw)
+            .await
+            .unwrap();
+        assert_eq!(test.github().pulls[&1].state, "CLOSED");
     });
 }
 
@@ -364,7 +450,7 @@ fn paged_drafts_preview_and_submit_all_one_hundred_changes() {
         let last = get("page=11&limit=9").await;
         assert_eq!(last["drafts"].as_array().unwrap().len(), 1);
         assert_eq!(last["drafts"][0]["key"], edits[99].key.to_string());
-        let preview = build_preview(app, &edits).await.unwrap();
+        let preview = build_preview(app, &edits, None).await.unwrap();
         let patch = get("page=11&limit=9&preview=true").await;
         assert_eq!(patch["back"], last["back"]);
         assert_eq!(patch["drafts"], json!([]));
@@ -407,11 +493,11 @@ fn concurrent_retries_count_once_and_the_hourly_limit_preserves_the_draft() {
                 .len(),
             10
         );
-        let page = submissions::by_author(&app.pool, 1, Some(3), 3)
+        let page = submissions::by_author(&app.pool, 1, Some(5), 3)
             .await
             .unwrap();
         assert_eq!(page.len(), 2);
-        assert_eq!(page[1].id, 1);
+        assert_eq!(page[1].version, 1);
         let mock = test.github();
         assert_eq!(mock.commits.len(), 10);
         assert_eq!(mock.pulls.len(), 10);
@@ -431,7 +517,7 @@ async fn preview_requires_the_indexed_revision() {
         corpus,
     );
     let edits = [testing::item(TEXT).unwrap()];
-    let preview = || {
+    let preview = |original| {
         upstream.preview(
             &edits,
             Indexed {
@@ -440,16 +526,21 @@ async fn preview_requires_the_indexed_revision() {
                 location: location.clone(),
                 agreement: agreement.clone(),
             },
+            original,
         )
     };
-    let before = preview().await.unwrap();
+    let before = preview(None).await.unwrap();
     assert_eq!(before.revision, revision);
     let file = path.join(&before.files[0].path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, "example.left://item/2 <=> library://episode/2\n").unwrap();
     git(path, &["add", "mappings"]);
     git(path, &["commit", "-m", "update mappings"]);
-    assert!(matches!(preview().await, Err(error) if error.status() == StatusCode::CONFLICT));
+    for original in [None, Some(before.revision)] {
+        assert!(
+            matches!(preview(original).await, Err(error) if error.status() == StatusCode::CONFLICT)
+        );
+    }
 }
 
 #[test]

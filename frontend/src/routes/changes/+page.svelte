@@ -1,6 +1,6 @@
 <script lang="ts">
 import { getErrorMessage } from "$/lib/api/client";
-import { submitDraft, unstageMapping } from "$/lib/api/generated/client";
+import { manageContribution, submitDraft, unstageMapping } from "$/lib/api/generated/client";
 import Inspector from "$/lib/components/catalog/Inspector.svelte";
 import MappingRecord from "$/lib/components/catalog/MappingRecord.svelte";
 import PairDetails from "$/lib/components/catalog/PairDetails.svelte";
@@ -31,7 +31,7 @@ $effect(() => {
   accepted = false;
 });
 
-async function save(action: "unstage" | "submit") {
+async function save(action: "unstage" | "discard" | "submit") {
   if (!data.account || pending) return;
   const current = view;
   const draft = { csrf: data.account.csrf, version: current.version };
@@ -41,6 +41,9 @@ async function save(action: "unstage" | "submit") {
     if (action === "unstage") {
       if (!selected) return;
       await unstageMapping({ ...draft, key: selected.key });
+    } else if (action === "discard") {
+      if (!current.editing) return;
+      await manageContribution({ ...draft, id: current.editing.id, action: "cancel" });
     } else {
       const { preview } = current;
       if (!preview || (preview.agreement && !accepted)) return;
@@ -77,6 +80,16 @@ async function save(action: "unstage" | "submit") {
   </PagedList>
 {:else}
   <div class="max-h-[30%] shrink-0 space-y-2 overflow-y-auto empty:hidden">
+    {#if view.editing}
+      <div class="page-gutter control-group flex-wrap py-2">
+        <SectionHeading>Editing pull request #{view.editing.pull_number}</SectionHeading>
+        <Button
+          class="ml-auto"
+          disabled={pending}
+          onclick={() => save("discard")}>Discard revision</Button
+        >
+      </div>
+    {/if}
     {#if failure && !selected}
       <Notice>{failure}</Notice>
     {/if}
@@ -150,8 +163,10 @@ async function save(action: "unstage" | "submit") {
     >
       <Patch patch={view.preview} />
       <p class="wrap-anywhere text-label text-text-muted">
-        GitHub will show you as the commit author using <code>{view.preview.author_email}</code>. Trakkin will open a
-        pull request for this draft.
+        GitHub will show you as the commit author using <code>{view.preview.author_email}</code>.
+        {view.editing
+          ? "Trakkin will add a commit to your existing pull request."
+          : "Trakkin will open a pull request for this draft."}
       </p>
     </div>
     <footer class="decision-bar page-gutter shrink-0">
@@ -175,7 +190,7 @@ async function save(action: "unstage" | "submit") {
         variant="primary"
         loading={pending}
         disabled={!!view.preview.agreement && !accepted}
-        onclick={() => save("submit")}>Open pull request</Button
+        onclick={() => save("submit")}>{view.editing ? "Update pull request" : "Open pull request"}</Button
       >
     </footer>
   {/if}

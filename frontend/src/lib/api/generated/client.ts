@@ -95,11 +95,18 @@ export const PullStatus = {
 } as const;
 
 export interface Contribution {
+  delivered: boolean;
   edits: number;
   id: number;
   pull_number: number | null;
   repository: string;
   status: PullStatus;
+  version: number;
+}
+
+export interface Revision {
+  id: number;
+  pull_number: number;
 }
 
 export interface Line {
@@ -146,6 +153,7 @@ export interface Changes {
   contributions: Contribution[];
   draft_count: number;
   drafts: ChangeRow[];
+  editing: Revision | null;
   error: string | null;
   findings: string[];
   next: string | null;
@@ -311,6 +319,9 @@ export const Context = {
 export type ContributionAction = (typeof ContributionAction)[keyof typeof ContributionAction];
 
 export const ContributionAction = {
+  edit: "edit",
+  cancel: "cancel",
+  withdraw: "withdraw",
   refresh: "refresh",
   retry: "retry",
 } as const;
@@ -451,6 +462,7 @@ export interface Manage {
   action: ContributionAction;
   csrf: string;
   id: number;
+  version: number;
 }
 
 export type MappingCheckEntries = { [key: string]: MappingEntry };
@@ -712,7 +724,7 @@ export const getManageContributionUrl = () => {
 };
 
 /**
- * @summary Synchronize your GitHub pull request
+ * @summary Edit, withdraw or synchronize your GitHub pull request
  */
 export const manageContribution = async (
   manage: Manage,

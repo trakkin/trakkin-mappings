@@ -31,6 +31,8 @@ pub(crate) struct Changes {
     findings: BTreeSet<String>,
     contributions: Vec<submissions::Contribution>,
     #[schema(required = true)]
+    editing: Option<Revision>,
+    #[schema(required = true)]
     preview: Option<PatchPreview>,
     #[schema(required = true)]
     error: Option<String>,
@@ -38,6 +40,12 @@ pub(crate) struct Changes {
     #[schema(required = true)]
     selected: Option<usize>,
     back: String,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+struct Revision {
+    id: i64,
+    pull_number: i64,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -98,6 +106,7 @@ pub(crate) struct Submit {
 pub(crate) struct Manage {
     csrf: String,
     id: i64,
+    version: i64,
     action: submissions::Action,
 }
 
@@ -136,6 +145,7 @@ pub(crate) async fn changes(
         ("limit", limit_param.as_str()),
         ("page", page_param.as_str()),
     ];
+    let editing = submissions::editing(&app.pool, user.id, version).await?;
     let mut view = Changes {
         version,
         draft_count: items.len(),
@@ -144,10 +154,14 @@ pub(crate) async fn changes(
             .iter()
             .flat_map(|item| item.findings.iter().cloned())
             .collect(),
+        editing: editing.as_ref().map(|entry| Revision {
+            id: entry.id,
+            pull_number: entry.pull_number,
+        }),
         ..Changes::default()
     };
     if query.preview == Some(true) && !items.is_empty() {
-        match preview(&app, &user, &items).await {
+        match preview(&app, &user, &items, editing.as_ref()).await {
             Ok(patch) => {
                 view.preview = Some(patch);
                 return Ok(Json(view));
@@ -213,7 +227,7 @@ async fn submitted(
         app.public_url.href("/changes", &params)
     };
     let next = (contributions.len() > limit as usize)
-        .then(|| link(Some(contributions[limit as usize - 1].id)));
+        .then(|| link(Some(contributions[limit as usize - 1].version)));
     contributions.truncate(limit as usize);
     Ok(Json(Changes {
         show_submitted: true,
@@ -228,8 +242,9 @@ async fn preview(
     app: &App,
     user: &auth::Account,
     items: &[author::DraftItem],
+    editing: Option<&submissions::Editing>,
 ) -> WebResult<PatchPreview> {
-    let preview = build_preview(app, items).await?;
+    let preview = build_preview(app, items, editing).await?;
     Ok(PatchPreview {
         repository: github(app)?.api.repository.to_string(),
         author_email: noreply(user.id, &user.login),
@@ -276,7 +291,7 @@ pub(crate) async fn submit(
 #[utoipa::path(
     post, path = "/api/changes/manage",
     operation_id = "manageContribution",
-    summary = "Synchronize your GitHub pull request",
+    summary = "Edit, withdraw or synchronize your GitHub pull request",
     request_body = Manage,
     responses(
         (status = 204, description = "Contribution updated"),
@@ -290,6 +305,6 @@ pub(crate) async fn manage(
 ) -> WebResult<StatusCode> {
     let user = auth::required(&app, &headers).await?;
     auth::check_csrf(&user, &form.csrf)?;
-    submissions::manage(&app, user.id, form.id, form.action).await?;
+    submissions::manage(&app, user.id, form.id, form.version, form.action).await?;
     Ok(StatusCode::NO_CONTENT)
 }

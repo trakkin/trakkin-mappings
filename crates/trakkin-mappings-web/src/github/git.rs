@@ -86,4 +86,19 @@ impl Publisher<'_> {
         }
         Ok(())
     }
+
+    pub(crate) async fn advance(&self, branch: &str, commit: &str) -> WebResult<()> {
+        let result = self
+            .repo(
+                Method::PATCH,
+                &format!("git/refs/heads/{branch}"),
+                Some(&json!({"sha": commit, "force": false})),
+            )
+            .await;
+        match result {
+            Ok(_) => Ok(()),
+            Err(_) if self.branch_head(branch).await?.as_deref() == Some(commit) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
 }

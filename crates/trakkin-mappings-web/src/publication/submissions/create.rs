@@ -2,10 +2,11 @@ use axum::http::StatusCode;
 use sqlx::{PgConnection, Postgres, Transaction, types::Json};
 use trakkin_mappings_language::{Digest, parse_record};
 
-use super::{Action, draft_changed, manage, summary};
+use super::{Action, Current, Editing, draft_changed, editing, manage, summary};
 use crate::{
     auth,
     author::{self, DraftItem},
+    github::Publisher,
     publication::{Preview, build_preview, github},
     response::{WebError, WebResult},
     state::App,
@@ -15,6 +16,7 @@ struct Draft {
     tx: Transaction<'static, Postgres>,
     preview: Preview,
     edits: Vec<DraftItem>,
+    editing: Option<Editing>,
 }
 
 async fn take_draft(
@@ -28,7 +30,8 @@ async fn take_draft(
     if current != version {
         return Ok(None);
     }
-    let preview = build_preview(app, &edits).await?;
+    let editing = editing(&app.pool, account, version).await?;
+    let preview = build_preview(app, &edits, editing.as_ref()).await?;
     if &preview.digest != digest {
         return Err(WebError::conflict(
             "The patch changed. Review the new preview.",
@@ -41,7 +44,7 @@ async fn take_draft(
     let mut tx = app.pool.begin().await?;
     let changed = sqlx::query(
         "UPDATE mappings_web.draft SET
-             version = version + 1, edits = '[]'
+             version = version + 1, edits = '[]', contribution = NULL
          WHERE account = $1 AND version = $2",
     )
     .bind(account)
@@ -52,7 +55,12 @@ async fn take_draft(
         tx.rollback().await?;
         return Ok(None);
     }
-    Ok(Some(Draft { tx, preview, edits }))
+    Ok(Some(Draft {
+        tx,
+        preview,
+        edits,
+        editing,
+    }))
 }
 
 pub(crate) async fn submit(
@@ -68,17 +76,32 @@ pub(crate) async fn submit(
         mut tx,
         preview,
         edits,
+        editing,
     }) = take_draft(app, account, version, digest, agreement).await?
     else {
         return resume(app, account, version, digest).await;
     };
     check_limit(&mut tx, account).await?;
     let publisher = github.publisher().await?;
-    let id: i64 = sqlx::query_scalar(
-        "SELECT nextval(pg_get_serial_sequence('mappings_web.contribution', 'id')) AS id",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
+    let (id, parent) = if let Some(editing) = editing {
+        let parent = revise(&mut tx, &publisher, editing.id, &edits).await?;
+        (editing.id, parent)
+    } else {
+        let id = sqlx::query_scalar(
+            "INSERT INTO mappings_web.contribution (
+                 account, repository, instance, base_branch, revision, branch
+             ) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+        )
+        .bind(account)
+        .bind(github.api.repository.as_str())
+        .bind(preview.instance)
+        .bind(preview.base_branch)
+        .bind(preview.revision.as_str())
+        .bind(format!("contributions/{}", &auth::token()?[..24]))
+        .fetch_one(&mut *tx)
+        .await?;
+        (id, preview.revision.to_string())
+    };
     let message = format!(
         "data(mappings): update {}\n\nTrakkin-Contribution: {id}",
         summary(edits.len() as i32, login)
@@ -87,46 +110,39 @@ pub(crate) async fn submit(
         .commit(
             &preview.tree,
             &preview.files,
-            preview.revision.as_str(),
+            &parent,
             account,
             login,
             &message,
         )
         .await?;
     sqlx::query(
-        "INSERT INTO mappings_web.contribution (
-             id,
+        "INSERT INTO mappings_web.submission (
              account,
              version,
+             contribution,
              login,
              preview,
              agreement,
              edits,
-             repository,
-             instance,
-             base_branch,
-             branch,
+             parent,
              commit_id
-         ) OVERRIDING SYSTEM VALUE
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
-    .bind(id)
     .bind(account)
     .bind(version)
+    .bind(id)
     .bind(login)
     .bind(digest.to_string())
     .bind(agreement)
     .bind(Json(edits))
-    .bind(github.api.repository.as_str())
-    .bind(preview.instance)
-    .bind(preview.base_branch)
-    .bind(format!("contributions/{}", &auth::token()?[..24]))
+    .bind(parent)
     .bind(commit)
     .execute(&mut *tx)
     .await?;
     // Persist the exact commit before changing a ref. A retry can then recognize an interrupted push.
     tx.commit().await?;
-    match manage(app, account, id, Action::Retry).await {
+    match manage(app, account, id, version, Action::Retry).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(error) => {
             eprintln!(
@@ -139,8 +155,8 @@ pub(crate) async fn submit(
 }
 
 async fn resume(app: &App, account: i64, version: i64, digest: &Digest) -> WebResult<StatusCode> {
-    let previous: Option<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT id, pull_number FROM mappings_web.contribution
+    let previous: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT contribution, delivered FROM mappings_web.submission
          WHERE account = $1 AND version = $2 AND preview = $3",
     )
     .bind(account)
@@ -148,9 +164,9 @@ async fn resume(app: &App, account: i64, version: i64, digest: &Digest) -> WebRe
     .bind(digest.to_string())
     .fetch_optional(&app.pool)
     .await?;
-    let (id, pull) = previous.ok_or_else(draft_changed)?;
-    if pull.is_none() {
-        manage(app, account, id, Action::Retry).await?;
+    let (id, delivered) = previous.ok_or_else(draft_changed)?;
+    if !delivered {
+        manage(app, account, id, version, Action::Retry).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -179,7 +195,7 @@ async fn check_originals(app: &App, edits: &[DraftItem]) -> WebResult<()> {
 
 async fn check_limit(conn: &mut PgConnection, account: i64) -> WebResult<()> {
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM mappings_web.contribution
+        "SELECT count(*) FROM mappings_web.submission
          WHERE account = $1 AND submitted_at > now() - interval '1 hour'",
     )
     .bind(account)
@@ -192,4 +208,29 @@ async fn check_limit(conn: &mut PgConnection, account: i64) -> WebResult<()> {
         ));
     }
     Ok(())
+}
+
+async fn revise(
+    conn: &mut PgConnection,
+    publisher: &Publisher<'_>,
+    id: i64,
+    edits: &[DraftItem],
+) -> WebResult<String> {
+    let current = Current::lock(conn, id).await?;
+    current.editable(publisher).await?;
+    let unchanged: bool = sqlx::query_scalar(
+        "SELECT edits = $3 FROM mappings_web.submission
+         WHERE account = $1 AND version = $2",
+    )
+    .bind(current.account)
+    .bind(current.version)
+    .bind(Json(edits))
+    .fetch_one(conn)
+    .await?;
+    if unchanged {
+        return Err(WebError::bad(
+            "Edit the draft before updating the pull request.",
+        ));
+    }
+    Ok(current.commit_id)
 }
