@@ -109,7 +109,13 @@ export interface Revision {
   pull_number: number;
 }
 
+export interface Highlight {
+  end: number;
+  start: number;
+}
+
 export interface Line {
+  highlight: Highlight | null;
   missing_newline: boolean;
   new: number | null;
   old: number | null;
@@ -117,8 +123,8 @@ export interface Line {
 }
 
 export interface Hunk {
+  groups: Line[][];
   header: string;
-  lines: Line[];
 }
 
 export interface Stats {
@@ -127,7 +133,8 @@ export interface Stats {
 }
 
 export interface FileDiff {
-  hunks: Hunk[];
+  hunks: Hunk[] | null;
+  index: number;
   path: string;
   stats: Stats;
   status: string;
@@ -626,6 +633,7 @@ export type GetChangesParams = {
   page?: number;
   cursor?: number;
   limit?: number;
+  file?: number;
   change?: string;
 };
 

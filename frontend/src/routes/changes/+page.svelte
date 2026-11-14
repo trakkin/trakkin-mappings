@@ -161,7 +161,10 @@ async function save(action: "unstage" | "discard" | "submit") {
       data-page-scroll
       class="page-gutter min-h-0 flex-1 space-y-(--section-gap) overflow-auto py-(--section-gap)"
     >
-      <Patch patch={view.preview} />
+      <Patch
+        patch={view.preview}
+        href={previewLink}
+      />
       <p class="wrap-anywhere text-label text-text-muted">
         GitHub will show you as the commit author using <code>{view.preview.author_email}</code>.
         {view.editing

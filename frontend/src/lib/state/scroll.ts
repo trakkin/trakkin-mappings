@@ -17,7 +17,7 @@ export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url
     return `page:${url.pathname}:${searchParams}`;
   const keys =
     section === "/changes"
-      ? ["preview", "submitted", "page", "cursor"]
+      ? ["preview", "file", "submitted", "page", "cursor"]
       : section === "/contribute"
         ? ["cursor"]
         : ["context", "q", "cursor"];

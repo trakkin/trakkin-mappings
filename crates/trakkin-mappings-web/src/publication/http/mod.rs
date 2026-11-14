@@ -87,6 +87,7 @@ pub(crate) struct ChangesQuery {
     page: Option<usize>,
     cursor: Option<i64>,
     limit: Option<u32>,
+    file: Option<usize>,
     #[param(value_type = Option<String>)]
     change: Option<Digest>,
 }
@@ -161,7 +162,7 @@ pub(crate) async fn changes(
         ..Changes::default()
     };
     if query.preview == Some(true) && !items.is_empty() {
-        match preview(&app, &user, &items, editing.as_ref()).await {
+        match preview(&app, &user, &items, editing.as_ref(), query.file).await {
             Ok(patch) => {
                 view.preview = Some(patch);
                 return Ok(Json(view));
@@ -243,6 +244,7 @@ async fn preview(
     user: &auth::Account,
     items: &[author::DraftItem],
     editing: Option<&submissions::Editing>,
+    selected: Option<usize>,
 ) -> WebResult<PatchPreview> {
     let preview = build_preview(app, items, editing).await?;
     Ok(PatchPreview {
@@ -255,7 +257,7 @@ async fn preview(
         base_branch: preview.base_branch,
         revision: preview.revision.to_string(),
         token: preview.digest.to_string(),
-        diff: tokio::task::spawn_blocking(move || PatchDiff::new(preview.files)).await?,
+        diff: tokio::task::spawn_blocking(move || PatchDiff::new(preview.files, selected)).await?,
     })
 }
 
