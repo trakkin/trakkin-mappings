@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::{
-    auth::{self, Admins, Role},
+    auth::{self, Admins, Permission, Role},
     response::{WebError, WebResult},
     state::WebState,
 };
@@ -66,7 +66,7 @@ pub(crate) async fn admin(
     headers: HeaderMap,
     Query(query): Query<AccountsQuery>,
 ) -> WebResult<Json<Admin>> {
-    auth::administrator(&app, &headers).await?;
+    auth::authorized(&app, &headers, Permission::Administer).await?;
     let github = app
         .github
         .as_ref()

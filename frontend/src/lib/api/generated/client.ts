@@ -389,6 +389,15 @@ export interface Correspondence {
   warnings: string[];
 }
 
+export interface DraftItem {
+  expected?: string | null;
+  findings?: string[];
+  key: string;
+  original?: string | null;
+  proposal?: string | null;
+  text?: string | null;
+}
+
 export type EditAction = (typeof EditAction)[keyof typeof EditAction];
 
 export const EditAction = {
@@ -546,6 +555,7 @@ export interface Review {
 
 export interface SessionAccount {
   can_administer: boolean;
+  can_review: boolean;
   csrf: string;
   id: number;
   login: string;
@@ -569,6 +579,19 @@ export interface SourceSummary {
 export interface Sources {
   mappings: number | null;
   sources: SourceSummary[];
+}
+
+export type SubmissionOriginals = { [key: string]: string };
+
+export interface Submission {
+  edits: DraftItem[];
+  id: number;
+  login: string;
+  originals: SubmissionOriginals;
+  pull_number: number;
+  repository: string;
+  revision: string;
+  status: PullStatus;
 }
 
 export interface Submit {
@@ -604,6 +627,10 @@ export type GetChangesParams = {
   cursor?: number;
   limit?: number;
   change?: string;
+};
+
+export type GetSubmissionParams = {
+  after?: number;
 };
 
 export type GetComposerParams = {
@@ -779,6 +806,33 @@ export const unstageMapping = async (remove: Remove, options?: Parameters<typeof
     method: "POST",
     headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
     body: JSON.stringify(remove),
+  });
+};
+
+export const getGetSubmissionUrl = (params?: GetSubmissionParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/changes/review?${stringifiedParams}` : `/api/changes/review`;
+};
+
+/**
+ * @summary Get the next contribution awaiting review
+ */
+export const getSubmission = async (
+  params?: GetSubmissionParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Submission | null> => {
+  return generatedFetch<Submission | null>(getGetSubmissionUrl(params), {
+    ...options,
+    method: "GET",
   });
 };
 

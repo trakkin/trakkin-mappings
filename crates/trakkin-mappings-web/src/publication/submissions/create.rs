@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::http::StatusCode;
 use sqlx::{PgConnection, Postgres, Transaction, types::Json};
 use trakkin_mappings_language::{Digest, parse_record};
@@ -16,6 +18,7 @@ struct Draft {
     tx: Transaction<'static, Postgres>,
     preview: Preview,
     edits: Vec<DraftItem>,
+    originals: BTreeMap<Digest, String>,
     editing: Option<Editing>,
 }
 
@@ -40,7 +43,7 @@ async fn take_draft(
     if agreement != preview.agreement.as_ref().map(|a| a.url.as_str()) {
         return Err(WebError::bad("Accept the current contribution agreement."));
     }
-    check_originals(app, &edits).await?;
+    let originals = originals(app, &edits).await?;
     let mut tx = app.pool.begin().await?;
     let changed = sqlx::query(
         "UPDATE mappings_web.draft SET
@@ -59,6 +62,7 @@ async fn take_draft(
         tx,
         preview,
         edits,
+        originals,
         editing,
     }))
 }
@@ -76,6 +80,7 @@ pub(crate) async fn submit(
         mut tx,
         preview,
         edits,
+        originals,
         editing,
     }) = take_draft(app, account, version, digest, agreement).await?
     else {
@@ -125,9 +130,10 @@ pub(crate) async fn submit(
              preview,
              agreement,
              edits,
+             originals,
              parent,
              commit_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(account)
     .bind(version)
@@ -136,6 +142,7 @@ pub(crate) async fn submit(
     .bind(digest.to_string())
     .bind(agreement)
     .bind(Json(edits))
+    .bind(Json(originals))
     .bind(parent)
     .bind(commit)
     .execute(&mut *tx)
@@ -171,7 +178,7 @@ async fn resume(app: &App, account: i64, version: i64, digest: &Digest) -> WebRe
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn check_originals(app: &App, edits: &[DraftItem]) -> WebResult<()> {
+async fn originals(app: &App, edits: &[DraftItem]) -> WebResult<BTreeMap<Digest, String>> {
     let ids = edits
         .iter()
         .filter_map(|e| e.original.clone())
@@ -190,7 +197,8 @@ async fn check_originals(app: &App, edits: &[DraftItem]) -> WebResult<()> {
             }
         }
     }
-    Ok(())
+
+    Ok(originals)
 }
 
 async fn check_limit(conn: &mut PgConnection, account: i64) -> WebResult<()> {

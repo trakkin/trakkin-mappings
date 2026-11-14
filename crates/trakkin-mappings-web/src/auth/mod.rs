@@ -20,7 +20,7 @@ use crate::{
     state::{App, WebState},
 };
 
-pub(crate) use access::{Admins, Role};
+pub(crate) use access::{Admins, Permission, Role};
 pub(crate) use oauth::{CALLBACK_PATH, OAuth, callback, login, logout};
 
 #[derive(Clone, Debug)]
@@ -45,13 +45,14 @@ pub(crate) struct Session {
 struct SessionAccount {
     id: i64,
     login: String,
+    can_review: bool,
     can_administer: bool,
     csrf: String,
 }
 
 impl Account {
-    pub(crate) fn can_administer(&self) -> bool {
-        self.role == Role::Admin
+    pub(crate) fn may(&self, permission: Permission) -> bool {
+        self.role.grants(permission)
     }
 }
 
@@ -69,9 +70,10 @@ pub(crate) async fn session(
     headers: HeaderMap,
 ) -> WebResult<Json<Session>> {
     let account = account(&app, &headers).await?.map(|user| SessionAccount {
-        can_administer: user.can_administer(),
         id: user.id,
         login: user.login,
+        can_review: user.role.grants(Permission::Review),
+        can_administer: user.role.grants(Permission::Administer),
         csrf: user.csrf,
     });
     Ok(Json(Session {
@@ -106,9 +108,13 @@ pub(crate) async fn required(app: &App, headers: &HeaderMap) -> WebResult<Accoun
     })
 }
 
-pub(crate) async fn administrator(app: &App, headers: &HeaderMap) -> WebResult<Account> {
+pub(crate) async fn authorized(
+    app: &App,
+    headers: &HeaderMap,
+    permission: Permission,
+) -> WebResult<Account> {
     let account = required(app, headers).await?;
-    if account.can_administer() {
+    if account.may(permission) {
         Ok(account)
     } else {
         Err(WebError::new(

@@ -199,7 +199,7 @@ pub async fn queue(
     if let Some(user) = &user {
         let (version, draft) = author::draft(&app, user.id).await?;
         page.draft_version = version;
-        if user.can_administer() {
+        if user.may(auth::Permission::Administer) {
             page.capacity = author::DRAFT_LIMIT.saturating_sub(draft.len());
         }
         staged = draft.into_iter().filter_map(|item| item.proposal).collect();
@@ -404,7 +404,7 @@ pub async fn decide(
     if form.proposals.is_empty() || form.proposals.len() > author::DRAFT_LIMIT {
         return Err(WebError::bad("Choose suggestions that fit in one draft."));
     }
-    if form.proposals.len() > 1 && !account.can_administer() {
+    if form.proposals.len() > 1 && !account.may(auth::Permission::Administer) {
         return Err(WebError::new(
             axum::http::StatusCode::FORBIDDEN,
             "Only administrators can stage multiple suggestions.",

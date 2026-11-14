@@ -1,10 +1,12 @@
 pub(crate) mod http;
+pub(crate) mod inbox;
 mod submissions;
 #[cfg(test)]
 pub mod testing;
 mod webhook;
 
 pub(crate) use http::{changes, manage, submit};
+pub(crate) use inbox::review;
 pub(crate) use webhook::webhook;
 
 use std::{

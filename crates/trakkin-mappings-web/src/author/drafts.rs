@@ -11,14 +11,18 @@ use crate::{
 
 pub(crate) const DRAFT_LIMIT: usize = 100;
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, utoipa::ToSchema)]
 pub(crate) struct DraftItem {
+    #[schema(value_type = String)]
     pub key: Digest,
+    #[schema(value_type = Option<String>)]
     pub original: Option<Digest>,
+    #[schema(value_type = Option<String>)]
     pub expected: Option<Digest>,
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<String>,
+    #[schema(value_type = Option<String>)]
     pub proposal: Option<Digest>,
 }
 

@@ -42,6 +42,7 @@ const paged = $derived(
 const current = $derived.by(() => {
   const route = page.route.id;
   if (route === "/mapping/[id]" || route === "/entity") return root;
+  if (route === "/changes/review") return resolve("/changes");
   return page.url.pathname;
 });
 

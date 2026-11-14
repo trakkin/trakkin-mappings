@@ -380,18 +380,46 @@ fn only_an_app_pull_can_recover_an_interrupted_submission() {
 }
 
 #[test]
-fn withdrawal_requires_the_author_and_a_valid_token() {
+fn review_requires_a_maintainer_and_withdrawal_requires_the_author() {
     with_app(async |test| {
         let id = test.open(2).await;
+        let base = &test.base;
+        let client = reqwest::Client::new();
         assert!(
             submissions::manage(&test.app, 1, id, 1, Action::Withdraw)
                 .await
                 .is_err()
         );
+        assert_eq!(
+            client
+                .get(format!("{base}/api/changes/review"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
         testing::stage(&test.app, 1, TEXT).await.unwrap();
-        let response = reqwest::Client::new()
-            .post(format!("{}/api/changes/manage", test.base))
-            .header("cookie", test.cookie().await)
+        let cookie = test.cookie().await;
+        let inbox = async || {
+            client
+                .get(format!("{base}/api/changes/review"))
+                .header("cookie", &cookie)
+                .send()
+                .await
+                .unwrap()
+        };
+        assert_eq!(inbox().await.status(), StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE mappings_web.account SET role = 'maintainer'")
+            .execute(&test.app.pool)
+            .await
+            .unwrap();
+        let review: Value = inbox().await.json().await.unwrap();
+        assert_eq!(review["pull_number"], 1);
+        assert_eq!(review["id"], id);
+        let response = client
+            .post(format!("{base}/api/changes/manage"))
+            .header("cookie", &cookie)
             .json(&json!({"id": id, "version": 1, "action": "withdraw", "csrf": "bad"}))
             .send()
             .await
@@ -401,6 +429,7 @@ fn withdrawal_requires_the_author_and_a_valid_token() {
             .await
             .unwrap();
         assert_eq!(test.github().pulls[&1].state, "CLOSED");
+        assert!(inbox().await.json::<Value>().await.unwrap().is_null());
     });
 }
 

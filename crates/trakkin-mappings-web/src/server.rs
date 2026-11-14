@@ -45,6 +45,7 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/compose/positions", get(author::positions))
         .route("/api/picker", get(author::picker))
         .route("/api/changes", get(publication::changes))
+        .route("/api/changes/review", get(publication::review))
         .route("/api/changes/manage", post(publication::manage))
         .route("/api/changes/remove", post(author::remove))
         .route("/api/changes/submit", post(publication::submit))

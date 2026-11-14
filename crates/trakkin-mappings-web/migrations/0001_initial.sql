@@ -65,6 +65,7 @@ CREATE TABLE mappings_web.submission (
     preview text NOT NULL,
     agreement text,
     edits jsonb NOT NULL CHECK (jsonb_array_length(edits) BETWEEN 1 AND 100),
+    originals jsonb NOT NULL,
     parent text NOT NULL,
     commit_id text NOT NULL,
     delivered boolean NOT NULL DEFAULT FALSE,
@@ -85,12 +86,13 @@ SELECT
     s.version,
     s.login,
     s.edits,
+    s.originals,
     s.parent,
     s.commit_id,
     s.delivered
 FROM mappings_web.contribution AS c
 INNER JOIN LATERAL (
-    SELECT version, login, edits, parent, commit_id, delivered
+    SELECT version, login, edits, originals, parent, commit_id, delivered
     FROM mappings_web.submission
     WHERE contribution = c.id
     ORDER BY version DESC LIMIT 1

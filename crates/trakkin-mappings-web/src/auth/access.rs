@@ -22,6 +22,12 @@ pub(crate) enum Role {
     Admin,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Permission {
+    Review,
+    Administer,
+}
+
 #[derive(Debug)]
 pub(crate) enum Admins {
     Repository,
@@ -36,6 +42,13 @@ impl Role {
             Self::Maintainer
         } else {
             Self::Contributor
+        }
+    }
+
+    pub(crate) fn grants(self, permission: Permission) -> bool {
+        match permission {
+            Permission::Review => self >= Self::Maintainer,
+            Permission::Administer => self == Self::Admin,
         }
     }
 }

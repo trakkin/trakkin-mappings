@@ -24,6 +24,7 @@ use crate::{admin, auth, author, explore, publication, review};
         publication::http::changes,
         author::remove,
         publication::http::submit,
+        publication::inbox::review,
         publication::http::manage,
     )
 )]
@@ -48,7 +49,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             fields.keys().map(String::as_str).collect::<BTreeSet<_>>(),
-            ["can_administer", "csrf", "id", "login"].into()
+            ["can_administer", "can_review", "csrf", "id", "login"].into()
         );
     }
 }

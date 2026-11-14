@@ -16,7 +16,7 @@ use trakkin_mappings_source::testing::Database;
 use trakkin_web::PublicUrl;
 
 use super::{
-    Admins, OAuth, Role, hash,
+    Admins, OAuth, Permission, Role, hash,
     oauth::Renewal,
     seal::{Purpose, Seal},
     session,
@@ -203,6 +203,20 @@ fn configured_admins_replace_repository_admins_only() {
 }
 
 #[test]
+fn maintainers_and_admins_review_contributions() {
+    assert!(Role::Admin.grants(Permission::Review));
+    assert!(Role::Maintainer.grants(Permission::Review));
+    assert!(!Role::Contributor.grants(Permission::Review));
+}
+
+#[test]
+fn only_admins_administer() {
+    assert!(Role::Admin.grants(Permission::Administer));
+    assert!(!Role::Maintainer.grants(Permission::Administer));
+    assert!(!Role::Contributor.grants(Permission::Administer));
+}
+
+#[test]
 fn sealed_tokens_are_bound_to_secret_purpose_and_session() {
     let seal = Seal::derive("client-secret");
     let sealed = seal.seal(Purpose::SignIn, "session", TOKEN).unwrap();
@@ -274,13 +288,13 @@ async fn refresh_roles(pool: PgPool) {
 
     let fresh = resolve(&repository).await.unwrap();
     assert_eq!((fresh.id, fresh.role), (ACCOUNT, Role::Maintainer));
-    assert!(!fresh.can_administer());
+    assert!(!fresh.may(Permission::Administer));
 
     expire_role(&pool).await;
     reply(StatusCode::OK, json!({"permissions": {"admin": true}}));
     let promoted = resolve(&repository).await.unwrap();
     assert_eq!(promoted.role, Role::Admin);
-    assert!(promoted.can_administer());
+    assert!(promoted.may(Permission::Administer));
     assert_eq!(pending(), 0);
 
     let configured = Admins::parse("99").unwrap();
@@ -312,8 +326,13 @@ UPDATE mappings_web.account SET
     reply(StatusCode::BAD_GATEWAY, json!({}));
     let stale = resolve(&repository).await.unwrap();
     assert_eq!(stale.role, Role::Contributor);
-    assert!(!stale.can_administer());
-    assert!(!resolve(&repository).await.unwrap().can_administer());
+    assert!(!stale.may(Permission::Review));
+    assert!(
+        !resolve(&repository)
+            .await
+            .unwrap()
+            .may(Permission::Administer)
+    );
     assert_eq!(pending(), 0);
 
     expire_role(&pool).await;

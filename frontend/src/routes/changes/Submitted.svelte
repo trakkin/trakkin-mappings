@@ -1,6 +1,7 @@
 <script lang="ts">
 import { getErrorMessage } from "$/lib/api/client";
 import { manageContribution, type Contribution, type ContributionAction } from "$/lib/api/generated/client";
+import { pullUrl, statusLabel } from "$/routes/changes/pull";
 import { goto, invalidateAll } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { GitPullRequest } from "@lucide/svelte";
@@ -47,7 +48,7 @@ async function manage({ id, version }: Contribution, action: Exclude<Contributio
       <div class="control-group flex-wrap">
         {#if entry.pull_number}
           <a
-            href={`https://github.com/${entry.repository}/pull/${entry.pull_number}`}
+            href={pullUrl(entry.repository, entry.pull_number)}
             target="_blank"
             rel="noopener noreferrer"
             class="font-medium text-accent hover:underline"
@@ -57,7 +58,7 @@ async function manage({ id, version }: Contribution, action: Exclude<Contributio
         {:else}
           <span>Contribution #{entry.id}</span>
         {/if}
-        <Chip>{entry.status.replaceAll("_", " ")}</Chip>
+        <Chip>{statusLabel(entry.status)}</Chip>
       </div>
       <p class="text-label text-text-muted">
         {entry.edits}
