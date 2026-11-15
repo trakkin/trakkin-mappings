@@ -11,7 +11,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
 use trakkin_mappings_discovery::{
-    Options, Progress, RuleSet, Sink, Stage, check_rules, run, verify,
+    Options, Progress, Report, RuleSet, Sink, Stage, check_rules, run, verify,
 };
 use trakkin_mappings_index::Index;
 use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
@@ -104,23 +104,8 @@ impl Command {
                 Ok(())
             }
             Action::Propose => {
-                let options = Options {
-                    rules: rules()?,
-                    connections: self.connections,
-                };
-                let report = runtime.block_on(async {
-                    let pool = connect(&url).await?;
-                    let snapshot = indexed(&pool).await?;
-                    run(
-                        &pool,
-                        &url,
-                        snapshot,
-                        Sink::Propose,
-                        &options,
-                        Reporter::start(),
-                    )
-                    .await
-                })?;
+                let rules = rules()?;
+                let report = runtime.block_on(propose(&url, rules, self.connections))?;
                 write_json(&report)
             }
             Action::Commit { corpus } => {
@@ -139,6 +124,25 @@ impl Command {
             }
         }
     }
+}
+
+pub(super) async fn propose(
+    url: &str,
+    rules: Arc<RuleSet>,
+    connections: NonZeroUsize,
+) -> Result<Report> {
+    let options = Options { rules, connections };
+    let pool = connect(url).await?;
+    let snapshot = indexed(&pool).await?;
+    run(
+        &pool,
+        url,
+        snapshot,
+        Sink::Propose,
+        &options,
+        Reporter::start(),
+    )
+    .await
 }
 
 async fn connect(url: &str) -> Result<PgPool> {

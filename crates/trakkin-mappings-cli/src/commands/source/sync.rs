@@ -19,7 +19,7 @@ struct SyncProgress {
     bar: ProgressBar,
 }
 
-pub(super) fn run(
+pub(in crate::commands) fn run(
     url: &str,
     selected: Option<&SourceDefinition>,
     domain: Option<&str>,

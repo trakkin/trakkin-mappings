@@ -40,8 +40,10 @@ fn standalone_cli_does_not_advertise_or_silently_skip_source_operations() {
         assert!(help.contains(name));
     }
     assert!(!help.contains("  source "));
+    assert!(!help.contains("  maintenance "));
     for args in [
         &["source", "sync"][..],
+        &["maintenance", "run"],
         &["source", "index"],
         &["language", "check", "--sources"],
         &[

@@ -36,6 +36,7 @@ trakkin-mappings-web.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+trakkin-fixtures = { workspace = true, features = ["corpus"] }
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
 

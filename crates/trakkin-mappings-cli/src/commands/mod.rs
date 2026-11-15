@@ -2,6 +2,7 @@ mod corpus;
 mod discovery;
 mod io;
 mod language;
+mod maintenance;
 mod serve;
 mod source;
 
@@ -24,6 +25,8 @@ enum Operation {
     Corpus(corpus::Command),
     #[command(about = "Find potential matches between catalogs")]
     Discovery(discovery::Command),
+    #[command(about = "Run catalog maintenance", hide = registered().is_empty())]
+    Maintenance(maintenance::Command),
     #[command(about = "Sync and search source catalogs", hide = registered().is_empty())]
     Source(source::Command),
     #[command(about = "Start the web application")]
@@ -35,6 +38,10 @@ pub(super) fn run() -> Result<()> {
         Operation::Language(command) => command.run(),
         Operation::Corpus(command) => command.run(),
         Operation::Discovery(command) => command.run(),
+        Operation::Maintenance(command) => {
+            require_sources()?;
+            command.run()
+        }
         Operation::Source(command) => {
             require_sources()?;
             command.run()

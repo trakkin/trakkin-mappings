@@ -1,4 +1,4 @@
-mod sync;
+pub(super) mod sync;
 #[cfg(test)]
 mod tests;
 
@@ -187,7 +187,7 @@ impl Command {
     }
 }
 
-fn index(url: &str, source: Option<&SourceDefinition>, rebuild: bool) -> Result<()> {
+pub(super) fn index(url: &str, source: Option<&SourceDefinition>, rebuild: bool) -> Result<()> {
     for source in source.map_or(registered(), std::slice::from_ref) {
         if rebuild {
             trakkin_mappings_source::storage::rebuild_native(url, source.namespace)?;

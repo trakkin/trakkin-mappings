@@ -2895,7 +2895,7 @@ dependencies = [
 [[package]]
 name = "trakkin-identifiers"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
+source = "git+https://github.com/trakkin/trakkin.git?rev=8def95b0078a9677038cb810f4ea26d29d86afcb#8def95b0078a9677038cb810f4ea26d29d86afcb"
 dependencies = [
  "hex",
  "serde",
@@ -2927,7 +2927,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-corpus"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
+source = "git+https://github.com/trakkin/trakkin.git?rev=8def95b0078a9677038cb810f4ea26d29d86afcb#8def95b0078a9677038cb810f4ea26d29d86afcb"
 dependencies = [
  "fs2",
  "imbl",
@@ -2975,7 +2975,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-language"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
+source = "git+https://github.com/trakkin/trakkin.git?rev=8def95b0078a9677038cb810f4ea26d29d86afcb#8def95b0078a9677038cb810f4ea26d29d86afcb"
 dependencies = [
  "num-bigint",
  "num-rational",
@@ -3061,7 +3061,7 @@ dependencies = [
 [[package]]
 name = "trakkin-web"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=e569e4b5a2e83ed78040d8f5694d21eee09d4eab#e569e4b5a2e83ed78040d8f5694d21eee09d4eab"
+source = "git+https://github.com/trakkin/trakkin.git?rev=8def95b0078a9677038cb810f4ea26d29d86afcb#8def95b0078a9677038cb810f4ea26d29d86afcb"
 dependencies = [
  "axum",
  "serde",
