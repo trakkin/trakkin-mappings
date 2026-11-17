@@ -11,6 +11,8 @@ use crate::{admin, auth, author, explore, publication, review};
     paths(
         auth::session,
         admin::admin,
+        admin::jobs::jobs,
+        admin::jobs::submit,
         explore::explore,
         explore::entity,
         explore::mapping,

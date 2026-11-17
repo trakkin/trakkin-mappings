@@ -14,9 +14,11 @@ use trakkin_mappings_discovery::{
     Options, Progress, Report, RuleSet, Sink, Stage, check_rules, run, verify,
 };
 use trakkin_mappings_index::Index;
+use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
 
 use super::{corpus::Selection, database_url, io::write_json};
+use crate::worker;
 
 #[derive(Args)]
 pub struct Command {
@@ -68,6 +70,7 @@ enum Action {
 struct Reporter {
     bar: ProgressBar,
     logged: Mutex<Option<(Stage, Instant)>>,
+    progress: Option<worker::Progress>,
 }
 
 impl Command {
@@ -105,7 +108,14 @@ impl Command {
             }
             Action::Propose => {
                 let rules = rules()?;
-                let report = runtime.block_on(propose(&url, rules, self.connections))?;
+                let report = super::maintenance::foreground(
+                    &url,
+                    Job::Discovery,
+                    None,
+                    move |url, progress| {
+                        runtime.block_on(propose(&url, rules, self.connections, progress))
+                    },
+                )?;
                 write_json(&report)
             }
             Action::Commit { corpus } => {
@@ -130,19 +140,13 @@ pub(super) async fn propose(
     url: &str,
     rules: Arc<RuleSet>,
     connections: NonZeroUsize,
+    progress: worker::Progress,
 ) -> Result<Report> {
     let options = Options { rules, connections };
+    let progress = Reporter::track(Some(progress));
     let pool = connect(url).await?;
     let snapshot = indexed(&pool).await?;
-    run(
-        &pool,
-        url,
-        snapshot,
-        Sink::Propose,
-        &options,
-        Reporter::start(),
-    )
-    .await
+    run(&pool, url, snapshot, Sink::Propose, &options, progress).await
 }
 
 async fn connect(url: &str) -> Result<PgPool> {
@@ -172,6 +176,10 @@ impl Reporter {
     const LOG_INTERVAL: Duration = Duration::from_secs(30);
 
     fn start() -> impl Fn(Progress) + Send + Sync + 'static {
+        Self::track(None)
+    }
+
+    fn track(progress: Option<worker::Progress>) -> impl Fn(Progress) + Send + Sync + 'static {
         let bar = ProgressBar::new_spinner();
         bar.set_style(
             ProgressStyle::with_template("{spinner} [{elapsed_precise}] {wide_msg}")
@@ -182,11 +190,15 @@ impl Reporter {
         let reporter = Arc::new(Self {
             bar,
             logged: Mutex::new(None),
+            progress,
         });
         move |progress| reporter.report(progress)
     }
 
     fn report(&self, progress: Progress) {
+        if let Some(tracker) = &self.progress {
+            tracker.discovery(&progress);
+        }
         let message = progress.to_string();
         if !self.bar.is_hidden() {
             self.bar.set_message(message);

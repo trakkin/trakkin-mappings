@@ -1,0 +1,20 @@
+[package]
+name = "trakkin-mappings-maintenance"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Mappings maintenance for Trakkin"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+sqlx = { workspace = true, features = ["macros", "migrate", "runtime-tokio", "sqlx-toml"] }
+utoipa.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+trakkin-mappings-source = { workspace = true, features = ["testing"] }

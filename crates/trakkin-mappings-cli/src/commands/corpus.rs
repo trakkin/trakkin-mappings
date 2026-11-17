@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use trakkin_mappings_corpus::{Commit, Corpus, Edit, Location, Patch, Snapshot, cache_directory};
 use trakkin_mappings_index::{Error, Index, Projection};
 use trakkin_mappings_language::Digest;
+use trakkin_mappings_maintenance::Job;
 
 use super::{
     database_url,
@@ -36,14 +37,14 @@ pub(crate) struct Selection {
     instance: Option<String>,
 }
 
-#[derive(Args)]
-struct Follow {
+#[derive(Args, Clone)]
+pub(super) struct Follow {
     #[arg(
         long,
         env = "TRAKKIN_MAPPINGS_CORPUS",
         help = "Git URL (HTTPS) or local path. Defaults to the repository linked to this database"
     )]
-    corpus: Option<String>,
+    pub(super) corpus: Option<String>,
     #[arg(
         long,
         env = "TRAKKIN_MAPPINGS_BRANCH",
@@ -307,7 +308,16 @@ impl Command {
             }
             Action::Index { follow, database } => {
                 let url = database_url(database.database_url)?;
-                write_json(&index(follow, &url, Projection::Delta)?)
+                let report = super::maintenance::foreground(
+                    &url,
+                    Job::Corpus,
+                    None,
+                    move |url, progress| {
+                        progress.set("Updating corpus");
+                        index(follow, &url, Projection::Delta)
+                    },
+                )?;
+                write_json(&report)
             }
             Action::Rebuild {
                 follow,
@@ -349,7 +359,7 @@ impl DraftEdit {
     }
 }
 
-fn index(follow: Follow, url: &str, projection: Projection) -> Result<Value> {
+pub(super) fn index(follow: Follow, url: &str, projection: Projection) -> Result<Value> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

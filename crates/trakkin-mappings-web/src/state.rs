@@ -22,6 +22,7 @@ pub(crate) struct App {
     pub(crate) proposals: proposals::Store,
     pub(crate) public_url: PublicUrl,
     pub(crate) github: Option<GitHub>,
+    pub(crate) maintenance: Option<crate::Maintenance>,
 }
 
 pub(crate) struct Indexed {
@@ -44,6 +45,7 @@ impl App {
             proposals: proposals::Store::new(pool.clone()),
             public_url,
             github,
+            maintenance: None,
             pool,
             database_url,
         }

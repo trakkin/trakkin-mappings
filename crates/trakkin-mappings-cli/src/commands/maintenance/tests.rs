@@ -54,6 +54,45 @@ impl Source for Feed {
 }
 
 #[test]
+fn successful_sync_keeps_feed_gaps_in_job_details() -> Result<()> {
+    let db = Database::start();
+    let url = db.url.as_str();
+    let definitions = Definitions::new(Some("test"), &SOURCES)?;
+    for _ in 0..2 {
+        definitions.run(|| -> Result<()> {
+            let Operation::Source(sync) = Cli::try_parse_from([
+                "mappings",
+                "source",
+                "sync",
+                TvTracker.id(),
+                "--database-url",
+                url,
+            ])?
+            .command
+            else {
+                unreachable!()
+            };
+            sync.run()
+        })?;
+    }
+    Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let mut conn = PgConnection::connect(url).await?;
+            let progress: String = sqlx::query_scalar(
+                "SELECT progress FROM maintenance.run
+                 WHERE status = 'succeeded' ORDER BY id DESC LIMIT 1",
+            )
+            .fetch_one(&mut conn)
+            .await?;
+            let warning = format!("{} (item): Missing change pages", TvTracker.id());
+            assert!(progress.contains(&warning));
+            Ok(())
+        })
+}
+
+#[test]
 fn one_shot_maintenance_syncs_then_stages_proposals() -> Result<()> {
     let db = Database::start();
     let url = db.url.as_str();
@@ -101,6 +140,14 @@ fn one_shot_maintenance_syncs_then_stages_proposals() -> Result<()> {
         .build()?
         .block_on(async {
             let mut conn = PgConnection::connect(url).await?;
+            let jobs: Vec<String> = sqlx::query_scalar(
+                "SELECT job FROM maintenance.run
+                 WHERE finished_at IS NOT NULL AND status = 'succeeded'
+                 ORDER BY id",
+            )
+            .fetch_all(&mut conn)
+            .await?;
+            assert_eq!(jobs, ["corpus", "sync", "discovery"]);
             let staged: i64 = sqlx::query_scalar("SELECT count(*) FROM discovery.queue")
                 .fetch_one(&mut conn)
                 .await?;

@@ -39,6 +39,7 @@ trakkin-mappings-corpus.workspace = true
 trakkin-mappings-discovery.workspace = true
 trakkin-mappings-index.workspace = true
 trakkin-mappings-language = { workspace = true, features = ["schema"] }
+trakkin-mappings-maintenance.workspace = true
 trakkin-mappings-source = { workspace = true, features = ["schema"] }
 trakkin-web.workspace = true
 url.workspace = true

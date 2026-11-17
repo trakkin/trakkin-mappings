@@ -1,4 +1,8 @@
 import { generatedFetch } from "$/lib/api/client";
+export interface AcceptedJob {
+  id: number;
+}
+
 export type Role = (typeof Role)[keyof typeof Role];
 
 export const Role = {
@@ -25,6 +29,7 @@ export interface Admin {
   accounts: Listed[];
   corpus: string | null;
   has_more: boolean;
+  maintenance: boolean;
   publishing: boolean;
   repository: string;
 }
@@ -456,6 +461,63 @@ export interface Explore {
   visible: string | null;
 }
 
+export type Job = (typeof Job)[keyof typeof Job];
+
+export const Job = {
+  sync: "sync",
+  index: "index",
+  corpus: "corpus",
+  discovery: "discovery",
+} as const;
+
+export type Origin = (typeof Origin)[keyof typeof Origin];
+
+export const Origin = {
+  admin: "admin",
+  cli: "cli",
+  startup: "startup",
+} as const;
+
+export type Status = (typeof Status)[keyof typeof Status];
+
+export const Status = {
+  queued: "queued",
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+} as const;
+
+export interface Run {
+  finished_at?: string | null;
+  id: number;
+  job: Job;
+  origin: Origin;
+  progress?: string | null;
+  queued_at: string;
+  source?: string | null;
+  started_at?: string | null;
+  status: Status;
+}
+
+export interface Timing {
+  job: Job;
+  last_success?: string | null;
+}
+
+export interface Overview {
+  active: Run[];
+  has_more: boolean;
+  recent: Run[];
+  timings: Timing[];
+}
+
+export interface Jobs {
+  corpus: boolean;
+  discovery: boolean;
+  overview: Overview;
+  sources: string[];
+}
+
 /**
  * A side of a mapping statement.
  */
@@ -529,6 +591,12 @@ export interface MappingPositions {
   next: string | null;
   rows: MappingPosition[];
   views: MappingPositionView[];
+}
+
+export interface NewJob {
+  csrf: string;
+  job: Job;
+  source?: string | null;
 }
 
 export interface Problem {
@@ -625,6 +693,11 @@ export interface SuggestionDecision {
 export type GetAdminParams = {
   page?: number;
   q?: string;
+};
+
+export type GetJobsParams = {
+  page?: number;
+  job?: Job;
 };
 
 export type GetChangesParams = {
@@ -724,6 +797,66 @@ export const getAdmin = async (
   return generatedFetch<Admin>(getGetAdminUrl(params), {
     ...options,
     method: "GET",
+  });
+};
+
+export const getGetJobsUrl = (params?: GetJobsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/jobs?${stringifiedParams}` : `/api/admin/jobs`;
+};
+
+/**
+ * @summary List active jobs and recent attempts
+ */
+export const getJobs = async (
+  params?: GetJobsParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Jobs> => {
+  return generatedFetch<Jobs>(getGetJobsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getSubmitJobUrl = () => {
+  return `/api/admin/jobs`;
+};
+
+/**
+ * @summary Queue a maintenance job
+ */
+export const submitJob = async (
+  newJob: NewJob,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<AcceptedJob> => {
+  const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return generatedFetch<AcceptedJob>(getSubmitJobUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(newJob),
   });
 };
 

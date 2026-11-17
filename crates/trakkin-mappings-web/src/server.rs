@@ -40,6 +40,10 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/mapping/{id}", get(explore::mapping))
         .route("/api/sources", get(explore::sources))
         .route("/api/admin", get(admin::admin))
+        .route(
+            "/api/admin/jobs",
+            get(admin::jobs::jobs).post(admin::jobs::submit),
+        )
         .route("/api/contribute", get(review::queue).post(review::decide))
         .route("/api/compose", get(author::compose).post(author::edit))
         .route("/api/compose/positions", get(author::positions))
@@ -99,7 +103,7 @@ pub(crate) fn public_url(default: Option<&str>) -> Result<PublicUrl> {
 }
 
 impl Server {
-    pub async fn bind(database_url: String) -> Result<Self> {
+    pub async fn bind(database_url: String, maintenance: crate::Maintenance) -> Result<Self> {
         let bind = health::bind_address()?;
         let public_url = public_url(None)?;
         let github = GitHub::from_env(&public_url)?;
@@ -110,7 +114,9 @@ impl Server {
         Index::install(&pool).await?;
         trakkin_mappings_source::storage::install(&pool).await?;
         sqlx::migrate!().run(&pool).await?;
-        let app = Arc::new(App::new(pool, database_url, public_url, github));
+        let mut app = App::new(pool, database_url, public_url, github);
+        app.maintenance = Some(maintenance);
+        let app = Arc::new(app);
         match &app.github {
             Some(github) => eprintln!(
                 "Contributions target {}; admins are {}",

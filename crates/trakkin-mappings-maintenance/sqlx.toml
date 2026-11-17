@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["maintenance"]
+table-name = "maintenance._sqlx_migrations"

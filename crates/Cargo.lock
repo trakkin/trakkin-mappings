@@ -2900,6 +2900,7 @@ dependencies = [
  "trakkin-mappings-discovery",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
+ "trakkin-mappings-maintenance",
  "trakkin-mappings-source",
  "trakkin-mappings-web",
 ]
@@ -2969,6 +2970,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "trakkin-mappings-maintenance"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "sqlx",
+ "tokio",
+ "trakkin-mappings-source",
+ "utoipa",
+]
+
+[[package]]
 name = "trakkin-mappings-source"
 version = "0.0.0"
 dependencies = [
@@ -3023,6 +3036,7 @@ dependencies = [
  "trakkin-mappings-discovery",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
+ "trakkin-mappings-maintenance",
  "trakkin-mappings-source",
  "trakkin-web",
  "url",

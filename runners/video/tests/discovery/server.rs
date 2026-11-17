@@ -14,6 +14,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use super::rules;
 use crate::RUNNER;
 
 pub(super) struct ReviewServer {
@@ -32,6 +33,7 @@ impl ReviewServer {
             .env_clear()
             .env("TRAKKIN_MAPPINGS_CORPUS_CACHE", cache.path())
             .env("TRAKKIN_MAPPINGS_DATABASE_URL", database)
+            .env("TRAKKIN_MAPPINGS_RULES", rules().join("discovery"))
             .env("TRAKKIN_MAPPINGS_WEB_BIND", "127.0.0.1:0")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/review")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_ID", "fixture")
@@ -112,6 +114,10 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
         .await
     }
 
+    pub(super) async fn submit_job(&self, body: Value) -> reqwest::Response {
+        self.post("/admin/jobs", body).await
+    }
+
     async fn post(&self, path: &str, body: Value) -> reqwest::Response {
         self.client
             .post(format!("{}/api{path}", self.url))
@@ -120,6 +126,25 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
             .send()
             .await
             .unwrap()
+    }
+
+    pub(super) async fn wait_for_job(&self, id: &Value, status: &str) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let jobs = self.page("/admin/jobs", &[]).await;
+                let overview = &jobs["overview"];
+                if ["active", "recent"]
+                    .into_iter()
+                    .flat_map(|group| overview[group].as_array().unwrap())
+                    .any(|run| run["id"] == *id && run["status"] == status)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     pub(super) async fn check_login(&self) {

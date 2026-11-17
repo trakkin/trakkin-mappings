@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{Value, json};
 use trakkin_mappings_corpus::testing::Repository;
 use trakkin_mappings_discovery::proposals::{Filter, Store};
 use trakkin_mappings_source::{
@@ -36,6 +36,41 @@ fn with_suggestions(test: impl AsyncFnOnce(ReviewServer, sqlx::PgPool)) {
         let pool = sqlx::PgPool::connect(url).await.unwrap();
         let web = ReviewServer::start(url, &pool).await;
         test(web, pool).await;
+    });
+}
+
+#[test]
+fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_a_job_waits() {
+    let db = Database::start();
+    super::runtime().block_on(async {
+        let pool = sqlx::PgPool::connect(db.url.as_str()).await.unwrap();
+        let web = ReviewServer::start(db.url.as_str(), &pool).await;
+        let index = |source: &str| json!({"job": "index", "source": source, "csrf": "fixture"});
+        let request = index("net.myanimelist");
+        assert_eq!(web.submit_job(request.clone()).await.status(), 403);
+        grant_admin(&pool).await;
+        let invalid = json!({"job": "index", "csrf": "invalid"});
+        assert_eq!(web.submit_job(invalid).await.status(), 403);
+        assert_eq!(web.submit_job(index("missing")).await.status(), 400);
+
+        let mut lock = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE ingestion.sources IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await
+            .unwrap();
+        let response = web.submit_job(request.clone()).await;
+        assert_eq!(response.status(), 202);
+        let id = &response.json::<Value>().await.unwrap()["id"];
+        web.wait_for_job(id, "running").await;
+        assert_eq!(web.submit_job(request).await.status(), 409);
+        assert_eq!(web.page("/session", &[]).await["runner"], "Video");
+        let next = web.submit_job(index("org.themoviedb")).await;
+        assert_eq!(next.status(), 202);
+        let next_id = &next.json::<Value>().await.unwrap()["id"];
+        web.wait_for_job(next_id, "queued").await;
+        lock.rollback().await.unwrap();
+        web.wait_for_job(id, "succeeded").await;
+        web.wait_for_job(next_id, "succeeded").await;
     });
 }
 

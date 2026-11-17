@@ -5,16 +5,23 @@ use std::{num::NonZeroUsize, path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::runtime::Builder;
 use trakkin_mappings_discovery::RuleSet;
-use trakkin_mappings_source::{SyncOptions, storage::OBSERVATION_CONNECTIONS};
+use trakkin_mappings_maintenance::Job;
+use trakkin_mappings_source::{
+    SyncOptions,
+    registry::{self, SourceDefinition},
+    storage::OBSERVATION_CONNECTIONS,
+};
 
 use super::{
+    corpus::{self, Follow},
     database_url, discovery,
     io::write_json,
     source::{self, sync},
 };
+use crate::worker::{self, Progress};
 
 #[derive(Args)]
 pub(super) struct Command {
@@ -25,51 +32,131 @@ pub(super) struct Command {
 #[derive(Subcommand)]
 enum Action {
     #[command(about = "Sync and index all sources, then stage proposals for review")]
-    Run {
-        #[arg(
-            long,
-            value_name = "URL",
-            help = "PostgreSQL URL; defaults to TRAKKIN_MAPPINGS_DATABASE_URL"
-        )]
-        database_url: Option<String>,
-        #[arg(
-            long,
-            env = "TRAKKIN_MAPPINGS_WORKERS",
-            default_value = "4",
-            help = "Maximum sources to sync at once"
-        )]
-        workers: NonZeroUsize,
-        #[arg(
-            long,
-            env = "TRAKKIN_MAPPINGS_RULES",
-            help = "Trusted discovery rules directory"
-        )]
-        rules: Option<PathBuf>,
-    },
+    Run(Settings),
+}
+
+#[derive(Args, Clone)]
+pub(super) struct Settings {
+    #[arg(
+        long,
+        value_name = "URL",
+        help = "PostgreSQL URL; defaults to TRAKKIN_MAPPINGS_DATABASE_URL"
+    )]
+    pub(super) database_url: Option<String>,
+    #[arg(
+        long,
+        env = "TRAKKIN_MAPPINGS_WORKERS",
+        default_value = "4",
+        help = "Maximum sources to sync at once"
+    )]
+    workers: NonZeroUsize,
+    #[arg(
+        long,
+        env = "TRAKKIN_MAPPINGS_RULES",
+        help = "Trusted discovery rules directory"
+    )]
+    pub(super) rules: Option<PathBuf>,
 }
 
 impl Command {
     pub(super) fn run(self) -> Result<()> {
-        let Action::Run {
-            database_url: url,
-            workers,
+        let Action::Run(mut settings) = self.action;
+        let url = database_url(settings.database_url.take())?;
+        settings
+            .rules
+            .as_ref()
+            .context("Set --rules or TRAKKIN_MAPPINGS_RULES to stage proposals")?;
+        let sync = settings.clone();
+        let report = foreground(&url, Job::Sync, None, move |url, progress| {
+            sync.sync(&url, None, &progress)
+        })?;
+        let discovery = foreground(&url, Job::Discovery, None, move |url, progress| {
+            settings.propose(&url, &progress)
+        })?;
+        write_json(&json!({"sync": report, "discovery": discovery}))
+    }
+}
+
+impl Settings {
+    pub(super) fn execute(
+        &self,
+        url: &str,
+        follow: Follow,
+        job: Job,
+        source: Option<&str>,
+        progress: &Progress,
+    ) -> Result<()> {
+        let selected = source
+            .map(|name| registry::definition(name).context("Unknown source"))
+            .transpose()?;
+        match job {
+            Job::Sync => {
+                self.sync(url, selected, progress)?;
+            }
+            Job::Index => source::index(url, selected, false, progress)?,
+            Job::Corpus => {
+                progress.set("Updating corpus");
+                let report = corpus::index(follow, url, trakkin_mappings_index::Projection::Delta)?;
+                progress.set(format!("{} assertions", report["assertion_count"]));
+            }
+            Job::Discovery => {
+                self.propose(url, progress)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn sync(
+        &self,
+        url: &str,
+        selected: Option<&SourceDefinition>,
+        progress: &Progress,
+    ) -> Result<Value> {
+        let report = sync::run(
+            url,
+            selected,
+            None,
+            SyncOptions::default(),
+            self.workers,
+            progress,
+        )?;
+        source::index(url, selected, false, progress)?;
+        Ok(report)
+    }
+
+    fn propose(&self, url: &str, progress: &Progress) -> Result<Value> {
+        let path = self.rules.as_deref().context("Missing discovery rules")?;
+        let rules = Arc::new(RuleSet::load(path)?);
+        let report = tokio::runtime::Handle::current().block_on(discovery::propose(
+            url,
             rules,
-        } = self.action;
-        let url = database_url(url)?;
-        let rules = rules.context("Set --rules or TRAKKIN_MAPPINGS_RULES to stage proposals")?;
-        let rules = Arc::new(RuleSet::load(&rules)?);
-        let report = sync::run(&url, None, None, SyncOptions::default(), workers)?;
-        source::index(&url, None, false)?;
-        let discovery = Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(discovery::propose(&url, rules, OBSERVATION_CONNECTIONS))?;
-        write_json(&json!({
-            "sync": report,
-            "discovery": {
-                "base": discovery.base, "add": discovery.add,
-                "replace": discovery.replace, "withdraw": discovery.withdraw,
-            },
+            OBSERVATION_CONNECTIONS,
+            progress.clone(),
+        ))?;
+        progress.set(format!(
+            "Proposed edits: {} additions, {} replacements, {} withdrawals",
+            report.add, report.replace, report.withdraw
+        ));
+        Ok(json!({
+            "base": report.base, "add": report.add,
+            "replace": report.replace, "withdraw": report.withdraw,
         }))
     }
+}
+
+pub(super) fn foreground<T: Send + 'static>(
+    url: &str,
+    job: Job,
+    source: Option<&str>,
+    work: impl FnOnce(String, Progress) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let queue = worker::connect(url).await?;
+            let lease = queue.foreground(job, source).await?;
+            let url = url.to_owned();
+            worker::perform(lease, move |progress| work(url, progress)).await
+        })
 }

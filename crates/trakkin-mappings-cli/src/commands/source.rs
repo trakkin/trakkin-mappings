@@ -11,6 +11,7 @@ use clap::{
 };
 use serde_json::json;
 use trakkin_mappings_language::NativeRef;
+use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::{
     SyncOptions,
     projection::{Observation, domains, observation_key},
@@ -18,7 +19,8 @@ use trakkin_mappings_source::{
     storage::{PostgresStore, with_observations},
 };
 
-use super::{database_url, io::write_json};
+use super::{database_url, io::write_json, maintenance};
+use crate::worker::Progress;
 
 #[derive(Args)]
 pub struct Command {
@@ -132,7 +134,12 @@ impl Command {
         let value = match self.action {
             Action::Index { source, rebuild } => {
                 let url = database_url(self.database_url)?;
-                return index(&url, source, rebuild);
+                return maintenance::foreground(
+                    &url,
+                    Job::Index,
+                    source.map(|s| s.namespace),
+                    move |url, progress| index(&url, source, rebuild, &progress),
+                );
             }
             Action::Project { reference } => {
                 return project(self.database_url, &reference);
@@ -156,12 +163,20 @@ impl Command {
                     source.select(root)?;
                 }
                 let url = database_url(self.database_url)?;
-                sync::run(
+                maintenance::foreground(
                     &url,
-                    source,
-                    domain.as_deref(),
-                    SyncOptions { full, restart },
-                    workers,
+                    Job::Sync,
+                    source.map(|s| s.namespace),
+                    move |url, progress| {
+                        sync::run(
+                            &url,
+                            source,
+                            domain.as_deref(),
+                            SyncOptions { full, restart },
+                            workers,
+                            &progress,
+                        )
+                    },
                 )?
             }
             Action::Status { source } => {
@@ -187,14 +202,21 @@ impl Command {
     }
 }
 
-pub(super) fn index(url: &str, source: Option<&SourceDefinition>, rebuild: bool) -> Result<()> {
+pub(super) fn index(
+    url: &str,
+    source: Option<&SourceDefinition>,
+    rebuild: bool,
+    progress: &Progress,
+) -> Result<()> {
     for source in source.map_or(registered(), std::slice::from_ref) {
+        progress.set(format!("Indexing {}", source.namespace));
         if rebuild {
             trakkin_mappings_source::storage::rebuild_native(url, source.namespace)?;
         } else {
             trakkin_mappings_source::storage::index_native(url, source.namespace)?;
         }
         eprintln!("Indexed {}", source.namespace);
+        progress.set(format!("Indexed {}", source.namespace));
     }
     Ok(())
 }

@@ -1,3 +1,5 @@
+pub(crate) mod jobs;
+
 use axum::{
     Json,
     extract::{Query, State},
@@ -31,6 +33,7 @@ pub(crate) struct Admin {
     #[schema(required = true)]
     corpus: Option<String>,
     publishing: bool,
+    maintenance: bool,
     accounts: Vec<Listed>,
     has_more: bool,
 }
@@ -75,6 +78,7 @@ pub(crate) async fn admin(
     let (accounts, has_more) = accounts(&app.pool, &github.admins, query.page, &query.q).await?;
     Ok(Json(Admin {
         repository: github.api.repository.to_string(),
+        maintenance: app.maintenance.is_some(),
         publishing: location
             .as_ref()
             .is_some_and(|location| github.api.repository.matches_location(location)),
@@ -201,6 +205,7 @@ VALUES
             repository: "upstream/mappings".into(),
             corpus: Some("https://example.invalid/mirror.git (branch main)".into()),
             publishing: false,
+            maintenance: true,
             accounts: listed,
             has_more,
         })

@@ -29,7 +29,7 @@ enum Operation {
     Maintenance(maintenance::Command),
     #[command(about = "Sync and search source catalogs", hide = registered().is_empty())]
     Source(source::Command),
-    #[command(about = "Start the web application")]
+    #[command(about = "Start the web application and background jobs")]
     Serve(serve::Command),
 }
 

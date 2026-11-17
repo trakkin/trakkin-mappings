@@ -2920,6 +2920,7 @@ dependencies = [
  "trakkin-mappings-discovery",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
+ "trakkin-mappings-maintenance",
  "trakkin-mappings-source",
  "trakkin-mappings-web",
 ]
@@ -2983,6 +2984,16 @@ dependencies = [
  "serde_json",
  "thiserror",
  "trakkin-identifiers",
+ "utoipa",
+]
+
+[[package]]
+name = "trakkin-mappings-maintenance"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "sqlx",
  "utoipa",
 ]
 
@@ -3052,6 +3063,7 @@ dependencies = [
  "trakkin-mappings-discovery",
  "trakkin-mappings-index",
  "trakkin-mappings-language",
+ "trakkin-mappings-maintenance",
  "trakkin-mappings-source",
  "trakkin-web",
  "url",

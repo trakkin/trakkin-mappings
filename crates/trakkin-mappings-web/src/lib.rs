@@ -16,5 +16,6 @@ mod state;
 #[cfg(test)]
 mod testing;
 
+pub use admin::jobs::Maintenance;
 pub use openapi::openapi;
 pub use server::Server;

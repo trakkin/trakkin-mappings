@@ -1,6 +1,7 @@
 mod commands;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod worker;
 
 use trakkin_mappings_source::registry::{Definitions, SourceDefinition};
 

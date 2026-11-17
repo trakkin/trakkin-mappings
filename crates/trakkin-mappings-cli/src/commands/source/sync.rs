@@ -13,10 +13,12 @@ use trakkin_mappings_source::{
     storage::NativeIndexer,
 };
 
-use super::{PostgresStore, write_json};
+use super::{PostgresStore, Progress, write_json};
 
 struct SyncProgress {
     bar: ProgressBar,
+    tracker: Progress,
+    source: String,
 }
 
 pub(in crate::commands) fn run(
@@ -25,12 +27,13 @@ pub(in crate::commands) fn run(
     domain: Option<&str>,
     options: SyncOptions,
     workers: NonZeroUsize,
+    tracker: &Progress,
 ) -> Result<Value> {
     let sources = selected.map_or(registered(), std::slice::from_ref);
     let bars = MultiProgress::new();
     let mut results = parallel_map(sources, workers.get(), |source| {
         let namespace = source.namespace;
-        let result = catalogues(url, source, domain, options, &bars);
+        let result = catalogues(url, source, domain, options, &bars, tracker);
         if let Err(error) = &result {
             bars.suspend(|| eprintln!("Synchronizing {namespace} failed: {error:#}"));
         }
@@ -64,6 +67,7 @@ fn catalogues(
     domain: Option<&str>,
     options: SyncOptions,
     bars: &MultiProgress,
+    tracker: &Progress,
 ) -> Result<Value> {
     let owners = match domain {
         Some(root) => vec![source.select(root)?],
@@ -75,7 +79,7 @@ fn catalogues(
     };
     let mut runs = owners
         .into_iter()
-        .map(|owner| synchronize(url, owner, options, bars))
+        .map(|owner| synchronize(url, owner, options, bars, tracker))
         .collect::<Result<Vec<_>>>()?;
     if runs.len() == 1 {
         return Ok(runs.remove(0));
@@ -88,12 +92,13 @@ fn synchronize(
     owner: CatalogueOwner<'_>,
     options: SyncOptions,
     bars: &MultiProgress,
+    tracker: &Progress,
 ) -> Result<Value> {
     let mut storage = PostgresStore::for_catalogue(url, owner)?;
     let namespace = owner.namespace();
     let catalogue = owner.catalogue();
     let domains = catalogue.domains;
-    let progress = SyncProgress::new(namespace, bars);
+    let progress = SyncProgress::new(namespace, bars, tracker.clone());
     let (run, revision, search_current) = std::thread::scope(|scope| -> Result<_> {
         let (finished, finish) = mpsc::channel();
         let indexer = scope.spawn(trakkin_mappings_source::registry::inherit(|| {
@@ -132,6 +137,7 @@ fn synchronize(
         let label = format!("{namespace} ({})", catalogue.root);
         let warning = run.report.feed_gaps.join("\n");
         bars.suspend(|| eprintln!("Warning: {label}: {warning}"));
+        tracker.source(&label, warning);
     }
     if !search_current {
         bars.suspend(|| {
@@ -180,7 +186,7 @@ fn follow_search_index(url: &str, source: &str, finish: Receiver<i64>) -> Result
 }
 
 impl SyncProgress {
-    fn new(source: &str, bars: &MultiProgress) -> Self {
+    fn new(source: &str, bars: &MultiProgress, tracker: Progress) -> Self {
         let bar = bars.add(ProgressBar::new_spinner());
         bar.set_style(
             ProgressStyle::with_template("{spinner} {prefix} [{elapsed_precise}] {wide_msg}")
@@ -189,10 +195,22 @@ impl SyncProgress {
         );
         bar.set_prefix(source.to_owned());
         bar.enable_steady_tick(std::time::Duration::from_millis(100));
-        Self { bar }
+        tracker.source(source, "Opening upstream");
+        Self {
+            bar,
+            tracker,
+            source: source.to_owned(),
+        }
     }
 
     fn update(&self, phase: Phase, report: &Report) {
+        self.tracker.source(
+            &self.source,
+            format!(
+                "{phase}: {} discovered, {} acquired, {} changed",
+                report.discovered, report.fetched, report.changed
+            ),
+        );
         self.bar.set_message(format!(
             "{phase} | discovered {} | acquired {} | changed {} | pending {} | requests {}",
             report.discovered, report.fetched, report.changed, report.pending_work, report.requests

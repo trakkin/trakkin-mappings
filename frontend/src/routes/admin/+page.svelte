@@ -1,6 +1,7 @@
 <script lang="ts">
 import Avatar from "$/lib/components/account/Avatar.svelte";
 import type { PageProps as Props } from "$/routes/admin/$types";
+import Maintenance from "$/routes/admin/Maintenance.svelte";
 import { afterNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating } from "$app/state";
@@ -32,6 +33,7 @@ function showAccounts(pageIndex: number, searching = false) {
 </script>
 
 <PageFrame title="Administration">
+  {#if data.maintenance && data.account}<Maintenance csrf={data.account.csrf} />{/if}
   <section
     id="accounts"
     class="page-gutter @container space-y-3 border-b border-border-subtle py-(--section-gap)"
