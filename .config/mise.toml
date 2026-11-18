@@ -24,6 +24,7 @@ CARGO_TARGET_DIR = "{{config_root}}/target"
 "conda:postgresql" = "18.6"
 "core:node" = "26.10.0"
 "core:rust" = { version = "1.97.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
+"github:skyf0l/sqlx-sqruff" = "1.0.0"
 "npm:oxfmt" = "0.75.0"
 "npm:oxlint" = "1.90.0"
 "npm:oxlint-tsgolint" = "7.0.2005"
@@ -49,8 +50,8 @@ description = "Check formatting across all projects"
 depends = [":check:config", "//...:check:format"]
 
 [tasks."check:sql"]
-description = "Lint PostgreSQL migrations"
-run = "sqruff lint crates"
+description = "Lint inline SQLx queries and PostgreSQL migrations"
+run = ["sqlx-sqruff check", "sqruff lint crates"]
 
 [tasks.clean]
 description = "Remove build output and generated files"
@@ -69,8 +70,8 @@ description = "Apply lint fixes across the project"
 depends = [":fix:sql", "//...:fix"]
 
 [tasks."fix:sql"]
-description = "Apply automated fixes to the PostgreSQL migrations"
-run = "sqruff fix crates"
+description = "Apply automated SQL lint and formatting fixes"
+run = ["sqlx-sqruff fix", "sqruff fix crates"]
 
 [tasks.format]
 description = "Format the project"
