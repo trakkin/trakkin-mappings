@@ -1,7 +1,8 @@
 use anyhow::{Result, ensure};
+use chrono::{DateTime, Utc};
 use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 
-use super::{Job, Origin, Overview, Run};
+use super::{Job, Origin, Overview, Run, schedule};
 
 const JOBS_PER_PAGE: usize = 5;
 
@@ -58,7 +59,11 @@ impl Queue {
         recent.truncate(JOBS_PER_PAGE);
         let timings = sqlx::query_as(
             "SELECT
-                 jobs.job,
+                 jobs.job, s.expression,
+                 to_char(
+                     coalesce(s.retry_at, s.next_run_at) AT TIME ZONE 'UTC',
+                     'YYYY-MM-DD HH24:MI:SS'
+                 ) AS next_run,
                  to_char((
                      SELECT max(r.finished_at) FROM maintenance.run AS r
                      WHERE r.job = jobs.job AND r.status = 'succeeded'
@@ -66,6 +71,7 @@ impl Queue {
              FROM
                  unnest(ARRAY['sync', 'index', 'corpus', 'discovery'])
                  WITH ORDINALITY AS jobs (job, ordinality)
+             LEFT JOIN maintenance.schedule AS s ON jobs.job = s.job
              ORDER BY jobs.ordinality",
         )
         .fetch_all(&self.pool)
@@ -85,16 +91,17 @@ impl Queue {
         origin: Origin,
     ) -> Result<Option<i64>> {
         let mut tx = self.pool.begin().await?;
-        let id = Self::insert(&mut tx, job, source, origin).await?;
+        let id = Self::insert(&mut tx, job, source, origin, None).await?;
         tx.commit().await?;
         Ok(id)
     }
 
-    async fn insert(
+    pub(super) async fn insert(
         tx: &mut Transaction<'_, Postgres>,
         job: Job,
         source: Option<&str>,
         origin: Origin,
+        scheduled: Option<DateTime<Utc>>,
     ) -> Result<Option<i64>> {
         ensure!(
             source.is_none() || job.accepts_source(),
@@ -104,8 +111,8 @@ impl Queue {
             .execute(&mut **tx)
             .await?;
         Ok(sqlx::query_scalar(
-            "INSERT INTO maintenance.run (job, source, origin)
-             SELECT $1 AS job, $2 AS source, $3 AS origin
+            "INSERT INTO maintenance.run (job, source, origin, scheduled_for)
+             SELECT $1 AS job, $2 AS source, $3 AS origin, $4 AS scheduled_for
              WHERE
                  NOT EXISTS (
                      SELECT 1 FROM maintenance.run AS pending
@@ -122,6 +129,7 @@ impl Queue {
         .bind(job)
         .bind(source)
         .bind(origin)
+        .bind(scheduled)
         .fetch_optional(&mut **tx)
         .await?)
     }
@@ -156,6 +164,10 @@ impl Queue {
                              SELECT 1 FROM maintenance.run AS active
                              WHERE active.job = 'corpus' AND active.finished_at IS NULL
                          ))
+                         AND (job <> 'discovery' OR NOT EXISTS (
+                             SELECT 1 FROM maintenance.schedule
+                             WHERE job IN ('sync', 'corpus') AND next_run_at <= now()
+                         ))
                      ORDER BY job = 'discovery', id
                      LIMIT 1 FOR UPDATE SKIP LOCKED
                  )
@@ -183,7 +195,7 @@ impl Queue {
             .await?
             .ok_or_else(|| anyhow::anyhow!("Another maintenance job is active"))?;
         let mut tx = conn.begin().await?;
-        let id = Self::insert(&mut tx, job, source, Origin::Cli)
+        let id = Self::insert(&mut tx, job, source, Origin::Cli, None)
             .await?
             .ok_or_else(|| anyhow::anyhow!("This job is already queued"))?;
         sqlx::query(
@@ -226,6 +238,20 @@ impl Queue {
         .bind(worker == Worker::Corpus)
         .execute(&mut conn)
         .await?;
+        sqlx::query(
+            "UPDATE maintenance.run AS r SET
+                 status = 'cancelled', finished_at = clock_timestamp(),
+                 progress = 'Schedule changed'
+             WHERE
+                 (r.job = 'corpus') = $1 AND r.status = 'queued'
+                 AND r.origin = 'schedule' AND NOT EXISTS (
+                     SELECT 1 FROM maintenance.schedule AS s
+                     WHERE s.job = r.job AND s.next_run_at = r.scheduled_for
+                 )",
+        )
+        .bind(worker == Worker::Corpus)
+        .execute(&mut conn)
+        .await?;
         Ok(Some(conn))
     }
 }
@@ -241,6 +267,7 @@ impl Lease {
     }
 
     pub async fn finish(mut self, success: bool, message: &str) -> Result<()> {
+        let mut tx = self.connection.begin().await?;
         sqlx::query(
             "UPDATE maintenance.run SET
                  status = CASE WHEN $2 THEN 'succeeded' ELSE 'failed' END,
@@ -250,8 +277,10 @@ impl Lease {
         .bind(self.id)
         .bind(success)
         .bind(message)
-        .execute(&mut self.connection)
+        .execute(&mut *tx)
         .await?;
+        schedule::advance(&mut tx, self.id, success).await?;
+        tx.commit().await?;
         Ok(())
     }
 }

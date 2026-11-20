@@ -1,12 +1,13 @@
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use chrono::Utc;
 use clap::Args;
-use tokio::runtime::Builder;
-use trakkin_mappings_maintenance::{Job, Origin};
+use tokio::{runtime::Builder, time::sleep};
+use trakkin_mappings_maintenance::{Job, Origin, Queue, Schedule};
 use trakkin_mappings_source::registry::registered;
 
-use super::{corpus::Follow, database_url, maintenance::Settings};
+use super::{corpus::Follow, database_url, maintenance::Settings, require_sources};
 use crate::worker;
 
 #[derive(Args)]
@@ -15,11 +16,41 @@ pub(super) struct Command {
     settings: Settings,
     #[command(flatten)]
     follow: Follow,
+    #[arg(
+        long,
+        env = "TRAKKIN_MAPPINGS_CORPUS_CRON",
+        value_name = "CRON",
+        help = "Refresh the corpus on a five-field UTC schedule"
+    )]
+    corpus_cron: Option<Schedule>,
+    #[arg(
+        long,
+        env = "TRAKKIN_MAPPINGS_SYNC_CRON",
+        value_name = "CRON",
+        help = "Sync and index sources on a five-field UTC schedule"
+    )]
+    sync_cron: Option<Schedule>,
+    #[arg(
+        long,
+        env = "TRAKKIN_MAPPINGS_DISCOVERY_CRON",
+        value_name = "CRON",
+        help = "Run proposal discovery on a five-field UTC schedule"
+    )]
+    discovery_cron: Option<Schedule>,
 }
 
 impl Command {
     pub(super) fn run(mut self) -> Result<()> {
         let url = database_url(self.settings.database_url.take())?;
+        if self.sync_cron.is_some() || self.discovery_cron.is_some() {
+            require_sources()?;
+        }
+        if self.discovery_cron.is_some() {
+            self.settings
+                .rules
+                .as_ref()
+                .context("Set --rules or TRAKKIN_MAPPINGS_RULES to stage proposals")?;
+        }
         let runtime = Builder::new_multi_thread().enable_all().build()?;
         let result = runtime.block_on(self.serve(url));
         runtime.shutdown_timeout(Duration::from_secs(5));
@@ -33,6 +64,17 @@ impl Command {
         };
         let server = trakkin_mappings_web::Server::bind(url.clone(), config).await?;
         let queue = worker::connect(&url).await?;
+        queue
+            .configure(
+                &[
+                    (Job::Corpus, self.corpus_cron),
+                    (Job::Sync, self.sync_cron),
+                    (Job::Discovery, self.discovery_cron),
+                ],
+                Utc::now(),
+            )
+            .await?;
+        queue.tick().await?;
         if config.corpus {
             queue.submit(Job::Corpus, None, Origin::Startup).await?;
         }
@@ -42,7 +84,17 @@ impl Command {
         });
         tokio::select! {
             result = server.serve() => result,
+            () = schedule(&queue) => unreachable!(),
             () = workers => unreachable!(),
+        }
+    }
+}
+
+async fn schedule(queue: &Queue) {
+    loop {
+        sleep(Duration::from_secs(1)).await;
+        if let Err(error) = queue.tick().await {
+            eprintln!("Schedule check failed: {error:#}");
         }
     }
 }

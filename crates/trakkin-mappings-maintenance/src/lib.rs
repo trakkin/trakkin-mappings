@@ -1,8 +1,10 @@
 mod queue;
+mod schedule;
 #[cfg(test)]
 mod tests;
 
 pub use queue::{Lease, Queue, Worker};
+pub use schedule::Schedule;
 
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
@@ -24,6 +26,7 @@ pub enum Job {
 pub enum Status {
     Queued,
     Running,
+    Cancelled,
     Succeeded,
     Failed,
 }
@@ -34,6 +37,7 @@ pub enum Status {
 pub enum Origin {
     Admin,
     Cli,
+    Schedule,
     Startup,
 }
 
@@ -53,6 +57,8 @@ pub struct Run {
 #[derive(FromRow, Serialize, ToSchema)]
 pub struct Timing {
     pub job: Job,
+    pub expression: Option<String>,
+    pub next_run: Option<String>,
     pub last_success: Option<String>,
 }
 

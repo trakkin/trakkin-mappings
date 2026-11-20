@@ -53,7 +53,7 @@ pub(crate) struct AcceptedJob {
 #[utoipa::path(
     get, path = "/api/admin/jobs",
     operation_id = "getJobs",
-    summary = "List active jobs and recent attempts",
+    summary = "List maintenance schedules, active jobs and recent attempts",
     params(JobsQuery),
     responses(
         (status = 200, description = "Maintenance jobs", body = Jobs),

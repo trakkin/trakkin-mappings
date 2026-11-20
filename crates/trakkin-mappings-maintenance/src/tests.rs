@@ -1,4 +1,5 @@
 use anyhow::Result;
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use trakkin_mappings_source::testing::Database;
 
@@ -14,6 +15,24 @@ fn with_queue(test: impl AsyncFnOnce(Queue) -> Result<()>) -> Result<()> {
             install(&pool).await?;
             test(Queue::new(pool)).await
         })
+}
+
+#[test]
+fn validates_five_field_utc_cron_schedules() {
+    let schedule: Schedule = "0 3 15 * 1".parse().unwrap();
+    let now = "2026-11-08T04:00:00Z".parse().unwrap();
+    let monday = schedule.next(now).unwrap();
+    assert_eq!(
+        monday,
+        "2026-11-09T03:00:00Z".parse::<DateTime<Utc>>().unwrap()
+    );
+    assert_eq!(
+        schedule.next(monday).unwrap(),
+        "2026-11-15T03:00:00Z".parse::<DateTime<Utc>>().unwrap()
+    );
+    for invalid in ["@daily", "0 0 3 * * *", "0 25 * * *", "0 0 30 2 *"] {
+        assert!(invalid.parse::<Schedule>().is_err(), "{invalid}");
+    }
 }
 
 #[test]
@@ -94,6 +113,69 @@ fn an_interrupted_job_resumes_under_a_single_owner_and_keeps_its_id() -> Result<
         resumed.finish(false, "Offline").await?;
         let retry = queue.submit(Job::Sync, None, Origin::Admin).await?.unwrap();
         assert_ne!(id, retry);
+        Ok(())
+    })
+}
+
+#[test]
+fn disabling_a_schedule_retires_interrupted_work_but_preserves_manual_requests() -> Result<()> {
+    with_queue(async |queue| {
+        queue
+            .configure(
+                &[(Job::Sync, Some("0 3 * * *".parse()?))],
+                Utc::now() - chrono::Duration::days(2),
+            )
+            .await?;
+        queue.tick().await?;
+        let lease = queue.claim(Worker::Catalog).await?.unwrap();
+        let interrupted = lease.id;
+        drop(lease);
+        let manual = queue
+            .submit(Job::Index, None, Origin::Admin)
+            .await?
+            .unwrap();
+        queue.configure(&[(Job::Sync, None)], Utc::now()).await?;
+        let next = queue.claim(Worker::Catalog).await?.unwrap();
+        assert_eq!(next.id, manual);
+        let runs = queue.overview(0, None).await?.recent;
+        assert_eq!(runs[0].id, interrupted);
+        assert_eq!(runs[0].status, Status::Cancelled);
+        Ok(())
+    })
+}
+
+#[test]
+fn missed_schedules_coalesce_and_failed_sync_blocks_scheduled_discovery() -> Result<()> {
+    with_queue(async |queue| {
+        let schedules = [
+            (Job::Sync, Some("0 */6 * * *".parse()?)),
+            (Job::Discovery, Some("0 3 * * *".parse()?)),
+        ];
+        queue
+            .configure(&schedules, Utc::now() - chrono::Duration::days(2))
+            .await?;
+        queue.configure(&schedules, Utc::now()).await?;
+        queue.tick().await?;
+        queue.tick().await?;
+        assert_eq!(queue.overview(0, None).await?.active.len(), 2);
+        let sync = queue.claim(Worker::Catalog).await?.unwrap();
+        assert_eq!(sync.job, Job::Sync);
+        sync.finish(false, "Offline").await?;
+        queue.tick().await?;
+        assert!(queue.claim(Worker::Catalog).await?.is_none());
+        sqlx::query("UPDATE maintenance.schedule SET retry_at = now() WHERE job = 'sync'")
+            .execute(&queue.pool)
+            .await?;
+        queue.tick().await?;
+        let retry = queue.claim(Worker::Catalog).await?.unwrap();
+        assert_eq!(retry.job, Job::Sync);
+        retry.finish(true, "Done").await?;
+        let proposal = queue.claim(Worker::Catalog).await?.unwrap();
+        assert_eq!(proposal.job, Job::Discovery);
+        proposal.finish(true, "Done").await?;
+        queue.tick().await?;
+        assert!(queue.claim(Worker::Catalog).await?.is_none());
+        assert_eq!(queue.overview(0, None).await?.recent.len(), 3);
         Ok(())
     })
 }

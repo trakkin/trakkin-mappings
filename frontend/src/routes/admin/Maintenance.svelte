@@ -181,12 +181,15 @@ function title(run: Run) {
         {@const task = tasks[job]}
         {@const target = selected(job)}
         <Panel class="flex min-w-0 flex-col gap-2 p-3 @md:gap-3 @md:p-4">
-          <span class="grid size-8 shrink-0 place-items-center rounded-panel bg-accent/8 text-accent @md:size-9">
-            <task.icon
-              size={18}
-              aria-hidden="true"
-            />
-          </span>
+          <div class="flex items-center justify-between gap-2">
+            <span class="grid size-8 shrink-0 place-items-center rounded-panel bg-accent/8 text-accent @md:size-9">
+              <task.icon
+                size={18}
+                aria-hidden="true"
+              />
+            </span>
+            <span class="text-right text-meta wrap-anywhere text-text-muted">{timing.expression ?? "On demand"}</span>
+          </div>
           <div class="grow space-y-1">
             <h3 class="text-label font-semibold @md:text-body">{task.label}</h3>
             <p class="hidden text-label text-text-secondary @md:block">{task.description}</p>
@@ -199,6 +202,7 @@ function title(run: Run) {
             {:else}
               {#if target}<p class="text-text-secondary">{target}</p>{/if}
               <p>{timing.last_success ? `Last success ${timing.last_success}` : "No successful runs"}</p>
+              {#if timing.next_run}<p>Next run {timing.next_run}</p>{/if}
             {/if}
           </div>
           <Button
@@ -262,7 +266,8 @@ function title(run: Run) {
         <td>
           <Chip
             status
-            tone={run.status === "succeeded" ? "success" : "danger"}>{run.status}</Chip
+            tone={run.status === "succeeded" ? "success" : run.status === "failed" ? "danger" : "neutral"}
+            >{run.status}</Chip
           >
         </td>
         <td class="text-meta text-text-muted tabular-nums @max-2xl:hidden">{run.finished_at}</td>
@@ -275,7 +280,7 @@ function title(run: Run) {
               size="sm"
               href={resolve("/contribute")}>View queue</Button
             >
-          {:else if run.origin !== "cli" && run.status === "failed"}
+          {:else if run.origin !== "cli" && (run.status === "failed" || run.status === "cancelled")}
             <Button
               size="sm"
               disabled={disabled(run.job, run.source)}

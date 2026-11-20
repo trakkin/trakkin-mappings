@@ -475,6 +475,7 @@ export type Origin = (typeof Origin)[keyof typeof Origin];
 export const Origin = {
   admin: "admin",
   cli: "cli",
+  schedule: "schedule",
   startup: "startup",
 } as const;
 
@@ -483,6 +484,7 @@ export type Status = (typeof Status)[keyof typeof Status];
 export const Status = {
   queued: "queued",
   running: "running",
+  cancelled: "cancelled",
   succeeded: "succeeded",
   failed: "failed",
 } as const;
@@ -500,8 +502,10 @@ export interface Run {
 }
 
 export interface Timing {
+  expression?: string | null;
   job: Job;
   last_success?: string | null;
+  next_run?: string | null;
 }
 
 export interface Overview {
@@ -815,7 +819,7 @@ export const getGetJobsUrl = (params?: GetJobsParams) => {
 };
 
 /**
- * @summary List active jobs and recent attempts
+ * @summary List maintenance schedules, active jobs and recent attempts
  */
 export const getJobs = async (
   params?: GetJobsParams,

@@ -1,17 +1,28 @@
+CREATE TABLE maintenance.schedule (
+    job TEXT PRIMARY KEY,
+    expression TEXT NOT NULL,
+    next_run_at TIMESTAMPTZ NOT NULL,
+    retry_at TIMESTAMPTZ
+);
+
 CREATE TABLE maintenance.run (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     job TEXT NOT NULL CHECK (job IN ('sync', 'index', 'corpus', 'discovery')),
     source TEXT,
-    origin TEXT NOT NULL CHECK (origin IN ('admin', 'cli', 'startup')),
+    origin TEXT NOT NULL CHECK (
+        origin IN ('admin', 'cli', 'schedule', 'startup')
+    ),
     status TEXT NOT NULL DEFAULT 'queued'
     CHECK (
         status IN (
             'queued',
             'running',
+            'cancelled',
             'succeeded',
             'failed'
         )
     ),
+    scheduled_for TIMESTAMPTZ,
     queued_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     started_at TIMESTAMPTZ,
     finished_at TIMESTAMPTZ,

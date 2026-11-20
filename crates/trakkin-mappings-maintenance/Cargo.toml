@@ -11,8 +11,10 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
+croner.workspace = true
 serde.workspace = true
-sqlx = { workspace = true, features = ["macros", "migrate", "runtime-tokio", "sqlx-toml"] }
+sqlx = { workspace = true, features = ["chrono", "macros", "migrate", "runtime-tokio", "sqlx-toml"] }
 utoipa.workspace = true
 
 [dev-dependencies]

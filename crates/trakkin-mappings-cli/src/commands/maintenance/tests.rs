@@ -93,7 +93,7 @@ fn successful_sync_keeps_feed_gaps_in_job_details() -> Result<()> {
 }
 
 #[test]
-fn one_shot_maintenance_syncs_then_stages_proposals() -> Result<()> {
+fn one_shot_maintenance_syncs_then_stages_proposals_without_rescheduling() -> Result<()> {
     let db = Database::start();
     let url = db.url.as_str();
     let dir = tempfile::tempdir()?;
@@ -142,7 +142,7 @@ fn one_shot_maintenance_syncs_then_stages_proposals() -> Result<()> {
             let mut conn = PgConnection::connect(url).await?;
             let jobs: Vec<String> = sqlx::query_scalar(
                 "SELECT job FROM maintenance.run
-                 WHERE finished_at IS NOT NULL AND status = 'succeeded'
+                 WHERE finished_at IS NOT NULL AND status = 'succeeded' AND scheduled_for IS NULL
                  ORDER BY id",
             )
             .fetch_all(&mut conn)
@@ -152,6 +152,10 @@ fn one_shot_maintenance_syncs_then_stages_proposals() -> Result<()> {
                 .fetch_one(&mut conn)
                 .await?;
             assert_eq!(staged, 1);
+            let scheduled: i64 = sqlx::query_scalar("SELECT count(*) FROM maintenance.schedule")
+                .fetch_one(&mut conn)
+                .await?;
+            assert_eq!(scheduled, 0);
             Ok(())
         })
 }
