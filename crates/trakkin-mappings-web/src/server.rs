@@ -107,6 +107,11 @@ impl Server {
         let bind = health::bind_address()?;
         let public_url = public_url(None)?;
         let github = GitHub::from_env(&public_url)?;
+        if maintenance.auto_publish {
+            github
+                .as_ref()
+                .context("Configure the GitHub App before enabling automatic publication")?;
+        }
         let pool = PgPoolOptions::new()
             .max_connections(16)
             .connect(&database_url)
@@ -126,6 +131,12 @@ impl Server {
         }
         let listener = tokio::net::TcpListener::bind(bind).await?;
         Ok(Self { listener, app })
+    }
+
+    pub fn discovery_publisher(&self) -> Option<crate::DiscoveryPublisher> {
+        self.app
+            .auto_publish()
+            .then(|| crate::DiscoveryPublisher(self.app.clone()))
     }
 
     pub async fn serve(self) -> Result<()> {

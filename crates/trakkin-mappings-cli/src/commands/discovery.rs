@@ -16,6 +16,7 @@ use trakkin_mappings_discovery::{
 use trakkin_mappings_index::Index;
 use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
+use trakkin_mappings_web::DiscoveryPublisher;
 
 use super::{corpus::Selection, database_url, io::write_json};
 use crate::worker;
@@ -113,7 +114,7 @@ impl Command {
                     Job::Discovery,
                     None,
                     move |url, progress| {
-                        runtime.block_on(propose(&url, rules, self.connections, progress))
+                        runtime.block_on(propose(&url, rules, self.connections, progress, None))
                     },
                 )?;
                 write_json(&report)
@@ -141,9 +142,13 @@ pub(super) async fn propose(
     rules: Arc<RuleSet>,
     connections: NonZeroUsize,
     progress: worker::Progress,
+    publisher: Option<&DiscoveryPublisher>,
 ) -> Result<Report> {
     let options = Options { rules, connections };
     let progress = Reporter::track(Some(progress));
+    if let Some(publisher) = publisher {
+        return publisher.publish(&options, progress).await;
+    }
     let pool = connect(url).await?;
     let snapshot = indexed(&pool).await?;
     run(&pool, url, snapshot, Sink::Propose, &options, progress).await

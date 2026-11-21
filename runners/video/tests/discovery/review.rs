@@ -16,7 +16,7 @@ async fn grant_admin(pool: &sqlx::PgPool) {
         .unwrap();
 }
 
-fn with_suggestions(test: impl AsyncFnOnce(ReviewServer, sqlx::PgPool)) {
+fn with_suggestions(auto_publish: bool, test: impl AsyncFnOnce(ReviewServer, sqlx::PgPool)) {
     trakkin_mappings_source::registry::install(RUNNER.sources);
     let database = Database::start();
     let url = database.url.as_str();
@@ -34,7 +34,7 @@ fn with_suggestions(test: impl AsyncFnOnce(ReviewServer, sqlx::PgPool)) {
 
     super::runtime().block_on(async {
         let pool = sqlx::PgPool::connect(url).await.unwrap();
-        let web = ReviewServer::start(url, &pool).await;
+        let web = ReviewServer::start(url, &pool, auto_publish).await;
         test(web, pool).await;
     });
 }
@@ -44,7 +44,7 @@ fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_a_job_waits()
     let db = Database::start();
     super::runtime().block_on(async {
         let pool = sqlx::PgPool::connect(db.url.as_str()).await.unwrap();
-        let web = ReviewServer::start(db.url.as_str(), &pool).await;
+        let web = ReviewServer::start(db.url.as_str(), &pool, false).await;
         let index = |source: &str| json!({"job": "index", "source": source, "csrf": "fixture"});
         let request = index("net.myanimelist");
         assert_eq!(web.submit_job(request.clone()).await.status(), 403);
@@ -76,7 +76,7 @@ fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_a_job_waits()
 
 #[test]
 fn review_checks_every_selected_version_before_saving_the_draft() {
-    with_suggestions(async |web, pool| {
+    with_suggestions(false, async |web, pool| {
         let page = web.page("/contribute", &[]).await;
         assert_eq!(page["selectable"], json!([]));
         let first = &page["rows"][0]["key"];
@@ -84,6 +84,7 @@ fn review_checks_every_selected_version_before_saving_the_draft() {
         let accept = async |versions| web.accept(versions).await.status();
         assert_eq!(accept(json!([first, second])).await, 403);
         grant_admin(&pool).await;
+        assert_eq!(web.page("/admin/jobs", &[]).await["auto_publish"], false);
         assert_eq!(accept(json!([first, first])).await, 409);
         let retired = format!("sha256:{}", "0".repeat(64));
         assert_eq!(accept(json!([first, retired])).await, 409);
@@ -108,7 +109,7 @@ fn review_checks_every_selected_version_before_saving_the_draft() {
 
 #[test]
 fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
-    with_suggestions(async |web, pool| {
+    with_suggestions(false, async |web, pool| {
         grant_admin(&pool).await;
         sqlx::query(
             "UPDATE discovery.proposal
@@ -142,6 +143,23 @@ fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
             let selectable = page["selectable"].as_array().unwrap();
             assert_eq!(selectable.len(), if blocked { 0 } else { rows.len() });
         }
+    });
+}
+
+#[test]
+fn auto_publish_hides_previously_staged_eligible_suggestions() {
+    with_suggestions(true, async |web, pool| {
+        let version: String = sqlx::query_scalar(
+            "SELECT version FROM discovery.proposal WHERE tier = 'commit' LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        grant_admin(&pool).await;
+        assert_eq!(web.page("/admin/jobs", &[]).await["auto_publish"], true);
+        let manual = web.page("/contribute", &[]).await;
+        assert_eq!(manual["rows"], json!([]));
+        assert_eq!(web.accept(json!([version])).await.status(), 409);
     });
 }
 

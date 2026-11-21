@@ -516,6 +516,7 @@ export interface Overview {
 }
 
 export interface Jobs {
+  auto_publish: boolean;
   corpus: boolean;
   discovery: boolean;
   overview: Overview;

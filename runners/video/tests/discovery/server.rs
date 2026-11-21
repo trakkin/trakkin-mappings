@@ -25,7 +25,7 @@ pub(super) struct ReviewServer {
 }
 
 impl ReviewServer {
-    pub(super) async fn start(database: &str, pool: &sqlx::PgPool) -> Self {
+    pub(super) async fn start(database: &str, pool: &sqlx::PgPool, auto_publish: bool) -> Self {
         let cache = tempfile::tempdir().unwrap();
         let process = RUNNER
             .command()
@@ -33,6 +33,7 @@ impl ReviewServer {
             .env_clear()
             .env("TRAKKIN_MAPPINGS_CORPUS_CACHE", cache.path())
             .env("TRAKKIN_MAPPINGS_DATABASE_URL", database)
+            .env("TRAKKIN_MAPPINGS_AUTO_PUBLISH", auto_publish.to_string())
             .env("TRAKKIN_MAPPINGS_RULES", rules().join("discovery"))
             .env("TRAKKIN_MAPPINGS_WEB_BIND", "127.0.0.1:0")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/review")

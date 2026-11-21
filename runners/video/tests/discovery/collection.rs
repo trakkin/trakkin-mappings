@@ -275,7 +275,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         .block_on(store.list(revision, Filter::default(), &sources, 100))
         .unwrap()
         .unwrap();
-    let web = runtime.block_on(ReviewServer::start(url, &pool));
+    let web = runtime.block_on(ReviewServer::start(url, &pool, false));
     runtime.block_on(web.check_login());
     runtime.block_on(web.check_search());
     for demotion in demotions {

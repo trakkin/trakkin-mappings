@@ -56,6 +56,7 @@ pub type Visibility<'a> = dyn Fn(&mut QueryBuilder<Postgres>) + Sync + 'a;
 pub struct Filter<'a> {
     pub versions: &'a [Digest],
     pub visibility: Option<&'a Visibility<'a>>,
+    pub review_only: bool,
     pub after: Option<&'a Digest>,
 }
 
@@ -171,6 +172,9 @@ impl Filter<'_> {
             .push(") AND counterpart_source = ANY(")
             .push_bind(sources)
             .push(")");
+        if self.review_only {
+            query.push(" AND tier = 'propose'");
+        }
         if let Some(after) = self.after {
             query.push(" AND id > ").push_bind(after.to_string());
         }

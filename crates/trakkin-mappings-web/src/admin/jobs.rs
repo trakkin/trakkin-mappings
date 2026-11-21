@@ -18,6 +18,7 @@ use crate::{
 pub struct Maintenance {
     pub corpus: bool,
     pub discovery: bool,
+    pub auto_publish: bool,
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -34,6 +35,7 @@ pub(crate) struct Jobs {
     sources: Vec<&'static str>,
     corpus: bool,
     discovery: bool,
+    auto_publish: bool,
     overview: Overview,
 }
 
@@ -72,6 +74,7 @@ pub(crate) async fn jobs(
         sources: registered().iter().map(|source| source.namespace).collect(),
         corpus: config.corpus || indexed,
         discovery: config.discovery && indexed,
+        auto_publish: config.auto_publish,
         overview: Queue::new(app.pool.clone())
             .overview(query.page, query.job)
             .await?,

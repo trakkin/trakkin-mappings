@@ -1,13 +1,64 @@
 use serde_json::json;
-use trakkin_mappings_corpus::testing::Repository;
-use trakkin_mappings_discovery::Report;
+use trakkin_mappings_corpus::{
+    Corpus,
+    testing::{Repository, git},
+};
+use trakkin_mappings_discovery::{Options, Report, RuleSet, Sink, run};
 use trakkin_mappings_source::{
     storage::{Batch, Commit, PostgresStore, Update, index_native},
     testing::{Database, publish_source},
 };
 
-use super::initialize_collection;
+use super::{initialize_collection, publish_catalogs, rules};
 use crate::RUNNER;
+
+#[test]
+fn automatic_publication_settles_staged_suggestions_only_after_push() {
+    trakkin_mappings_source::registry::install(RUNNER.sources);
+    let database = Database::start();
+    let url = database.url.as_str();
+    let fixture = Repository::init();
+    let path = fixture.root();
+    let base = initialize_collection(&fixture);
+    publish_catalogs(url);
+    let options = Options {
+        rules: RuleSet::load(&rules().join("discovery")).unwrap().into(),
+        connections: 1.try_into().unwrap(),
+    };
+    let mut corpus = Corpus::local_inferred(fixture.git.clone(), "refs/heads/main").unwrap();
+    let snapshot = corpus.refresh().unwrap();
+    let runtime = super::runtime();
+    let pool = runtime.block_on(sqlx::PgPool::connect(url)).unwrap();
+    let discover =
+        |sink| runtime.block_on(run(&pool, url, snapshot.clone(), sink, &options, |_| {}));
+    let staged = discover(Sink::Propose).unwrap();
+    let queued = || {
+        runtime
+            .block_on(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM discovery.proposal")
+                    .fetch_one(&pool),
+            )
+            .unwrap()
+    };
+    assert_eq!(staged.add, 8);
+    assert_eq!(queued(), 8);
+
+    let rejected = discover(Sink::Publish(&corpus, &|_, _| {
+        Box::pin(async { Err(std::io::Error::other("rejected push").into()) })
+    }));
+    assert_eq!(rejected.err().unwrap().to_string(), "rejected push");
+    assert_eq!(queued(), 8);
+    git(path, &["update-ref", "refs/heads/main", &base]);
+    let pushed = discover(Sink::Publish(&corpus, &|from, to| {
+        assert_eq!(from.as_str(), base);
+        assert_eq!(to.as_str(), git(path, &["rev-parse", "main"]).trim());
+        Box::pin(async { Ok(()) })
+    }))
+    .unwrap();
+    assert_eq!(pushed.add, 8);
+    assert!(pushed.commit.is_some());
+    assert_eq!(queued(), 0);
+}
 
 #[test]
 fn publication_continues_past_uncertain_entries() {

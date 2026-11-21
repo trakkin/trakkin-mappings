@@ -45,7 +45,7 @@ sha2 = "0.11.0"
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tokio = { version = "1.53.3", features = ["io-util", "macros", "rt-multi-thread", "time"] }
+tokio = { version = "1.53.3", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
 tokio-util = "0.7.19"
 toml = "1.1.2"
 trakkin-fixtures = { git = "https://github.com/trakkin/trakkin.git", rev = "8def95b0078a9677038cb810f4ea26d29d86afcb" }

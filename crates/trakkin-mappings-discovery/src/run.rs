@@ -1,8 +1,9 @@
 use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc, time::Instant};
 
 use anyhow::{Result, ensure};
+use futures_util::future::BoxFuture;
 use sqlx::{Connection, PgConnection, PgPool};
-use trakkin_mappings_corpus::{Corpus, PatchLimits, Snapshot};
+use trakkin_mappings_corpus::{Commit, Corpus, PatchLimits, Snapshot};
 use trakkin_mappings_language::Identifier;
 
 use crate::{
@@ -29,9 +30,12 @@ const BULK_LIMITS: PatchLimits = PatchLimits {
     bytes: 1024 * 1024 * 1024,
 };
 
+type Push<'a> = dyn Fn(Commit, Commit) -> BoxFuture<'a, Result<()>> + Sync + 'a;
+
 #[derive(Clone, Copy)]
 pub enum Sink<'a> {
     Commit(&'a Corpus),
+    Publish(&'a Corpus, &'a Push<'a>),
     Propose,
 }
 
@@ -124,7 +128,7 @@ pub async fn run(
     progress: impl Fn(Progress) + Send + Sync + 'static,
 ) -> Result<Report> {
     let corpus = match sink {
-        Sink::Commit(corpus) => Some(corpus),
+        Sink::Commit(corpus) | Sink::Publish(corpus, _) => Some(corpus),
         Sink::Propose => None,
     };
     let commit = corpus.is_some();
@@ -188,7 +192,10 @@ pub async fn run(
             corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
         report.commit = candidate.commit().map(ToString::to_string);
         notify(Progress::stage(Stage::Publishing));
-        candidate.publish()?;
+        let published = candidate.publish()?;
+        if let (Sink::Publish(_, push), Some(commit)) = (sink, published) {
+            push(snapshot.commit().clone(), commit).await?;
+        }
         notify(Progress::stage(Stage::Finalizing));
     }
     proposals::store(&mut conn, report.revision(), &report.projections, &rows).await?;

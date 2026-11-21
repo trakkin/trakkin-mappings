@@ -1,4 +1,5 @@
 mod api;
+mod discovery;
 mod git;
 mod installation;
 mod pulls;
@@ -19,6 +20,7 @@ use crate::{
 };
 
 pub(crate) use api::{Api, ApiError, Identity};
+pub use discovery::DiscoveryPublisher;
 pub(crate) use git::noreply;
 pub(crate) use installation::Installation;
 pub(crate) use pulls::{Pull, PullStatus};

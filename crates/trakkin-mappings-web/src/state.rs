@@ -51,6 +51,10 @@ impl App {
         }
     }
 
+    pub(crate) fn auto_publish(&self) -> bool {
+        self.maintenance.is_some_and(|config| config.auto_publish)
+    }
+
     pub(crate) async fn indexed(&self) -> WebResult<Option<Indexed>> {
         Ok(self.index.status().await?.and_then(|status| {
             Some(Indexed {

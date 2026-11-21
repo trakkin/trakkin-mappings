@@ -68,7 +68,7 @@ source-tmdb = { path = "sources/tmdb" }
 source-tvdb = { path = "sources/tvdb" }
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
-tokio = { version = "1.53.3", features = ["io-util", "macros", "rt-multi-thread", "time"] }
+tokio = { version = "1.53.3", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
 trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "8def95b0078a9677038cb810f4ea26d29d86afcb" }
 trakkin-mappings-discovery = { path = "../../crates/trakkin-mappings-discovery" }

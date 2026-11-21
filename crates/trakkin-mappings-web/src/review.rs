@@ -136,6 +136,7 @@ async fn load(app: &App, versions: &[Digest]) -> WebResult<Vec<Proposal>> {
             revision.as_str(),
             Filter {
                 versions,
+                review_only: app.auto_publish(),
                 ..Filter::default()
             },
             &app.catalog.sources().await?,
@@ -223,6 +224,7 @@ pub async fn queue(
             revision.as_str(),
             Filter {
                 visibility: Some(&pending),
+                review_only: app.auto_publish(),
                 after: after.as_ref(),
                 ..Filter::default()
             },

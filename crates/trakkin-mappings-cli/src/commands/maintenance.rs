@@ -14,6 +14,7 @@ use trakkin_mappings_source::{
     registry::{self, SourceDefinition},
     storage::OBSERVATION_CONNECTIONS,
 };
+use trakkin_mappings_web::DiscoveryPublisher;
 
 use super::{
     corpus::{self, Follow},
@@ -71,7 +72,7 @@ impl Command {
             sync.sync(&url, None, &progress)
         })?;
         let discovery = foreground(&url, Job::Discovery, None, move |url, progress| {
-            settings.propose(&url, &progress)
+            settings.propose(&url, &progress, None)
         })?;
         write_json(&json!({"sync": report, "discovery": discovery}))
     }
@@ -82,6 +83,7 @@ impl Settings {
         &self,
         url: &str,
         follow: Follow,
+        publisher: Option<&DiscoveryPublisher>,
         job: Job,
         source: Option<&str>,
         progress: &Progress,
@@ -100,7 +102,7 @@ impl Settings {
                 progress.set(format!("{} assertions", report["assertion_count"]));
             }
             Job::Discovery => {
-                self.propose(url, progress)?;
+                self.propose(url, progress, publisher)?;
             }
         }
         Ok(())
@@ -124,7 +126,12 @@ impl Settings {
         Ok(report)
     }
 
-    fn propose(&self, url: &str, progress: &Progress) -> Result<Value> {
+    fn propose(
+        &self,
+        url: &str,
+        progress: &Progress,
+        publisher: Option<&DiscoveryPublisher>,
+    ) -> Result<Value> {
         let path = self.rules.as_deref().context("Missing discovery rules")?;
         let rules = Arc::new(RuleSet::load(path)?);
         let report = tokio::runtime::Handle::current().block_on(discovery::propose(
@@ -132,9 +139,17 @@ impl Settings {
             rules,
             OBSERVATION_CONNECTIONS,
             progress.clone(),
+            publisher,
         ))?;
+        let action = if let Some(commit) = &report.commit {
+            format!("Published {}", &commit[..12])
+        } else if publisher.is_some() {
+            "No eligible changes to publish".to_owned()
+        } else {
+            "Proposed edits".to_owned()
+        };
         progress.set(format!(
-            "Proposed edits: {} additions, {} replacements, {} withdrawals",
+            "{action}: {} additions, {} replacements, {} withdrawals",
             report.add, report.replace, report.withdraw
         ));
         Ok(json!({

@@ -37,15 +37,22 @@ pub(super) struct Command {
         help = "Run proposal discovery on a five-field UTC schedule"
     )]
     discovery_cron: Option<Schedule>,
+    #[arg(
+        long,
+        env = "TRAKKIN_MAPPINGS_AUTO_PUBLISH",
+        help = "Publish eligible mappings to GitHub before staging suggestions for review"
+    )]
+    auto_publish: bool,
 }
 
 impl Command {
     pub(super) fn run(mut self) -> Result<()> {
         let url = database_url(self.settings.database_url.take())?;
-        if self.sync_cron.is_some() || self.discovery_cron.is_some() {
+        let discovery = self.discovery_cron.is_some() || self.auto_publish;
+        if self.sync_cron.is_some() || discovery {
             require_sources()?;
         }
-        if self.discovery_cron.is_some() {
+        if discovery {
             self.settings
                 .rules
                 .as_ref()
@@ -60,9 +67,11 @@ impl Command {
     async fn serve(self, url: String) -> Result<()> {
         let config = trakkin_mappings_web::Maintenance {
             corpus: self.follow.corpus.is_some(),
+            auto_publish: self.auto_publish,
             discovery: self.settings.rules.is_some() && !registered().is_empty(),
         };
         let server = trakkin_mappings_web::Server::bind(url.clone(), config).await?;
+        let publisher = server.discovery_publisher();
         let queue = worker::connect(&url).await?;
         queue
             .configure(
@@ -80,7 +89,7 @@ impl Command {
         }
         let workers = worker::run(&queue, move |job, source, progress| {
             self.settings
-                .execute(&url, self.follow, job, source, progress)
+                .execute(&url, self.follow, publisher.as_ref(), job, source, progress)
         });
         tokio::select! {
             result = server.serve() => result,

@@ -12,7 +12,18 @@ import {
   Sparkles,
   type LucideIcon,
 } from "@lucide/svelte";
-import { Button, Chip, Notice, Pagination, Panel, SectionHeading, Select, Spinner, Table } from "@trakkin/svelte";
+import {
+  AlertDialog,
+  Button,
+  Chip,
+  Notice,
+  Pagination,
+  Panel,
+  SectionHeading,
+  Select,
+  Spinner,
+  Table,
+} from "@trakkin/svelte";
 import { onMount } from "svelte";
 
 type Props = { csrf: string };
@@ -52,6 +63,7 @@ let paging = $state(false);
 let pending = $state(false);
 let failure = $state("");
 let unavailable = $state("");
+let publishing = $state(false);
 let timer: ReturnType<typeof setTimeout>;
 let request: AbortController | undefined;
 
@@ -101,12 +113,20 @@ async function submit(job: Job, source?: string | null) {
   failure = "";
   try {
     await submitJob({ csrf, job, source });
+    publishing = false;
   } catch (error) {
     failure = getErrorMessage(error);
   } finally {
     pending = false;
     if (!request?.signal.aborted) await refresh();
   }
+}
+
+function runTask(job: Job, source?: string | null) {
+  if (job === "discovery" && jobs?.auto_publish) {
+    failure = "";
+    publishing = true;
+  } else void submit(job, source);
 }
 
 function selected(job: Job) {
@@ -192,7 +212,17 @@ function title(run: Run) {
           </div>
           <div class="grow space-y-1">
             <h3 class="text-label font-semibold @md:text-body">{task.label}</h3>
-            <p class="hidden text-label text-text-secondary @md:block">{task.description}</p>
+            {#if job === "discovery" && jobs.auto_publish}
+              <Chip
+                size="xs"
+                tone="success">Auto-publish on</Chip
+              >
+              <p class="hidden text-label text-text-secondary @md:block">
+                Publish eligible matches to GitHub and send the rest to Suggestions.
+              </p>
+            {:else}
+              <p class="hidden text-label text-text-secondary @md:block">{task.description}</p>
+            {/if}
           </div>
           <div class="space-y-0.5 text-meta wrap-anywhere text-text-muted tabular-nums">
             {#if job === "corpus" && !jobs.corpus}
@@ -210,7 +240,7 @@ function title(run: Run) {
             icon={Play}
             aria-label={`Run now \u00b7 ${task.label}`}
             disabled={disabled(job, target)}
-            onclick={() => submit(job, target)}>Run now</Button
+            onclick={() => runTask(job, target)}>Run now</Button
           >
         </Panel>
       {/each}
@@ -284,7 +314,7 @@ function title(run: Run) {
             <Button
               size="sm"
               disabled={disabled(run.job, run.source)}
-              onclick={() => submit(run.job, run.source)}>Retry</Button
+              onclick={() => runTask(run.job, run.source)}>Retry</Button
             >
           {/if}
         </td>
@@ -306,3 +336,17 @@ function title(run: Run) {
     {/each}
   </Table>
 </section>
+
+<AlertDialog.Root bind:open={publishing}>
+  <AlertDialog.Confirm
+    title="Run proposals with auto-publish?"
+    confirmLabel="Run and publish"
+    variant="primary"
+    busy={pending}
+    error={failure}
+    onconfirm={() => submit("discovery")}
+  >
+    This runs discovery across the catalog and publishes eligible changes directly to the configured branch without a
+    pull request. Suggestions that need manual review stay in Contribute.
+  </AlertDialog.Confirm>
+</AlertDialog.Root>
