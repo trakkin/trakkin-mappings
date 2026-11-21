@@ -13,7 +13,7 @@ import Submitted from "$/routes/changes/Submitted.svelte";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { GitPullRequest, Pencil } from "@lucide/svelte";
-import { Button, Checkbox, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
+import { AlertDialog, Button, Checkbox, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
 
 let { data }: Props = $props();
 
@@ -21,6 +21,9 @@ const view = $derived(data.changes);
 const previewLink = $derived(`${view.back}&preview=true`);
 const selected = $derived(view.selected === null ? undefined : view.drafts[view.selected]);
 const edit = $derived(selected?.after ? { staged: selected.key } : null);
+const direct = $derived(data.account?.can_administer && !view.editing);
+let publishing = $state(false);
+let published = $state("");
 let accepted = $state(false);
 let pending = $state(false);
 let failure = $state("");
@@ -29,9 +32,10 @@ $effect(() => {
   void view;
   failure = "";
   accepted = false;
+  publishing = false;
 });
 
-async function save(action: "unstage" | "discard" | "submit") {
+async function save(action: "unstage" | "discard" | "submit" | "publish") {
   if (!data.account || pending) return;
   const current = view;
   const draft = { csrf: data.account.csrf, version: current.version };
@@ -51,13 +55,25 @@ async function save(action: "unstage" | "discard" | "submit") {
         ...draft,
         preview: preview.token,
         accepted_agreement: preview.agreement?.url,
+        direct: action === "publish",
       });
+      if (action === "publish") {
+        publishing = false;
+        published = preview.base_branch;
+      }
     }
     if (current === view)
-      await goto(action === "unstage" ? current.back : resolve("/changes?submitted=true"), {
-        invalidateAll: true,
-        replaceState: true,
-      });
+      await goto(
+        action === "unstage"
+          ? current.back
+          : action === "publish"
+            ? resolve("/changes")
+            : resolve("/changes?submitted=true"),
+        {
+          invalidateAll: true,
+          replaceState: true,
+        },
+      );
   } catch (e) {
     if (current === view) failure = getErrorMessage(e);
   } finally {
@@ -90,7 +106,10 @@ async function save(action: "unstage" | "discard" | "submit") {
         >
       </div>
     {/if}
-    {#if failure && !selected}
+    {#if published && !view.draft_count}
+      <Notice tone="success">Published to {published}. The mappings index will update shortly.</Notice>
+    {/if}
+    {#if failure && !selected && !publishing}
       <Notice>{failure}</Notice>
     {/if}
     {#if view.error}
@@ -169,7 +188,9 @@ async function save(action: "unstage" | "discard" | "submit") {
         GitHub will show you as the commit author using <code>{view.preview.author_email}</code>.
         {view.editing
           ? "Trakkin will add a commit to your existing pull request."
-          : "Trakkin will open a pull request for this draft."}
+          : direct
+            ? "You can publish directly to " + view.preview.base_branch + " or open a pull request."
+            : "Trakkin will open a pull request for this draft."}
       </p>
     </div>
     <footer class="decision-bar page-gutter shrink-0">
@@ -188,14 +209,39 @@ async function save(action: "unstage" | "discard" | "submit") {
           rel="noopener noreferrer">{view.preview.agreement.title}</a
         >
       {/if}
-      <Button
-        class="ml-auto"
-        variant="primary"
-        loading={pending}
-        disabled={!!view.preview.agreement && !accepted}
-        onclick={() => save("submit")}>{view.editing ? "Update pull request" : "Open pull request"}</Button
-      >
+      <div class="control-group ml-auto flex-wrap">
+        {#if direct}
+          <Button
+            disabled={pending || (!!view.preview.agreement && !accepted)}
+            onclick={() => {
+              failure = "";
+              publishing = true;
+            }}>Publish directly</Button
+          >
+        {/if}
+        <Button
+          variant="primary"
+          loading={pending && !publishing}
+          disabled={!!view.preview.agreement && !accepted}
+          onclick={() => save("submit")}>{view.editing ? "Update pull request" : "Open pull request"}</Button
+        >
+      </div>
     </footer>
+    {#if direct}
+      <AlertDialog.Root bind:open={publishing}>
+        <AlertDialog.Confirm
+          title="Publish directly?"
+          confirmLabel="Publish to {view.preview.base_branch}"
+          variant="primary"
+          busy={pending}
+          error={failure}
+          onconfirm={() => save("publish")}
+        >
+          Apply all {view.draft_count} staged {view.draft_count === 1 ? "change" : "changes"} to
+          <strong>{view.preview.repository}</strong> on <strong>{view.preview.base_branch}</strong> without a pull request.
+        </AlertDialog.Confirm>
+      </AlertDialog.Root>
+    {/if}
   {/if}
   {#if selected && view.selected !== null}
     {#key selected.key}

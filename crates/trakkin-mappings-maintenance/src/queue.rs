@@ -96,7 +96,7 @@ impl Queue {
         Ok(id)
     }
 
-    pub(super) async fn insert(
+    pub async fn insert(
         tx: &mut Transaction<'_, Postgres>,
         job: Job,
         source: Option<&str>,

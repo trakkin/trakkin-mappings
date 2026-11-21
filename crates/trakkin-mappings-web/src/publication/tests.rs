@@ -10,6 +10,7 @@ use sqlx::types::Json;
 use trakkin_mappings_corpus::{Commit, Location, testing::git};
 use trakkin_mappings_index::Index;
 use trakkin_mappings_language::{Digest, EVALUATION_REVISION};
+use trakkin_mappings_maintenance::{Job, Queue};
 use trakkin_mappings_source::testing::Database;
 use trakkin_web::PublicUrl;
 
@@ -594,4 +595,55 @@ fn contribution_requires_the_index_to_follow_the_configured_repository() {
         ))
         .unwrap_err();
     assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[test]
+fn direct_publication_requires_an_admin_and_preserves_the_draft_on_failure() {
+    with_app(async |test| {
+        trakkin_mappings_maintenance::install(&test.app.pool)
+            .await
+            .unwrap();
+        let queue = Queue::new(test.app.pool.clone());
+        let draft = testing::stage(&test.app, 1, TEXT).await.unwrap();
+        let cookie = test.cookie().await;
+        let client = reqwest::Client::new();
+        let publish = async |csrf: &str| {
+            client
+                .post(format!("{}/api/changes/submit", test.base))
+                .header("cookie", &cookie)
+                .json(
+                    &json!({"version":1,"csrf":csrf,"preview":draft.digest,"direct":true,
+                    "accepted_agreement":draft.agreement.as_ref().unwrap().url}),
+                )
+                .send()
+                .await
+                .unwrap()
+                .status()
+        };
+        assert_eq!(publish("token").await, StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE mappings_web.account SET role = 'admin'")
+            .execute(&test.app.pool)
+            .await
+            .unwrap();
+        assert_eq!(publish("bad").await, StatusCode::FORBIDDEN);
+        test.github().reject_push = true;
+        assert!(!publish("token").await.is_success());
+        assert_eq!(author::draft(&test.app, 1).await.unwrap().1.len(), 1);
+        assert!(queue.overview(0, None).await.unwrap().active.is_empty());
+        test.github().reject_push = false;
+        test.github().interrupt = Some("/git/refs/heads/main");
+        assert_eq!(publish("token").await, StatusCode::NO_CONTENT);
+        assert!(author::draft(&test.app, 1).await.unwrap().1.is_empty());
+        assert_eq!(publish("token").await, StatusCode::CONFLICT);
+        let jobs = queue.overview(0, None).await.unwrap().active;
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].job, Job::Corpus);
+        let github = test.github();
+        assert!(github.pulls.is_empty());
+        assert!(github.refs.contains_key("main"));
+        assert_eq!(
+            github.commits.last().unwrap()["parents"][0],
+            test.revision.as_str()
+        );
+    });
 }

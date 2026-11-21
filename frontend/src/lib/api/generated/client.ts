@@ -676,6 +676,7 @@ export interface Submission {
 export interface Submit {
   accepted_agreement?: string | null;
   csrf: string;
+  direct: boolean;
   preview: string;
   version: number;
 }
@@ -986,7 +987,7 @@ export const getSubmitDraftUrl = () => {
 };
 
 /**
- * @summary Submit the previewed draft as a pull request
+ * @summary Submit a pull request or publish the preview directly as an administrator
  */
 export const submitDraft = async (submit: Submit, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
   const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use axum::http::StatusCode;
 use sqlx::{PgConnection, Postgres, Transaction, types::Json};
 use trakkin_mappings_language::{Digest, parse_record};
+use trakkin_mappings_maintenance::{Job, Origin, Queue};
 
 use super::{Action, Current, Editing, draft_changed, editing, manage, summary};
 use crate::{
@@ -10,7 +11,7 @@ use crate::{
     author::{self, DraftItem},
     github::Publisher,
     publication::{Preview, build_preview, github},
-    response::{WebError, WebResult},
+    response::{WebError, WebResult, index_error},
     state::App,
 };
 
@@ -65,6 +66,49 @@ async fn take_draft(
         originals,
         editing,
     }))
+}
+
+pub(crate) async fn publish(
+    app: &App,
+    user: &auth::Account,
+    version: i64,
+    digest: &Digest,
+    agreement: Option<&str>,
+) -> WebResult<StatusCode> {
+    let _coordinator = app.index.coordinate().await.map_err(index_error)?;
+    let Draft {
+        mut tx,
+        preview,
+        edits,
+        editing,
+        ..
+    } = take_draft(app, user.id, version, digest, agreement)
+        .await?
+        .ok_or_else(draft_changed)?;
+    if editing.is_some() {
+        return Err(WebError::conflict(
+            "Finish editing the existing pull request first.",
+        ));
+    }
+    let message = format!(
+        "data(mappings): update {}\n\nTrakkin-Preview: {digest}",
+        summary(edits.len() as i32, &user.login)
+    );
+    let publisher = github(app)?.publisher().await?;
+    let commit = publisher
+        .commit(
+            &preview.tree,
+            &preview.files,
+            preview.revision.as_str(),
+            user.id,
+            &user.login,
+            &message,
+        )
+        .await?;
+    Queue::insert(&mut tx, Job::Corpus, None, Origin::Admin, None).await?;
+    publisher.advance(&preview.base_branch, &commit).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(crate) async fn submit(

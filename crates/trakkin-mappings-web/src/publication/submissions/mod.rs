@@ -1,6 +1,6 @@
 mod create;
 
-pub(super) use create::submit;
+pub(super) use create::{publish, submit};
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};

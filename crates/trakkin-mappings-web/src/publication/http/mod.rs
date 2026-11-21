@@ -100,6 +100,7 @@ pub(crate) struct Submit {
     #[schema(value_type = String)]
     preview: Digest,
     accepted_agreement: Option<String>,
+    direct: bool,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -264,10 +265,10 @@ async fn preview(
 #[utoipa::path(
     post, path = "/api/changes/submit",
     operation_id = "submitDraft",
-    summary = "Submit the previewed draft as a pull request",
+    summary = "Submit a pull request or publish the preview directly as an administrator",
     request_body = Submit,
     responses(
-        (status = 204, description = "Pull request synchronized"),
+        (status = 204, description = "Pull request synchronized or draft published"),
         (status = 202, description = "Saved for retry after an interrupted delivery"),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
@@ -277,17 +278,26 @@ pub(crate) async fn submit(
     headers: HeaderMap,
     Json(form): Json<Submit>,
 ) -> WebResult<StatusCode> {
-    let user = auth::required(&app, &headers).await?;
+    let user = if form.direct {
+        auth::authorized(&app, &headers, auth::Permission::Administer).await?
+    } else {
+        auth::required(&app, &headers).await?
+    };
     auth::check_csrf(&user, &form.csrf)?;
-    submissions::submit(
-        &app,
-        user.id,
-        &user.login,
-        form.version,
-        &form.preview,
-        form.accepted_agreement.as_deref(),
-    )
-    .await
+    let agreement = form.accepted_agreement.as_deref();
+    if form.direct {
+        submissions::publish(&app, &user, form.version, &form.preview, agreement).await
+    } else {
+        submissions::submit(
+            &app,
+            user.id,
+            &user.login,
+            form.version,
+            &form.preview,
+            agreement,
+        )
+        .await
+    }
 }
 
 #[utoipa::path(

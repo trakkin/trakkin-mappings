@@ -22,6 +22,7 @@ pub(crate) struct Fixture {
     pub(crate) trees: Vec<Value>,
     pub(crate) refs: BTreeMap<String, String>,
     pub(crate) pulls: BTreeMap<i64, Pull>,
+    pub(crate) reject_push: bool,
     pub(crate) interrupt: Option<&'static str>,
 }
 
@@ -166,6 +167,9 @@ async fn request(
         }
         (Method::PATCH, path) if path.starts_with("/git/refs/heads/") => {
             assert_eq!(body["force"], false);
+            if fixture.reject_push {
+                return Err(StatusCode::CONFLICT);
+            }
             fixture.advance(
                 &path["/git/refs/heads/".len()..],
                 body["sha"].as_str().unwrap(),
