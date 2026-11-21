@@ -1,0 +1,1410 @@
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/103277 :: episode(episode=1..1) <=> com.thetvdb://series/353666 :: episode(episode=7, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/108260 :: episode(episode=1..1) <=> com.thetvdb://series/290290 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/1372 :: episode(episode=1..47) <=> com.thetvdb://series/80054 :: episode(episode=1..47, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/143202 :: episode(episode=1..1) <=> com.thetvdb://series/328827 :: episode(episode=11, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/168570 :: episode(episode=1..1) <=> com.thetvdb://series/373026 :: episode(episode=2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/177680 :: episode(episode=1..1) <=> com.thetvdb://series/444729 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/185670 :: episode(episode=1..1) <=> com.thetvdb://series/361696 :: episode(episode=4, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/19951 :: episode(episode=1..1) <=> com.thetvdb://series/252322 :: episode(episode=2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/20581 :: episode(episode=1..1) <=> com.thetvdb://series/255925 :: episode(episode=65, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/21500 :: episode(episode=1..1) <=> com.thetvdb://series/72241 :: episode(episode=8, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/21771 :: episode(episode=1..1) <=> com.thetvdb://series/312664 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/2633 :: episode(episode=1..1) <=> com.thetvdb://series/252696 :: episode(episode=51, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/3069 :: episode(episode=1..1) <=> com.thetvdb://series/77773 :: episode(episode=4, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/3704 :: episode(episode=1..52) <=> [com.thetvdb://series/290010 :: episode(episode=1..26, order=official, season=1), com.thetvdb://series/290010 :: episode(episode=1..26, order=official, season=2)]"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/6555 :: episode(episode=1..1) <=> com.thetvdb://series/76703 :: episode(episode=35, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/760 :: episode(episode=1..1) <=> com.thetvdb://series/78974 :: episode(episode=3, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/8678 :: episode(episode=1..1) <=> com.thetvdb://series/289325 :: episode(episode=2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/937 :: episode(episode=1..1) <=> com.thetvdb://series/245451 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/98964 :: episode(episode=1..1) <=> com.thetvdb://series/293177 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/99470 :: episode(episode=1..2) <=> com.thetvdb://series/281949 :: episode(episode=25..26, order=absolute, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/121034 :: episode(episode=1..1) <=> org.themoviedb://tv/46004 :: episode(episode=4, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/12223 :: episode(episode=1..1) <=> org.themoviedb://tv/42676 :: episode(episode=2, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/123379 :: episode(episode=1..20) <=> org.themoviedb://tv/82497 :: episode(episode=1..20, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/123885 :: episode(episode=1..1) <=> org.themoviedb://tv/122522 :: episode(episode=6, season=0)"
+verdict = "uncertain"
+reason = "date-only, off by one, unrelated special title"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/1253 :: episode(episode=1..12) <=> [org.themoviedb://tv/67199 :: episode(episode=1..6, season=2), org.themoviedb://tv/67199 :: episode(episode=1..6, season=3)]"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/1302 :: episode(episode=1..1) <=> org.themoviedb://tv/31709 :: episode(episode=13, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/143202 :: episode(episode=1..1) <=> org.themoviedb://tv/72515 :: episode(episode=9, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/173533 :: episode(episode=1..14) <=> org.themoviedb://tv/46195 :: episode(episode=1..14, season=5)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/1817 :: episode(episode=1..1) <=> org.themoviedb://tv/30180 :: episode(episode=2, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/182333 :: episode(episode=1..1) <=> org.themoviedb://tv/57911 :: episode(episode=199, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/18413 :: episode(episode=1..13) <=> org.themoviedb://tv/55011 :: episode(episode=1..13, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/196061 :: episode(episode=1..1) <=> org.themoviedb://tv/57911 :: episode(episode=204, season=0)"
+verdict = "uncertain"
+reason = "date-only on generic \"Episode 204\""
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/198368 :: episode(episode=1..1) <=> org.themoviedb://tv/57911 :: episode(episode=200, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/207211 :: episode(episode=1..1) <=> org.themoviedb://tv/106055 :: episode(episode=21, season=0)"
+verdict = "uncertain"
+reason = "date-only on generic \"Episode 21\""
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/225 :: episode(episode=1..64) <=> org.themoviedb://tv/12697 :: episode(episode=1..64, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/5289 :: episode(episode=1..1) <=> org.themoviedb://tv/31098 :: episode(episode=1, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/5449 :: episode(episode=1..1) <=> org.themoviedb://tv/63164 :: episode(episode=2, season=0)"
+verdict = "incorrect"
+reason = "date-only; S0E2 on that date is most likely the Keroro film Chibi Kero screened with"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/552 :: episode(episode=1..54) <=> org.themoviedb://tv/31654 :: episode(episode=1..54, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/6033 :: episode(episode=1..97) <=> [org.themoviedb://tv/61709 :: episode(episode=1..26, season=1), org.themoviedb://tv/61709 :: episode(episode=1..26, season=2), org.themoviedb://tv/61709 :: episode(episode=1..25, season=3), org.themoviedb://tv/61709 :: episode(episode=1..20, season=4)]"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "co.anilist://media/98964 :: episode(episode=1..1) <=> org.themoviedb://tv/135215 :: episode(episode=1, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/1544 :: episode(episode=1..3) <=> com.thetvdb://series/81111 :: episode(episode=1..3, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/16363 :: episode(episode=1..4) <=> com.thetvdb://series/87491 :: episode(episode=29..32, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/1906 :: episode(episode=1..1) <=> com.thetvdb://series/79882 :: episode(episode=7, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/19951 :: episode(episode=1..1) <=> com.thetvdb://series/252322 :: episode(episode=2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/29613 :: episode(episode=1..1) <=> com.thetvdb://series/361696 :: episode(episode=4, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/298 :: episode(episode=1..12) <=> com.thetvdb://series/79099 :: episode(episode=1..12, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/36857 :: episode(episode=1..1) <=> com.thetvdb://series/327169 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/37595 :: episode(episode=1..1) <=> com.thetvdb://series/70668 :: episode(episode=8, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/41319 :: episode(episode=1..1) <=> com.thetvdb://series/264533 :: episode(episode=20, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/41519 :: episode(episode=1..1) <=> com.thetvdb://series/301920 :: episode(episode=9, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/4387 :: episode(episode=1..1) <=> com.thetvdb://series/83601 :: episode(episode=4, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/51193 :: episode(episode=1..1) <=> com.thetvdb://series/81831 :: episode(episode=17, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/515 :: episode(episode=1..1) <=> com.thetvdb://series/78777 :: episode(episode=18, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/52993 :: episode(episode=1..1) <=> com.thetvdb://series/395400 :: episode(episode=1, order=official, season=0)"
+verdict = "incorrect"
+reason = "double feature: Aikatsu! 10th Story premiered with the Aikatsu Planet! film it landed on"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/58689 :: episode(episode=1..1) <=> com.thetvdb://series/424931 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/59612 :: episode(episode=1..1) <=> com.thetvdb://series/102261 :: episode(episode=41, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/59980 :: episode(episode=1..1) <=> com.thetvdb://series/281405 :: episode(episode=103, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/60602 :: episode(episode=1..13) <=> com.thetvdb://series/414207 :: episode(episode=1..13, order=official, season=3)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/6794 :: episode(episode=1..1) <=> com.thetvdb://series/84561 :: episode(episode=2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/6987 :: episode(episode=1..1) <=> com.thetvdb://series/467259 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/11053 :: episode(episode=1..1) <=> org.themoviedb://tv/57911 :: episode(episode=185, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/1241 :: episode(episode=1..1) <=> org.themoviedb://tv/20111 :: episode(episode=5, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/1663 :: episode(episode=1..52) <=> org.themoviedb://tv/8962 :: episode(episode=1..52, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/18795 :: episode(episode=1..1) <=> org.themoviedb://tv/8909 :: episode(episode=2, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/2065 :: episode(episode=1..2) <=> org.themoviedb://tv/115943 :: episode(episode=1..2, season=3)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/2168 :: episode(episode=1..6) <=> org.themoviedb://tv/74944 :: episode(episode=1..6, season=5)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/3218 :: episode(episode=1..2) <=> org.themoviedb://tv/34660 :: episode(episode=1..2, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/33741 :: episode(episode=1..1) <=> org.themoviedb://tv/103927 :: episode(episode=1, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/44283 :: episode(episode=1..52) <=> org.themoviedb://tv/118968 :: episode(episode=1..52, season=3)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/44571 :: episode(episode=1..1) <=> org.themoviedb://tv/84516 :: episode(episode=2, season=0)"
+verdict = "uncertain"
+reason = "date-only on generic \"Episode 2\""
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/4486 :: episode(episode=1..39) <=> org.themoviedb://tv/45485 :: episode(episode=1..39, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/50158 :: episode(episode=1..1) <=> org.themoviedb://tv/65733 :: episode(episode=34, season=0)"
+verdict = "uncertain"
+reason = "date-only, two days off, generic \"Episode 34\""
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/5096 :: episode(episode=1..1) <=> org.themoviedb://tv/57911 :: episode(episode=181, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/57120 :: episode(episode=1..26) <=> org.themoviedb://tv/72237 :: episode(episode=1..26, season=4)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/57554 :: episode(episode=1..23) <=> org.themoviedb://tv/210879 :: episode(episode=25..47, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/57979 :: episode(episode=1..1) <=> org.themoviedb://tv/31736 :: episode(episode=3, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/58810 :: episode(episode=1..1) <=> org.themoviedb://tv/50071 :: episode(episode=2, season=0)"
+verdict = "uncertain"
+reason = "date-only on generic \"Episode 2\""
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/59624 :: episode(episode=1..4) <=> org.themoviedb://tv/262330 :: episode(episode=1..4, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/6312 :: episode(episode=1..1) <=> org.themoviedb://tv/43032 :: episode(episode=23, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "franchise"
+mapping = "net.myanimelist://anime/925 :: episode(episode=1..35) <=> org.themoviedb://tv/19237 :: episode(episode=1..35, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/102032 :: episode(episode=1..12) <=> com.thetvdb://series/333143 :: episode(episode=1..12, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/10232 :: episode(episode=1..12) <=> com.thetvdb://series/195571 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/110419 :: episode(episode=1..3) <=> com.thetvdb://series/375668 :: episode(episode=1..3, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/1233 :: episode(episode=1..7) <=> com.thetvdb://series/120031 :: episode(episode=1..7, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/130354 :: episode(episode=1..16) <=> com.thetvdb://series/392230 :: episode(episode=1..16, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/154116 :: episode(episode=1..24) <=> com.thetvdb://series/423030 :: episode(episode=1..24, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/157653 :: episode(episode=1..1) <=> com.thetvdb://series/430095 :: episode(episode=2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/168083 :: episode(episode=1..10) <=> com.thetvdb://series/310311 :: episode(episode=1..10, order=official, season=12)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/1825 <=> com.thetvdb://movie/45151"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/183661 :: episode(episode=1..12) <=> com.thetvdb://series/456099 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/185660 :: episode(episode=1..12) <=> com.thetvdb://series/432832 :: episode(episode=1..12, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/196219 :: episode(episode=1..12) <=> com.thetvdb://series/465988 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/20635 :: episode(episode=1..69) <=> [com.thetvdb://series/88031 :: episode(episode=1..24, order=dvd, season=5), com.thetvdb://series/88031 :: episode(episode=1..18, order=dvd, season=6), com.thetvdb://series/88031 :: episode(episode=1..27, order=dvd, season=7)]"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/20940 :: episode(episode=1..3) <=> com.thetvdb://series/290620 :: episode(episode=1..3, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/2334 :: episode(episode=1..1) <=> com.thetvdb://series/204541 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/6024 :: episode(episode=1..104) <=> com.thetvdb://series/81844 :: episode(episode=1..104, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/6985 <=> com.thetvdb://movie/181376"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/7739 :: episode(episode=1..1) <=> com.thetvdb://series/117851 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/9734 :: episode(episode=1..1) <=> com.thetvdb://series/87501 :: episode(episode=16, order=dvd, season=0)"
+verdict = "incorrect"
+reason = "same release date, but the special it landed on is a different extra (Yui-chan Man / Keionbu Rap shorts) from K-ON!! Keikaku!"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/99084 <=> com.thetvdb://movie/673"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/101160 :: episode(episode=1..13) <=> org.themoviedb://tv/78501 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/117794 <=> org.themoviedb://movie/1112635"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/121962 :: episode(episode=1..12) <=> org.themoviedb://tv/106301 :: episode(episode=1..12, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/122522 :: episode(episode=1..15) <=> org.themoviedb://tv/205880 :: episode(episode=1..15, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/127796 <=> org.themoviedb://movie/763080"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/12799 <=> org.themoviedb://movie/565360"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/131778 :: episode(episode=1..26) <=> org.themoviedb://tv/196473 :: episode(episode=1..26, season=5)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/163697 :: episode(episode=1..26) <=> [org.themoviedb://tv/240869 :: episode(episode=1..13, season=1), org.themoviedb://tv/240869 :: episode(episode=1..13, season=2)]"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/166327 :: episode(episode=1..60) <=> org.themoviedb://tv/229344 :: episode(episode=1..60, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/168163 :: episode(episode=1..53) <=> org.themoviedb://tv/79481 :: episode(episode=53..105, season=5)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/173254 <=> org.themoviedb://movie/804329"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/184812 :: episode(episode=1..12) <=> org.themoviedb://tv/257046 :: episode(episode=1..12, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/205907 :: episode(episode=1..) <=> org.themoviedb://tv/261305 :: episode(episode=1.., season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/212566 <=> org.themoviedb://movie/1311298"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/21379 :: episode(episode=1..12) <=> org.themoviedb://tv/63576 :: episode(episode=1..12, season=4)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/332 :: episode(episode=1..38) <=> org.themoviedb://tv/36247 :: episode(episode=1..38, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/445 :: episode(episode=1..13) <=> org.themoviedb://tv/30501 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/682 :: episode(episode=1..12) <=> org.themoviedb://tv/34859 :: episode(episode=1..12, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/7395 :: episode(episode=1..39) <=> org.themoviedb://tv/4258 :: episode(episode=1..39, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/99713 <=> org.themoviedb://movie/515056"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/106624 <=> net.myanimelist://anime/8026"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/136398 <=> net.myanimelist://anime/40429"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/13924 <=> net.myanimelist://anime/21419"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/139615 <=> net.myanimelist://anime/39761"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/14675 <=> net.myanimelist://anime/6975"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/2646 <=> net.myanimelist://anime/4447"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/299595 <=> net.myanimelist://anime/52495"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/317729 <=> net.myanimelist://anime/40665"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/332115 <=> net.myanimelist://anime/48375"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/352501 <=> net.myanimelist://anime/1009"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/357667 <=> net.myanimelist://anime/25065"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/42391 <=> net.myanimelist://anime/187"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/43055 <=> net.myanimelist://anime/35198"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/84466 <=> net.myanimelist://anime/11355"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/23829 :: episode(episode=1..24) <=> com.thetvdb://series/460289 :: episode(episode=1..24, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/28809 :: episode(episode=1..3) <=> com.thetvdb://series/81086 :: episode(episode=30..32, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/32221 :: episode(episode=1..26) <=> com.thetvdb://series/255198 :: episode(episode=1..26, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/33798 :: episode(episode=1..1) <=> com.thetvdb://series/309493 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/44561 :: episode(episode=1..11) <=> com.thetvdb://series/478134 :: episode(episode=1..11, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/48098 :: episode(episode=1..2) <=> com.thetvdb://series/299613 :: episode(episode=11..12, order=official, season=6)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/117996 <=> org.themoviedb://movie/450592"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/128743 <=> org.themoviedb://movie/578478"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/315212 <=> org.themoviedb://movie/464278"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/317384 <=> org.themoviedb://movie/622609"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/360991 <=> org.themoviedb://movie/955473"
+verdict = "uncertain"
+reason = "native title only; release dates two years apart"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/366415 <=> org.themoviedb://movie/1024680"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/62773 <=> org.themoviedb://movie/440087"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://movie/92833 <=> org.themoviedb://movie/83018"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/260905 <=> org.themoviedb://tv/55420"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/283446 <=> org.themoviedb://tv/26875"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/353266 <=> org.themoviedb://tv/261909"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/387966 <=> org.themoviedb://tv/130973"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/425334 <=> org.themoviedb://tv/208777"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/427459 <=> org.themoviedb://tv/330030"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/430620 <=> org.themoviedb://tv/219904"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/434860 <=> org.themoviedb://tv/31557"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/440685 <=> org.themoviedb://tv/237139"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/446634 <=> org.themoviedb://tv/59000"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/471057 <=> org.themoviedb://tv/306985"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "com.thetvdb://series/475512 <=> org.themoviedb://tv/315482"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/13303 <=> org.themoviedb://movie/1624079"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/17963 <=> org.themoviedb://movie/1293125"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/23059 <=> org.themoviedb://movie/384378"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/2963 :: episode(episode=1..13) <=> org.themoviedb://tv/56354 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/29703 <=> org.themoviedb://movie/1144788"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/30055 <=> org.themoviedb://movie/477760"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/35387 <=> org.themoviedb://movie/491012"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/4086 :: episode(episode=1..51) <=> org.themoviedb://tv/129060 :: episode(episode=1..51, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/42234 <=> org.themoviedb://movie/601645"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/44509 <=> org.themoviedb://movie/917073"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/48145 :: episode(episode=1..4) <=> org.themoviedb://tv/294084 :: episode(episode=1..4, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/49718 <=> org.themoviedb://movie/1078841"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/50294 :: episode(episode=1..12) <=> org.themoviedb://tv/116042 :: episode(episode=1..12, season=7)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/51335 :: episode(episode=1..26) <=> org.themoviedb://tv/198182 :: episode(episode=1..26, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/52766 <=> org.themoviedb://movie/1265019"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/5565 <=> org.themoviedb://movie/1402755"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/60177 <=> org.themoviedb://movie/1365885"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/60543 :: episode(episode=1..12) <=> org.themoviedb://tv/240411 :: episode(episode=13..24, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/62674 :: episode(episode=1..12) <=> org.themoviedb://tv/287278 :: episode(episode=2..13, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "net.myanimelist://anime/65066 :: episode(episode=1..) <=> org.themoviedb://tv/298754 :: episode(episode=1.., season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/100744 :: episode(episode=1..1) <=> com.thetvdb://series/76703 :: episode(episode=70, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/100814 :: episode(episode=1..12) <=> com.thetvdb://series/343363 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/101372 :: episode(episode=1..1) <=> com.thetvdb://series/317665 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/105096 :: episode(episode=1..15) <=> com.thetvdb://series/355025 :: episode(episode=1..15, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/126623 <=> com.thetvdb://movie/84758"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/143317 <=> com.thetvdb://movie/187658"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/163786 <=> com.thetvdb://movie/354645"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/170661 :: episode(episode=1..2) <=> com.thetvdb://series/429896 :: episode(episode=1..2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/177121 :: episode(episode=1..39) <=> com.thetvdb://series/300986 :: episode(episode=1..39, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/187052 :: episode(episode=1..12) <=> com.thetvdb://series/379625 :: episode(episode=1..12, order=official, season=2)"
+verdict = "incorrect"
+reason = "Mini Story aired October to December 2017; TheTVDB season 2 of Clover is the 2018 run"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/21396 <=> com.thetvdb://movie/223472"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/21485 <=> com.thetvdb://movie/15886"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/21874 <=> com.thetvdb://movie/43362"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/2386 <=> com.thetvdb://movie/148970"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/2695 <=> com.thetvdb://movie/41344"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/2738 :: episode(episode=1..26) <=> com.thetvdb://series/316641 :: episode(episode=1..26, order=official, season=3)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/4021 :: episode(episode=1..12) <=> com.thetvdb://series/83013 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/7524 <=> com.thetvdb://movie/261009"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/8233 :: episode(episode=1..2) <=> com.thetvdb://series/421951 :: episode(episode=1..2, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/9065 :: episode(episode=1..10) <=> com.thetvdb://series/151281 :: episode(episode=1..10, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/112792 <=> org.themoviedb://movie/402940"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/114120 <=> org.themoviedb://movie/635389"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/126650 :: episode(episode=1..25) <=> org.themoviedb://tv/196256 :: episode(episode=1..25, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/129631 <=> org.themoviedb://movie/591144"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/142770 <=> org.themoviedb://movie/916224"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/1433 <=> org.themoviedb://movie/32873"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/151281 <=> org.themoviedb://movie/304941"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/16822 <=> org.themoviedb://movie/396713"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/168873 :: episode(episode=1..1) <=> org.themoviedb://tv/288445 :: episode(episode=4, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/1815 <=> org.themoviedb://movie/68263"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/20526 :: episode(episode=1..1) <=> org.themoviedb://tv/26867 :: episode(episode=2, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/21368 <=> org.themoviedb://movie/1545854"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/21784 :: episode(episode=1..2) <=> org.themoviedb://tv/65382 :: episode(episode=1..2, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/2790 <=> org.themoviedb://movie/324568"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/3175 <=> org.themoviedb://movie/266566"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/3603 <=> org.themoviedb://movie/387470"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/3918 :: episode(episode=1..3) <=> org.themoviedb://tv/92929 :: episode(episode=1..3, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/5032 :: episode(episode=1..13) <=> org.themoviedb://tv/35460 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/6195 :: episode(episode=1..26) <=> org.themoviedb://tv/91243 :: episode(episode=1..26, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "co.anilist://media/98525 :: episode(episode=1..1) <=> org.themoviedb://tv/45783 :: episode(episode=35, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/11313 :: episode(episode=1..2) <=> com.thetvdb://series/257766 :: episode(episode=1..2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/11615 :: episode(episode=1..13) <=> com.thetvdb://series/247461 :: episode(episode=1..13, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/1247 :: episode(episode=1..6) <=> com.thetvdb://series/82079 :: episode(episode=1..6, order=absolute, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/1718 :: episode(episode=1..2) <=> com.thetvdb://series/99781 :: episode(episode=1..2, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/2030 :: episode(episode=1..26) <=> com.thetvdb://series/81096 :: episode(episode=1..26, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/257 :: episode(episode=1..13) <=> com.thetvdb://series/80158 :: episode(episode=1..13, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/35222 :: episode(episode=1..12) <=> com.thetvdb://series/335235 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/35313 :: episode(episode=1..12) <=> com.thetvdb://series/319997 :: episode(episode=1..12, order=official, season=2)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/3841 :: episode(episode=1..104) <=> com.thetvdb://series/81844 :: episode(episode=1..104, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/40176 :: episode(episode=1..1) <=> com.thetvdb://series/361351 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/42981 :: episode(episode=1..10) <=> com.thetvdb://series/394792 :: episode(episode=1..10, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/49969 :: episode(episode=1..12) <=> com.thetvdb://series/410760 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/50248 :: episode(episode=1..13) <=> com.thetvdb://series/411914 :: episode(episode=1..13, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/51385 :: episode(episode=1..12) <=> com.thetvdb://series/449644 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/52046 :: episode(episode=1..13) <=> com.thetvdb://series/421092 :: episode(episode=1..13, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/59361 :: episode(episode=1..12) <=> com.thetvdb://series/452466 :: episode(episode=1..12, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/6372 :: episode(episode=1..1) <=> com.thetvdb://series/88721 :: episode(episode=2, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/7580 :: episode(episode=1..12) <=> com.thetvdb://series/80158 :: episode(episode=1..12, order=official, season=4)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/879 :: episode(episode=1..26) <=> com.thetvdb://series/79754 :: episode(episode=1..26, order=official, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/9032 :: episode(episode=1..1) <=> com.thetvdb://series/146401 :: episode(episode=1, order=official, season=0)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/107792 <=> org.themoviedb://movie/538347"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/117812 <=> org.themoviedb://movie/328354"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/131788 <=> org.themoviedb://movie/1220676"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/136398 <=> org.themoviedb://movie/784500"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/140029 <=> org.themoviedb://movie/353102"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/151706 <=> org.themoviedb://movie/445871"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/288496 <=> org.themoviedb://movie/266226"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/288728 <=> org.themoviedb://movie/286076"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/318003 <=> org.themoviedb://movie/663117"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/335430 <=> org.themoviedb://movie/999972"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/336160 <=> org.themoviedb://movie/874235"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/340932 <=> org.themoviedb://movie/822653"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/343868 <=> org.themoviedb://movie/1080912"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/344913 <=> org.themoviedb://movie/1106916"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/34673 <=> org.themoviedb://movie/77674"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/359109 <=> org.themoviedb://movie/1294084"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/360479 <=> org.themoviedb://movie/1360489"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/367630 <=> org.themoviedb://movie/1360829"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/85947 <=> org.themoviedb://movie/31034"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "com.thetvdb://movie/88501 <=> org.themoviedb://movie/393912"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/11241 :: episode(episode=1..12) <=> org.themoviedb://tv/42502 :: episode(episode=1..12, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/1226 :: episode(episode=1..13) <=> org.themoviedb://tv/34813 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/15417 :: episode(episode=1..13) <=> org.themoviedb://tv/57041 :: episode(episode=1..13, season=6)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/1968 <=> org.themoviedb://movie/19257"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/21179 <=> org.themoviedb://movie/427029"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/22699 <=> org.themoviedb://movie/371370"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/28401 :: episode(episode=1..13) <=> org.themoviedb://tv/255029 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/34213 :: episode(episode=1..12) <=> org.themoviedb://tv/68455 :: episode(episode=1..12, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/355 :: episode(episode=1..24) <=> org.themoviedb://tv/22634 :: episode(episode=1..24, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/39529 <=> org.themoviedb://movie/657355"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/41223 :: episode(episode=1..12) <=> org.themoviedb://tv/112416 :: episode(episode=1..12, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/42825 :: episode(episode=1..13) <=> org.themoviedb://tv/108977 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/43291 :: episode(episode=1..26) <=> org.themoviedb://tv/104926 :: episode(episode=1..26, season=4)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/4722 :: episode(episode=1..25) <=> org.themoviedb://tv/46669 :: episode(episode=1..25, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/49220 :: episode(episode=1..13) <=> org.themoviedb://tv/127714 :: episode(episode=1..13, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/49762 :: episode(episode=1..2) <=> org.themoviedb://tv/139577 :: episode(episode=1..2, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/55589 <=> org.themoviedb://movie/931404"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/60587 :: episode(episode=1..18) <=> org.themoviedb://tv/280095 :: episode(episode=1..18, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/61566 :: episode(episode=1..16) <=> org.themoviedb://tv/282157 :: episode(episode=1..16, season=1)"
+verdict = "correct"
+
+[[audit]]
+rule = "transitive"
+mapping = "net.myanimelist://anime/62421 <=> org.themoviedb://movie/1542877"
+verdict = "correct"

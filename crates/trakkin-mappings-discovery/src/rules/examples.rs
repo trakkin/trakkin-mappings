@@ -107,6 +107,7 @@ mod tests {
                 example(["a://film/1", "z://missing/1"], Expectation::Match),
                 example(["a://film/1", "b://show/1"], Expectation::NoMatch),
             ],
+            audit: Vec::new(),
             files: Default::default(),
         };
         let outcomes = check_examples(&ruleset, &catalog, &runs)

@@ -276,10 +276,14 @@ pub async fn check_rules(
     })
 }
 
-pub async fn evaluate(pool: &PgPool, snapshot: &Snapshot) -> Result<crate::Evaluation> {
+pub async fn evaluate(
+    pool: &PgPool,
+    snapshot: &Snapshot,
+    ruleset: &RuleSet,
+) -> Result<crate::Evaluation> {
     let mut conn = pool.acquire().await?;
     let mut tx = snapshot_transaction(&mut conn).await?;
-    let evaluation = crate::evaluate::evaluate(&mut tx, snapshot).await?;
+    let evaluation = crate::evaluate::evaluate(&mut tx, snapshot, &ruleset.audit).await?;
     tx.commit().await?;
     Ok(evaluation)
 }

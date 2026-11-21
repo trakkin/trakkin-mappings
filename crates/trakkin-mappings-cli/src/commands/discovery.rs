@@ -68,7 +68,7 @@ enum Action {
     #[command(about = "Time each discovery rule and show a sample of its matches")]
     Rules,
     #[command(
-        about = "Measure how much of the catalogs the mappings cover and what each rule adds"
+        about = "Measure accuracy against the audit set and show how much coverage each rule adds"
     )]
     Evaluate {
         #[arg(
@@ -142,6 +142,7 @@ impl Command {
                 branch,
                 revision,
             } => {
+                let rules = rules()?;
                 let snapshot = match corpus {
                     Some(path) => Arc::new(local(
                         &path,
@@ -151,8 +152,9 @@ impl Command {
                     None => runtime.block_on(async { indexed(&connect(&url).await?).await })?,
                 };
                 write_json(
-                    &runtime
-                        .block_on(async { evaluate(&connect(&url).await?, &snapshot).await })?,
+                    &runtime.block_on(async {
+                        evaluate(&connect(&url).await?, &snapshot, &rules).await
+                    })?,
                 )
             }
             Action::ProposalHistory { id, limit } => write_json(&runtime.block_on(async {

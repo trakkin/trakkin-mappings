@@ -1,3 +1,4 @@
+pub(crate) mod audit;
 pub(crate) mod engine;
 pub(crate) mod examples;
 pub(crate) mod score;
@@ -16,9 +17,12 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{Digest, Identifier, Namespace, NativeRef, domain_digest};
 
+use audit::Audited;
+
 pub const ENGINE: u32 = 1;
 const REGISTRY: &str = "rules.toml";
 const EXAMPLES: &str = "examples.toml";
+const AUDIT: &str = "audit.toml";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +76,7 @@ pub struct RuleSet {
     pub date_match_tags: Vec<Identifier>,
     pub rules: Vec<Arc<Rule>>,
     pub examples: Vec<Example>,
+    pub audit: Vec<Audited>,
     pub files: BTreeMap<String, String>,
 }
 
@@ -240,11 +245,18 @@ impl RuleSet {
         {
             bail!("an example names unknown rule {}", example.rule);
         }
+        let audit = match read(AUDIT)? {
+            Some(text) => toml::from_str::<audit::File>(&text)
+                .with_context(|| format!("parse {AUDIT}"))?
+                .resolve()?,
+            None => Vec::new(),
+        };
         Ok(Self {
             as_of: chrono::Utc::now().date_naive(),
             date_match_tags: registry.date_match_tags,
             rules,
             examples,
+            audit,
             files,
         })
     }
@@ -349,5 +361,12 @@ mod tests {
         );
         let error = format!("{:#}", RuleSet::load(directory.path()).err().unwrap());
         assert!(error.contains("unknown rule b"), "{error}");
+        std::fs::remove_file(directory.path().join(EXAMPLES)).unwrap();
+        write(
+            AUDIT,
+            "[[audit]]\nrule='a'\nmapping='a://1 <=>'\nverdict='correct'\n",
+        );
+        let error = format!("{:#}", RuleSet::load(directory.path()).err().unwrap());
+        assert!(error.contains("is invalid"), "{error}");
     }
 }

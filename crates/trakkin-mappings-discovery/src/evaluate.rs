@@ -30,6 +30,18 @@ pub struct Lost {
 }
 
 #[derive(Debug, Default, Serialize)]
+pub struct Score {
+    pub present: usize,
+    pub correct: usize,
+    pub incorrect: usize,
+    pub uncertain: usize,
+    pub missing: usize,
+    pub reachable: usize,
+    pub precision: Option<f64>,
+    pub lower: Option<f64>,
+}
+
+#[derive(Debug, Default, Serialize)]
 pub struct IdentifierRecovery {
     pub identifiers: usize,
     pub recovered: usize,
@@ -43,6 +55,7 @@ pub struct Evaluation {
     pub works: BTreeMap<String, Reach>,
     pub units: BTreeMap<String, Reach>,
     pub marginal: BTreeMap<String, Lost>,
+    pub audit: BTreeMap<String, Score>,
     pub identifier_recovery: BTreeMap<String, IdentifierRecovery>,
 }
 
@@ -101,6 +114,7 @@ struct Interner<T: std::hash::Hash + Eq + Clone> {
 struct Corpus {
     namespaces: Vec<String>,
     works: HashMap<u32, Work>,
+    domains: Interner<Domain>,
     places: Vec<Place>,
     rules: Vec<String>,
     edges: Vec<Edge>,
@@ -291,7 +305,35 @@ impl<T: std::hash::Hash + Eq + Clone> Interner<T> {
     }
 }
 
-pub async fn evaluate(conn: &mut PgConnection, snapshot: &Snapshot) -> Result<Evaluation> {
+impl Corpus {
+    fn fragments(&self, meaning: &Meaning) -> Option<Vec<Fragment>> {
+        let Alignment::Positional(found) = &meaning.alignment else {
+            return None;
+        };
+        let reversible = meaning.operator.relation == Relation::Eq;
+        let mut fragments = Vec::new();
+        for fragment in found {
+            let directions = [
+                Some(fragment.clone()),
+                reversible.then(|| fragment.reversed()),
+            ];
+            for fragment in directions.into_iter().flatten() {
+                fragments.push(Fragment::new(
+                    &fragment,
+                    *self.domains.ids.get(&fragment.origin.domain)?,
+                    *self.domains.ids.get(&fragment.target.domain)?,
+                )?);
+            }
+        }
+        Some(fragments)
+    }
+}
+
+pub async fn evaluate(
+    conn: &mut PgConnection,
+    snapshot: &Snapshot,
+    audit: &[crate::rules::audit::Audited],
+) -> Result<Evaluation> {
     let corpus = load(conn, snapshot).await?;
     let all = vec![true; corpus.rules.len()];
     let (works, units) = coverage(&corpus, &all);
@@ -333,6 +375,7 @@ pub async fn evaluate(conn: &mut PgConnection, snapshot: &Snapshot) -> Result<Ev
                 .or_default() += 1;
         }
     }
+    let outgoing = graph(corpus.edges.iter());
     Ok(Evaluation {
         revision: snapshot.commit().to_string(),
         mappings,
@@ -340,6 +383,7 @@ pub async fn evaluate(conn: &mut PgConnection, snapshot: &Snapshot) -> Result<Ev
         works,
         units,
         marginal,
+        audit: score(snapshot, audit, &corpus, &outgoing),
         identifier_recovery: identifier_recovery(&corpus),
     })
 }
@@ -533,6 +577,7 @@ impl Builder {
         Corpus {
             namespaces,
             works,
+            domains: self.domains,
             places,
             rules: self.rules.values,
             edges: self.edges,
@@ -653,6 +698,60 @@ fn coverage(
         }
     }
     (works, units)
+}
+
+fn score(
+    snapshot: &Snapshot,
+    audit: &[crate::rules::audit::Audited],
+    corpus: &Corpus,
+    outgoing: &Graph,
+) -> BTreeMap<String, Score> {
+    use crate::rules::audit::Judgement;
+    let produced = |entry: &crate::rules::audit::Audited| {
+        snapshot
+            .by_reference(&entry.pair[0], None, usize::MAX)
+            .find(|(_, assertion)| assertion.evaluated() == entry.meaning)
+            .map(|(_, assertion)| producer(&assertion.record))
+    };
+    let reachable = |meaning: &Meaning| {
+        corpus.fragments(meaning).is_some_and(|fragments| {
+            !fragments.is_empty() && fragments.iter().all(|fragment| implied(outgoing, fragment))
+        })
+    };
+    let mut scores = BTreeMap::<String, Score>::new();
+    for entry in audit {
+        match produced(entry) {
+            Some(rule) => {
+                for key in [format!("curated {rule}"), "curated".to_owned()] {
+                    let score = scores.entry(key).or_default();
+                    score.present += 1;
+                    match entry.verdict {
+                        Judgement::Correct => score.correct += 1,
+                        Judgement::Incorrect => score.incorrect += 1,
+                        Judgement::Uncertain => score.uncertain += 1,
+                    }
+                }
+            }
+            None => {
+                let score = scores.entry("curated".to_owned()).or_default();
+                score.missing += 1;
+                score.reachable +=
+                    usize::from(entry.verdict == Judgement::Correct && reachable(&entry.meaning));
+            }
+        }
+    }
+    for score in scores.values_mut() {
+        let judged = (score.correct + score.incorrect) as f64;
+        if judged > 0.0 {
+            let p = score.correct as f64 / judged;
+            let z = 1.96f64;
+            let centre = p + z * z / (2.0 * judged);
+            let margin = z * (p * (1.0 - p) / judged + z * z / (4.0 * judged * judged)).sqrt();
+            score.precision = Some(p);
+            score.lower = Some((centre - margin) / (1.0 + z * z / judged));
+        }
+    }
+    scores
 }
 
 fn identifier_recovery(corpus: &Corpus) -> BTreeMap<String, IdentifierRecovery> {
@@ -794,5 +893,38 @@ mod tests {
         let reach = reach(&corpus);
         assert_eq!(reach["a \u{2192} b"], [1, 1, 2, 2]);
         assert_eq!(reach["b \u{2192} a"], [1, 1, 4, 4]);
+    }
+
+    #[test]
+    fn a_mapping_is_reachable_only_when_composition_implies_the_same_positions() {
+        let corpus = corpus(
+            &[
+                ("a://show/1", 0, 4),
+                ("b://show/1", 1, 8),
+                ("c://show/1", 2, 4),
+            ],
+            &[
+                "a://show/1 :: episode(episode=1..4) <=> c://show/1 :: episode(episode=1..4)",
+                "c://show/1 :: episode(episode=1..4) <=> b://show/1 :: episode(episode=5..8)",
+                "a://show/1 <=> b://show/1",
+            ],
+        );
+        let outgoing = graph(corpus.edges.iter());
+        let implied = |text: &str| {
+            corpus.fragments(&meaning(text)).is_some_and(|fragments| {
+                fragments
+                    .iter()
+                    .all(|fragment| super::implied(&outgoing, fragment))
+            })
+        };
+        assert!(implied(
+            "a://show/1 :: episode(episode=2..3) <=> b://show/1 :: episode(episode=6..7)"
+        ));
+        assert!(!implied(
+            "a://show/1 :: episode(episode=1..4) <=> b://show/1 :: episode(episode=1..4)"
+        ));
+        assert!(!implied(
+            "a://show/1 :: episode(episode=1..5) <=> b://show/1 :: episode(episode=5..9)"
+        ));
     }
 }

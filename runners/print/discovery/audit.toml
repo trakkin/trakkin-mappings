@@ -1,0 +1,99 @@
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/107550 :: chapter(chapter=1..5) <=> net.myanimelist://manga/133881 :: chapter(chapter=1..5)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/115434 :: chapter(chapter=1..1) <=> net.myanimelist://manga/186259 :: chapter(chapter=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/125389 :: chapter(chapter=1..18) <=> net.myanimelist://manga/146355 :: chapter(chapter=1..18)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/125634 :: volume(volume=1..1) <=> net.myanimelist://manga/134524 :: volume(volume=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/132488 :: volume(volume=1..3) <=> net.myanimelist://manga/174070 :: volume(volume=1..3)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/143410 :: volume(volume=1..6) <=> net.myanimelist://manga/196082 :: volume(volume=1..6)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/145192 :: chapter(chapter=1..26) <=> net.myanimelist://manga/169638 :: chapter(chapter=1..26)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/151882 :: chapter(chapter=1..31) <=> net.myanimelist://manga/150626 :: chapter(chapter=1..31)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/156116 :: chapter(chapter=1..20) <=> net.myanimelist://manga/165777 :: chapter(chapter=1..20)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/168197 :: volume(volume=1..1) <=> net.myanimelist://manga/175727 :: volume(volume=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/175031 :: chapter(chapter=1..1) <=> net.myanimelist://manga/188009 :: chapter(chapter=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/189374 :: chapter(chapter=1..1) <=> net.myanimelist://manga/180494 :: chapter(chapter=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/199613 :: chapter(chapter=1..8) <=> net.myanimelist://manga/129792 :: chapter(chapter=1..8)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/205644 :: chapter(chapter=1..1) <=> net.myanimelist://manga/186891 :: chapter(chapter=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/206157 :: volume(volume=1..1) <=> net.myanimelist://manga/169825 :: volume(volume=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/207134 :: volume(volume=1..1) <=> net.myanimelist://manga/195091 :: volume(volume=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/208442 :: chapter(chapter=1..8) <=> net.myanimelist://manga/195464 :: chapter(chapter=1..8)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/209163 :: chapter(chapter=1..1) <=> net.myanimelist://manga/86481 :: chapter(chapter=1..1)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/211156 :: chapter(chapter=1..7) <=> net.myanimelist://manga/195970 :: chapter(chapter=1..7)"
+verdict = "correct"
+
+[[audit]]
+rule = "match"
+mapping = "co.anilist://media/80597 :: chapter(chapter=1..1) <=> net.myanimelist://manga/168698 :: chapter(chapter=1..1)"
+verdict = "correct"
