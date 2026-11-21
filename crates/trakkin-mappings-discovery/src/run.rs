@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc, time::Instan
 
 use anyhow::{Result, ensure};
 use futures_util::future::BoxFuture;
-use sqlx::{Connection, PgConnection, PgPool};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use trakkin_mappings_corpus::{Commit, Corpus, PatchLimits, Snapshot};
 use trakkin_mappings_language::Identifier;
 
@@ -276,6 +276,14 @@ pub async fn check_rules(
     })
 }
 
+pub async fn evaluate(pool: &PgPool, snapshot: &Snapshot) -> Result<crate::Evaluation> {
+    let mut conn = pool.acquire().await?;
+    let mut tx = snapshot_transaction(&mut conn).await?;
+    let evaluation = crate::evaluate::evaluate(&mut tx, snapshot).await?;
+    tx.commit().await?;
+    Ok(evaluation)
+}
+
 async fn lock_publication(pool: &PgPool) -> Result<PgConnection> {
     let mut conn = pool.acquire().await?.detach();
     let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
@@ -296,7 +304,7 @@ fn namespaces(snapshot: &Snapshot) -> Vec<&str> {
         .collect()
 }
 
-fn classes(snapshot: &Snapshot) -> Vec<String> {
+pub(crate) fn classes(snapshot: &Snapshot) -> Vec<String> {
     snapshot
         .manifest()
         .classes
@@ -311,13 +319,17 @@ async fn find(
     ruleset: &RuleSet,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<(Catalog, Vec<RuleRun>)> {
-    let mut tx = conn
-        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        .await?;
+    let mut tx = snapshot_transaction(conn).await?;
     let sources = namespaces(snapshot);
     let classes = classes(snapshot);
     let catalog = Catalog::load(&mut tx, &sources, &classes, progress).await?;
     let runs = engine::run_rules(&mut tx, ruleset, &catalog, progress).await?;
     tx.commit().await?;
     Ok((catalog, runs))
+}
+
+async fn snapshot_transaction(conn: &mut PgConnection) -> Result<Transaction<'_, Postgres>> {
+    Ok(conn
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?)
 }

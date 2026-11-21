@@ -157,6 +157,17 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     execute("UPDATE ingestion.acquisitions SET pending=false WHERE root='tv:4'");
     let indexed = cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     assert_eq!(indexed["revision"], applied["commit"]);
+    let evaluation = cli(&["discovery", "evaluate"]);
+    for source in ["net.myanimelist", "com.thetvdb", tmdb] {
+        let works = &evaluation["works"][format!("co.anilist \u{2192} {source}")];
+        assert_eq!(
+            (&works["total"], &works["composed"]),
+            (&json!(1), &json!(1)),
+            "{source}"
+        );
+    }
+    assert_eq!(evaluation["mappings"]["structure"], 4);
+    assert!(evaluation["identifier_recovery"].is_object());
     assert_eq!(cli(&["discovery", "propose"])["add"], 0);
     let empty = runtime
         .block_on(store.list(
@@ -468,6 +479,8 @@ WHERE report IS NOT NULL
         cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     };
     scoped(r#"classes = ["print"]"#);
+    let printed = cli(&["discovery", "evaluate"]);
+    assert_eq!(printed["works"], json!({}), "{printed}");
     let proposed = cli(&["discovery", "propose"]);
     assert!(
         proposed["accepted"]

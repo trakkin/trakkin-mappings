@@ -76,4 +76,12 @@ fn discovery_commits_print_mappings_with_the_repository_rules() {
     let rerun = commit();
     assert_eq!(rerun["add"], 0);
     assert!(rerun["commit"].is_null());
+    cli(&["corpus", "index", "--corpus", directory]);
+    let evaluation = cli(&["discovery", "evaluate"]);
+    let works = &evaluation["works"]["co.anilist \u{2192} net.myanimelist"];
+    assert_eq!(
+        (&works["total"], &works["composed"]),
+        (&json!(1), &json!(1)),
+        "{evaluation}"
+    );
 }

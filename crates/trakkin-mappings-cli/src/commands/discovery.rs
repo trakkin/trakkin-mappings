@@ -11,7 +11,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
 use trakkin_mappings_discovery::{
-    Options, Progress, Report, RuleSet, Sink, Stage, check_rules, history, run, verify,
+    Options, Progress, Report, RuleSet, Sink, Stage, check_rules, evaluate, history, run, verify,
 };
 use trakkin_mappings_index::Index;
 use trakkin_mappings_language::Digest;
@@ -67,6 +67,24 @@ enum Action {
     Verify,
     #[command(about = "Time each discovery rule and show a sample of its matches")]
     Rules,
+    #[command(
+        about = "Measure how much of the catalogs the mappings cover and what each rule adds"
+    )]
+    Evaluate {
+        #[arg(
+            long,
+            help = "Read mappings from a local repository instead of the database"
+        )]
+        corpus: Option<PathBuf>,
+        #[arg(long, requires = "corpus", help = "Corpus branch [default: main]")]
+        branch: Option<String>,
+        #[arg(
+            long,
+            requires = "corpus",
+            help = "Commit to evaluate in --corpus. Defaults to the tip of the selected branch"
+        )]
+        revision: Option<String>,
+    },
     #[command(about = "Show proposal versions and the runs that introduced and retired them")]
     ProposalHistory {
         id: Digest,
@@ -118,6 +136,24 @@ impl Command {
                 let failures = check.failures();
                 anyhow::ensure!(failures == 0, "{failures} rule examples failed");
                 Ok(())
+            }
+            Action::Evaluate {
+                corpus,
+                branch,
+                revision,
+            } => {
+                let snapshot = match corpus {
+                    Some(path) => Arc::new(local(
+                        &path,
+                        branch.as_deref().unwrap_or("main"),
+                        revision.as_deref(),
+                    )?),
+                    None => runtime.block_on(async { indexed(&connect(&url).await?).await })?,
+                };
+                write_json(
+                    &runtime
+                        .block_on(async { evaluate(&connect(&url).await?, &snapshot).await })?,
+                )
             }
             Action::ProposalHistory { id, limit } => write_json(&runtime.block_on(async {
                 let pool = PgPool::connect(&url).await?;
@@ -173,6 +209,27 @@ pub(super) async fn propose(
     let pool = connect(url).await?;
     let snapshot = indexed(&pool).await?;
     run(&pool, url, snapshot, Sink::Propose, &options, progress).await
+}
+
+fn local(path: &std::path::Path, branch: &str, revision: Option<&str>) -> Result<Snapshot> {
+    let git = trakkin_mappings_corpus::GitRepository::open(path)?;
+    let mut corpus = trakkin_mappings_corpus::Corpus::local_inferred(
+        git.clone(),
+        &format!("refs/heads/{branch}"),
+    )?;
+    let head = corpus.observe_revision()?;
+    let commit = match revision {
+        Some(revision) => {
+            let commit = revision.parse()?;
+            anyhow::ensure!(
+                git.is_ancestor(&commit, &head)?,
+                "Revision is not on branch {branch}"
+            );
+            commit
+        }
+        None => head,
+    };
+    Ok(corpus.candidate(&commit)?)
 }
 
 async fn connect(url: &str) -> Result<PgPool> {

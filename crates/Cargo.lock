@@ -3039,6 +3039,8 @@ dependencies = [
  "anyhow",
  "chrono",
  "futures-util",
+ "num-rational",
+ "num-traits",
  "serde",
  "serde_json",
  "sqlx",

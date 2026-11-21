@@ -1,6 +1,7 @@
 mod align;
 mod catalog;
 mod claim;
+mod evaluate;
 mod extent;
 mod history;
 mod pairs;
@@ -17,6 +18,7 @@ mod testing;
 mod verify;
 
 pub use align::{Alignment, Outcome};
+pub use evaluate::Evaluation;
 pub use history::{RunSummary, history};
 pub use pairs::RuleStats;
 pub use patch::{Action, Change, Proof};
@@ -25,7 +27,7 @@ pub use rules::{
     ENGINE, Example, Expectation, Model, Rule, RuleSet, Score, Strategy, Tier,
     examples::{ExampleOutcome, Observed},
 };
-pub use run::{Options, Progress, Sink, Stage, check_rules, run};
+pub use run::{Options, Progress, Sink, Stage, check_rules, evaluate, run};
 pub use verify::{Verification, verify};
 
 use anyhow::Result;
