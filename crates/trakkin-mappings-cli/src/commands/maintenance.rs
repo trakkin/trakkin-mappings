@@ -153,7 +153,7 @@ impl Settings {
             report.add, report.replace, report.withdraw
         ));
         Ok(json!({
-            "base": report.base, "add": report.add,
+            "run": report.run, "base": report.base, "add": report.add,
             "replace": report.replace, "withdraw": report.withdraw,
         }))
     }

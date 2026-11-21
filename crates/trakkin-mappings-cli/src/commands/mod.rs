@@ -23,7 +23,7 @@ enum Operation {
     Language(language::Command),
     #[command(about = "Work with a Git repository of reviewed mappings")]
     Corpus(corpus::Command),
-    #[command(about = "Find potential matches between catalogs")]
+    #[command(about = "Find potential matches between catalogs and review past runs")]
     Discovery(discovery::Command),
     #[command(about = "Run catalog maintenance", hide = registered().is_empty())]
     Maintenance(maintenance::Command),

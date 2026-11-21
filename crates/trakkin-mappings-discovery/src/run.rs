@@ -10,7 +10,7 @@ use crate::{
     align::{self, Alignment},
     catalog::Catalog,
     extent::Extent,
-    install, pairs,
+    history, install, pairs,
     pairs::RuleStats,
     patch::{self, Unavailable},
     proposals,
@@ -71,6 +71,15 @@ type Discovery = (
     BTreeMap<String, Alignment>,
 );
 
+impl Sink<'_> {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Commit(_) | Self::Publish(..) => "commit",
+            Self::Propose => "propose",
+        }
+    }
+}
+
 impl Progress {
     fn stage(stage: Stage) -> Self {
         Self {
@@ -113,7 +122,7 @@ impl fmt::Display for Stage {
             Self::Verifying => "Verifying mappings",
             Self::Staging => "Preparing proposals",
             Self::Publishing => "Publishing Git candidate",
-            Self::Finalizing => "Finalizing proposals",
+            Self::Finalizing => "Finalizing proposals and run history",
             Self::Published => "Published candidate and proposals",
         })
     }
@@ -136,6 +145,7 @@ pub async fn run(
     trakkin_mappings_source::storage::install(pool).await?;
     install(pool).await?;
     let mut conn = lock_publication(pool).await?;
+    let run = history::begin(&mut conn, sink, &options.rules).await?;
     progress(Progress::stage(Stage::Loading));
     let (catalog, runs) = find(&mut conn, &snapshot, &options.rules, &*progress).await?;
     let engine = Engine::for_pins(&catalog.pins);
@@ -179,6 +189,7 @@ pub async fn run(
     tx.commit().await?;
     let patch = decisions.patch;
     let outcome = Outcome {
+        run,
         engine,
         rules,
         alignment,
@@ -198,7 +209,7 @@ pub async fn run(
         }
         notify(Progress::stage(Stage::Finalizing));
     }
-    proposals::store(&mut conn, report.revision(), &report.projections, &rows).await?;
+    history::finish(&mut conn, &report, &rows).await?;
     if commit {
         notify(Progress::stage(Stage::Published));
     }

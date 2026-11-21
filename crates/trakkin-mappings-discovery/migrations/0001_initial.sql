@@ -1,13 +1,33 @@
+CREATE TABLE discovery.ruleset (
+    digest TEXT COLLATE "C" PRIMARY KEY,
+    files JSONB NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE discovery.run (
+    id TEXT COLLATE "C" PRIMARY KEY,
+    sink TEXT NOT NULL,
+    ruleset TEXT COLLATE "C" NOT NULL REFERENCES discovery.ruleset (digest),
+    discovery_revision INTEGER NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ,
+    report JSONB,
+    projections JSONB GENERATED ALWAYS AS (report -> 'projections') STORED
+);
+
+CREATE INDEX run_finished ON discovery.run (finished_at);
+
 CREATE TABLE discovery.queue (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    base TEXT NOT NULL,
-    discovery_revision INTEGER NOT NULL,
-    projections JSONB NOT NULL
+    run TEXT NOT NULL REFERENCES discovery.run (id),
+    base TEXT NOT NULL
 );
 
 CREATE TABLE discovery.proposal (
     id TEXT COLLATE "C" PRIMARY KEY,
     version TEXT COLLATE "C" NOT NULL UNIQUE,
+    base TEXT NOT NULL,
+    run TEXT NOT NULL REFERENCES discovery.run (id),
     meaning TEXT NOT NULL,
     root TEXT NOT NULL,
     counterpart TEXT NOT NULL,
@@ -21,4 +41,11 @@ CREATE TABLE discovery.proposal (
     tier TEXT NOT NULL CHECK (tier IN ('commit', 'propose')),
     confidence BIGINT CHECK (confidence BETWEEN 0 AND 100),
     dependencies JSONB NOT NULL CHECK (jsonb_typeof(dependencies) = 'array')
+);
+
+CREATE TABLE discovery.proposal_history (
+    id TEXT COLLATE "C" NOT NULL,
+    retired_by TEXT NOT NULL REFERENCES discovery.run (id),
+    previous JSONB NOT NULL,
+    PRIMARY KEY (id, retired_by)
 );

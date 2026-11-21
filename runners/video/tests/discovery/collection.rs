@@ -97,7 +97,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert_eq!(applied["add"], 8);
     assert!(git(directory, &["status", "--porcelain"]).is_empty());
     let trailers = git(directory, &["log", "-1", "--format=%(trailers:only)"]);
-    for (key, field) in [("Engine", "engine"), ("Rules", "ruleset")] {
+    for (key, field) in [("Run", "run"), ("Engine", "engine"), ("Rules", "ruleset")] {
         let value = applied[field].as_str().unwrap();
         assert!(
             trailers
@@ -105,6 +105,11 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
                 .any(|line| line == format!("Trakkin-Discovery-{key}: {value}"))
         );
     }
+    let runs = cli(&["discovery", "runs", "--limit", "2"]);
+    assert_eq!(runs.as_array().unwrap().len(), 2);
+    assert_eq!(runs[0]["sink"], "commit");
+    assert_eq!(runs[0]["commit"], applied["commit"]);
+    assert_eq!(runs[1]["sink"], "propose");
     let rerun = commit();
     assert_eq!(rerun["add"], 0);
     assert_eq!(rerun["replace"], 0);
@@ -324,8 +329,9 @@ WHERE source = 'co.anilist'
             .unwrap();
             sqlx::query(
                 r#"
-UPDATE discovery.queue
-SET projections = jsonb_set(projections, '{co.anilist}', to_jsonb($1::text))
+UPDATE discovery.run
+SET report = jsonb_set(report, '{projections,co.anilist}', to_jsonb($1::text))
+WHERE report IS NOT NULL
 "#,
             )
             .bind(fingerprint)

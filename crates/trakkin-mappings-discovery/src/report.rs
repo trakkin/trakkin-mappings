@@ -31,6 +31,7 @@ pub struct Report {
     pub changes: Vec<Change>,
     pub as_of: String,
     pub deferred: usize,
+    pub run: String,
     pub ruleset: Digest,
     pub base: String,
     pub commit: Option<String>,
@@ -48,6 +49,7 @@ pub struct Report {
 }
 
 pub(crate) struct Outcome<'a> {
+    pub run: String,
     pub engine: Engine,
     pub rules: BTreeMap<String, RuleStats>,
     pub alignment: BTreeMap<String, Alignment>,
@@ -88,6 +90,7 @@ impl Report {
         catalog: &Catalog,
     ) -> Self {
         let Outcome {
+            run,
             engine,
             rules,
             alignment,
@@ -108,6 +111,7 @@ impl Report {
             projections: engine.projections,
             changes: Vec::new(),
             deferred: 0,
+            run,
             ruleset: ruleset.digest(),
             base: snapshot.commit().to_string(),
             commit: None,
@@ -134,8 +138,8 @@ impl Report {
 
     pub fn commit_message(&self) -> String {
         format!(
-            "data(discovery): update mappings (+{} ~{} -{})\n\nTrakkin-Discovery-Engine: {}\nTrakkin-Discovery-Rules: {}",
-            self.add, self.replace, self.withdraw, self.engine, self.ruleset
+            "data(discovery): update mappings (+{} ~{} -{})\n\nTrakkin-Discovery-Run: {}\nTrakkin-Discovery-Engine: {}\nTrakkin-Discovery-Rules: {}",
+            self.add, self.replace, self.withdraw, self.run, self.engine, self.ruleset
         )
     }
 

@@ -11,9 +11,10 @@ use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
 use trakkin_mappings_discovery::{
-    Options, Progress, Report, RuleSet, Sink, Stage, check_rules, run, verify,
+    Options, Progress, Report, RuleSet, Sink, Stage, check_rules, history, run, verify,
 };
 use trakkin_mappings_index::Index;
+use trakkin_mappings_language::Digest;
 use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
 use trakkin_mappings_web::DiscoveryPublisher;
@@ -66,6 +67,17 @@ enum Action {
     Verify,
     #[command(about = "Time each discovery rule and show a sample of its matches")]
     Rules,
+    #[command(about = "Show proposal versions and the runs that introduced and retired them")]
+    ProposalHistory {
+        id: Digest,
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+    #[command(about = "List recent discovery runs, newest first")]
+    Runs {
+        #[arg(long, default_value_t = 20, help = "Number of runs to list")]
+        limit: u32,
+    },
 }
 
 struct Reporter {
@@ -107,6 +119,15 @@ impl Command {
                 anyhow::ensure!(failures == 0, "{failures} rule examples failed");
                 Ok(())
             }
+            Action::ProposalHistory { id, limit } => write_json(&runtime.block_on(async {
+                let pool = PgPool::connect(&url).await?;
+                trakkin_mappings_discovery::proposals::Store::new(pool)
+                    .history(&id, limit)
+                    .await
+            })?),
+            Action::Runs { limit } => write_json(
+                &runtime.block_on(async { history(&PgPool::connect(&url).await?, limit).await })?,
+            ),
             Action::Propose => {
                 let rules = rules()?;
                 let report = super::maintenance::foreground(

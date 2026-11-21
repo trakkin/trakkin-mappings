@@ -148,10 +148,11 @@ fn one_shot_maintenance_syncs_then_stages_proposals_without_rescheduling() -> Re
             .fetch_all(&mut conn)
             .await?;
             assert_eq!(jobs, ["corpus", "sync", "discovery"]);
-            let staged: i64 = sqlx::query_scalar("SELECT count(*) FROM discovery.queue")
-                .fetch_one(&mut conn)
-                .await?;
-            assert_eq!(staged, 1);
+            let sink: String =
+                sqlx::query_scalar("SELECT sink FROM discovery.run WHERE finished_at IS NOT NULL")
+                    .fetch_one(&mut conn)
+                    .await?;
+            assert_eq!(sink, "propose");
             let scheduled: i64 = sqlx::query_scalar("SELECT count(*) FROM maintenance.schedule")
                 .fetch_one(&mut conn)
                 .await?;

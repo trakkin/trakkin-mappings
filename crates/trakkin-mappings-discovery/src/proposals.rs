@@ -5,7 +5,7 @@ pub(crate) use evidence::stage;
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
-use sqlx::{Connection, PgConnection, PgPool, Postgres, QueryBuilder, types::Json};
+use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, types::Json};
 use trakkin_mappings_language::{Digest, NativeRef};
 
 use crate::{Tier, semantics::DISCOVERY_REVISION};
@@ -38,9 +38,9 @@ LEFT JOIN ingestion.item AS root_item
 LEFT JOIN ingestion.item AS counterpart_item
     ON proposal.counterpart = counterpart_item.reference AND proposal.counterpart_digest = counterpart_item.digest
 CROSS JOIN (
-    SELECT q.base, active.revision, q.discovery_revision = active.discovery_revision AND NOT EXISTS (
+    SELECT q.base, active.revision, run.discovery_revision = active.discovery_revision AND NOT EXISTS (
         SELECT 1
-        FROM jsonb_each_text(q.projections) AS expected(source, fingerprint)
+        FROM jsonb_each_text(run.projections) AS expected(source, fingerprint)
         LEFT JOIN ingestion.projection_cursor AS cursor ON cursor.source = expected.source
         WHERE cursor.rebuilding
             OR cursor.fingerprint IS DISTINCT FROM expected.fingerprint
@@ -48,6 +48,7 @@ CROSS JOIN (
                 active.projections ->> expected.source <> expected.fingerprint)
     ) AS compatible
     FROM discovery.queue q
+    JOIN discovery.run AS run ON run.id = q.run AND run.finished_at IS NOT NULL
     CROSS JOIN (VALUES (";
 
 pub type Visibility<'a> = dyn Fn(&mut QueryBuilder<Postgres>) + Sync + 'a;
@@ -114,6 +115,37 @@ impl TryFrom<Row> for Proposal {
 impl Store {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    pub async fn history(&self, id: &Digest, limit: u32) -> Result<Vec<serde_json::Value>> {
+        let versions: Vec<Json<serde_json::Value>> = sqlx::query_scalar(
+            r#"
+WITH versions AS (
+    SELECT to_jsonb(p) AS proposal, NULL::text AS retired_by
+    FROM discovery.proposal p WHERE p.id = $1
+    UNION ALL
+    SELECT previous AS proposal, retired_by
+    FROM discovery.proposal_history WHERE id = $1
+)
+
+SELECT
+    jsonb_build_object(
+        'proposal', v.proposal,
+        'introduced_at', run.finished_at,
+        'ruleset', run.ruleset,
+        'retired_by', v.retired_by
+    ) AS version
+FROM versions v
+JOIN discovery.run run ON run.id = v.proposal ->> 'run'
+ORDER BY run.started_at DESC, run.id
+LIMIT $2
+"#,
+        )
+        .bind(id.to_string())
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(versions.into_iter().map(|row| row.0).collect())
     }
 
     pub async fn list(
@@ -198,21 +230,44 @@ impl Filter<'_> {
 pub(crate) async fn store(
     conn: &mut PgConnection,
     base: &str,
-    projections: &BTreeMap<String, String>,
+    run: &str,
     staged: &[serde_json::Value],
 ) -> Result<()> {
-    let mut tx = conn.begin().await?;
-    sqlx::query("DELETE FROM discovery.proposal")
-        .execute(&mut *tx)
-        .await?;
+    replace(conn, base, run, staged).await?;
+    sqlx::query(
+        "INSERT INTO discovery.queue (base, run) VALUES ($1, $2)
+         ON CONFLICT (singleton) DO UPDATE SET base = excluded.base, run = excluded.run",
+    )
+    .bind(base)
+    .bind(run)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn replace(
+    conn: &mut PgConnection,
+    base: &str,
+    run: &str,
+    staged: &[serde_json::Value],
+) -> Result<()> {
+    sqlx::query(
+        "CREATE TEMPORARY TABLE next_proposals (
+             LIKE discovery.proposal INCLUDING DEFAULTS, PRIMARY KEY (id)
+         ) ON COMMIT DROP",
+    )
+    .execute(&mut *conn)
+    .await?;
     for rows in staged.chunks(4096) {
         sqlx::query(
-            "INSERT INTO discovery.proposal (
-                 id, meaning, root, counterpart, root_source, counterpart_source,
-                 root_digest, counterpart_digest, statement, rule, priority, tier,
-                 confidence, dependencies, version
+            "INSERT INTO next_proposals (
+                 base, run, id, meaning, root, counterpart, root_source,
+                 counterpart_source, root_digest, counterpart_digest, statement, rule,
+                 priority, tier, confidence, dependencies, version
              )
              SELECT
+                 $1 AS base,
+                 $2 AS run,
                  row.id,
                  row.meaning,
                  row.root,
@@ -226,7 +281,7 @@ pub(crate) async fn store(
                  row.priority, row.tier, row.confidence,
                  row.dependencies, row.version
              FROM
-                 jsonb_to_recordset($1) AS row (
+                 jsonb_to_recordset($3) AS row (
                      id text,
                      meaning text,
                      root text,
@@ -242,26 +297,39 @@ pub(crate) async fn store(
                      version text
                  )",
         )
+        .bind(base)
+        .bind(run)
         .bind(Json(rows))
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     }
+    sqlx::query("ANALYZE next_proposals")
+        .execute(&mut *conn)
+        .await?;
     sqlx::query(
-        "INSERT INTO discovery.queue (base, discovery_revision, projections)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (singleton) DO UPDATE SET
-             base = excluded.base,
-             discovery_revision = excluded.discovery_revision,
-             projections = excluded.projections",
+        "WITH retired AS (
+             DELETE FROM discovery.proposal p
+             WHERE NOT EXISTS (
+                 SELECT 1
+                 FROM next_proposals n
+                 WHERE n.id = p.id AND n.version = p.version
+             ) RETURNING p.*
+         )
+
+         INSERT INTO discovery.proposal_history (id, retired_by, previous)
+         SELECT id, $1 AS retired_by, TO_JSONB(retired) AS previous FROM retired",
     )
-    .bind(base)
-    .bind(DISCOVERY_REVISION)
-    .bind(Json(projections))
-    .execute(&mut *tx)
+    .bind(run)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO discovery.proposal SELECT * FROM next_proposals
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .execute(&mut *conn)
     .await?;
     sqlx::query("ANALYZE discovery.proposal")
-        .execute(&mut *tx)
+        .execute(conn)
         .await?;
-    tx.commit().await?;
     Ok(())
 }

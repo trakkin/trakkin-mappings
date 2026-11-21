@@ -2,6 +2,7 @@ mod align;
 mod catalog;
 mod claim;
 mod extent;
+mod history;
 mod pairs;
 mod patch;
 pub mod proposals;
@@ -16,6 +17,7 @@ mod testing;
 mod verify;
 
 pub use align::{Alignment, Outcome};
+pub use history::{RunSummary, history};
 pub use pairs::RuleStats;
 pub use patch::{Action, Change, Proof};
 pub use report::{Accepted, Report, RuleCheck};

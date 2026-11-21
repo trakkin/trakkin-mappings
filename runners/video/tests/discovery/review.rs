@@ -223,6 +223,18 @@ fn review_queue_follows_the_corpus_and_retires_changed_evidence() {
             .iter()
             .all(|p| p.current && !p.statement.contains("movie/9"))
     );
+    let removed = previous
+        .iter()
+        .find(|p| p.statement.contains("movie/9"))
+        .unwrap();
+    let history = cli(&["discovery", "proposal-history", &removed.id.to_string()]);
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(
+        history[0]["proposal"]["version"],
+        removed.version.to_string()
+    );
+    assert!(history[0]["retired_by"].is_string());
+
     let mut store = PostgresStore::connect(url, "co.anilist", &["media"]).unwrap();
     store.begin().unwrap();
     publish(
