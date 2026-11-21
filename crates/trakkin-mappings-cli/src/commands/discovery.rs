@@ -11,7 +11,8 @@ use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
 use trakkin_mappings_discovery::{
-    Options, Progress, Report, RuleSet, Sink, Stage, check_rules, evaluate, history, run, verify,
+    Options, Progress, Report, RuleSet, Sink, Stage, calibrate, check_rules, evaluate, history,
+    run, verify,
 };
 use trakkin_mappings_index::Index;
 use trakkin_mappings_language::Digest;
@@ -67,6 +68,13 @@ enum Action {
     Verify,
     #[command(about = "Time each discovery rule and show a sample of its matches")]
     Rules,
+    #[command(
+        about = "Fit rule weights to reviewed mappings and compare precision at different thresholds"
+    )]
+    Calibrate {
+        #[arg(help = "Name of a rule with a [rules.score] table")]
+        rule: String,
+    },
     #[command(
         about = "Measure accuracy against the audit set and show how much coverage each rule adds"
     )]
@@ -137,6 +145,12 @@ impl Command {
                 anyhow::ensure!(failures == 0, "{failures} rule examples failed");
                 Ok(())
             }
+            Action::Calibrate { rule } => write_json(&runtime.block_on(async {
+                let rules = rules()?;
+                let pool = connect(&url).await?;
+                let snapshot = indexed(&pool).await?;
+                calibrate(&pool, &snapshot, &rules, &rule).await
+            })?),
             Action::Evaluate {
                 corpus,
                 branch,

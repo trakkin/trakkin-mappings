@@ -167,7 +167,46 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         );
     }
     assert_eq!(evaluation["mappings"]["structure"], 4);
+    let calibration = cli(&["discovery", "calibrate", "match"]);
+    assert!(
+        calibration["positives"].as_u64().unwrap() < 3,
+        "{calibration}"
+    );
+    assert!(
+        calibration["excluded_self_labels"]
+            .as_u64()
+            .unwrap_or_default()
+            > 0
+    );
     assert!(evaluation["identifier_recovery"].is_object());
+    let reserved = tempfile::tempdir().unwrap();
+    fs::create_dir(reserved.path().join("discovery")).unwrap();
+    fs::copy(
+        rules().join("discovery/rules.toml"),
+        reserved.path().join("discovery/rules.toml"),
+    )
+    .unwrap();
+    fs::write(
+        reserved.path().join("discovery/audit.toml"),
+        r#"[[audit]]
+rule = "match"
+mapping = "co.anilist://media/1 <=> net.myanimelist://anime/2"
+verdict = "uncertain"
+"#,
+    )
+    .unwrap();
+    let withheld = success(
+        RUNNER
+            .command()
+            .current_dir(reserved.path())
+            .env("TRAKKIN_MAPPINGS_RULES", "discovery")
+            .args(["discovery", "calibrate", "match", "--database-url", url])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(withheld["audit_uncertain"], 1);
+    assert_eq!(withheld["withheld_candidates"], 3, "{withheld}");
+    assert_eq!(withheld["positives"], 0);
     assert_eq!(cli(&["discovery", "propose"])["add"], 0);
     let empty = runtime
         .block_on(store.list(

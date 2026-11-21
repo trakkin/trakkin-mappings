@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc, time::Instant};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use futures_util::future::BoxFuture;
 use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use trakkin_mappings_corpus::{Commit, Corpus, PatchLimits, Snapshot};
@@ -17,8 +17,9 @@ use crate::{
     report::{Outcome, Report, RuleCheck},
     rules::{
         RuleSet, Strategy,
+        calibrate::{self, Calibration},
         engine::{self, RuleRun},
-        examples,
+        examples, score,
     },
     select::{self, Context, Selection},
     semantics::Engine,
@@ -274,6 +275,38 @@ pub async fn check_rules(
             .collect(),
         examples: examples::check_examples(ruleset, &catalog, &runs),
     })
+}
+
+pub async fn calibrate(
+    pool: &PgPool,
+    snapshot: &Snapshot,
+    ruleset: &RuleSet,
+    name: &str,
+) -> Result<Calibration> {
+    let rule = ruleset
+        .rules
+        .iter()
+        .find(|rule| rule.name.as_str() == name)
+        .with_context(|| format!("no rule named {name}"))?;
+    let model = rule
+        .score
+        .as_ref()
+        .with_context(|| format!("rule {name} is not scored"))?;
+    let mut conn = pool.acquire().await?;
+    let mut tx = snapshot_transaction(&mut conn).await?;
+    let catalog =
+        Catalog::load(&mut tx, &namespaces(snapshot), &classes(snapshot), &|_| {}).await?;
+    engine::prepare(&mut tx, ruleset, &catalog).await?;
+    let rows = engine::fetch(&mut tx, rule, &catalog)
+        .await?
+        .into_iter()
+        .map(|(pair, features)| (pair, features.unwrap_or_default()))
+        .collect();
+    let scored = score::featurize(&mut tx, model, rows).await?;
+    tx.commit().await?;
+    Ok(calibrate::calibrate(
+        &rule.name, model, scored, snapshot, &catalog, ruleset,
+    ))
 }
 
 pub async fn evaluate(

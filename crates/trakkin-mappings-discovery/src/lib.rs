@@ -25,9 +25,10 @@ pub use patch::{Action, Change, Proof};
 pub use report::{Accepted, Report, RuleCheck};
 pub use rules::{
     ENGINE, Example, Expectation, Model, Rule, RuleSet, Score, Strategy, Tier,
+    calibrate::{Calibration, Threshold},
     examples::{ExampleOutcome, Observed},
 };
-pub use run::{Options, Progress, Sink, Stage, check_rules, evaluate, run};
+pub use run::{Options, Progress, Sink, Stage, calibrate, check_rules, evaluate, run};
 pub use verify::{Verification, verify};
 
 use anyhow::Result;

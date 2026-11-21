@@ -1,4 +1,5 @@
 pub(crate) mod audit;
+pub(crate) mod calibrate;
 pub(crate) mod engine;
 pub(crate) mod examples;
 pub(crate) mod score;

@@ -60,7 +60,11 @@ pub(crate) async fn run_rules(
     Ok(runs)
 }
 
-async fn prepare(conn: &mut PgConnection, ruleset: &RuleSet, catalog: &Catalog) -> Result<()> {
+pub(crate) async fn prepare(
+    conn: &mut PgConnection,
+    ruleset: &RuleSet,
+    catalog: &Catalog,
+) -> Result<()> {
     set_local(conn, "trakkin.as_of", &ruleset.as_of.to_string()).await?;
     set_local(
         conn,
@@ -131,7 +135,11 @@ async fn run_rule(conn: &mut PgConnection, rule: Arc<Rule>, catalog: &Catalog) -
     })
 }
 
-async fn fetch(conn: &mut PgConnection, rule: &Rule, catalog: &Catalog) -> Result<Vec<Fetched>> {
+pub(crate) async fn fetch(
+    conn: &mut PgConnection,
+    rule: &Rule,
+    catalog: &Catalog,
+) -> Result<Vec<Fetched>> {
     set_timeout(conn, rule).await?;
     let (tier, features) = if rule.score.is_some() {
         ("NULL::text", "features::jsonb")
