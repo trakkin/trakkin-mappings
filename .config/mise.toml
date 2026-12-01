@@ -21,7 +21,7 @@ CARGO_TARGET_DIR = "{{config_root}}/target"
 "aqua:pnpm/pnpm" = "12.8.1"
 "aqua:quarylabs/sqruff" = "0.38.0"
 "cargo:cargo-edit" = "0.13.13"
-"conda:postgresql" = "18.6"
+"conda:postgresql" = "18.7"
 "core:node" = "26.10.0"
 "core:rust" = { version = "1.97.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
 "github:skyf0l/sqlx-sqruff" = "1.0.0"
