@@ -1,6 +1,6 @@
 use sqlx::{Postgres, QueryBuilder};
 use trakkin_mappings_language::Digest;
-use trakkin_mappings_source::storage::native_search::push_text_match;
+use trakkin_mappings_source::storage::filters::push_text_match;
 
 use super::REFERENCE_JOIN;
 

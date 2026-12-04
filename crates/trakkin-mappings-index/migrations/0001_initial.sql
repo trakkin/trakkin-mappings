@@ -46,15 +46,25 @@ CREATE TABLE corpus.assertion (
     left_sources TEXT [] NOT NULL,
     right_sources TEXT [] NOT NULL,
     shapes TEXT [] NOT NULL,
+    targets TEXT [] NOT NULL,
     PRIMARY KEY (generation, id)
 );
 
 CREATE INDEX assertion_path ON corpus.assertion (generation, path);
 CREATE INDEX assertion_meaning ON corpus.assertion (generation, meaning, id);
 CREATE INDEX assertion_operator ON corpus.assertion (generation, operator, id);
+CREATE INDEX assertion_mode ON corpus.assertion (generation, mode, id);
 CREATE INDEX assertion_statement ON corpus.assertion USING gin (
     statement_terms
 );
+CREATE INDEX assertion_left_sources ON corpus.assertion USING gin (
+    left_sources
+);
+CREATE INDEX assertion_right_sources ON corpus.assertion USING gin (
+    right_sources
+);
+CREATE INDEX assertion_shapes ON corpus.assertion USING gin (shapes);
+CREATE INDEX assertion_targets ON corpus.assertion USING gin (targets);
 
 CREATE TABLE corpus.native_reference (
     generation BIGINT NOT NULL,

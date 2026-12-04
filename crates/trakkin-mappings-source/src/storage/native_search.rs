@@ -1,36 +1,65 @@
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, QueryBuilder};
+use sift_query::{FilterOnly, SearchEntity};
 use trakkin_mappings_language::NativeRef;
 
-use super::catalog::NativePage;
+use super::{
+    catalog::NativePage,
+    filters::{Field, Filters, PageQuery, push_text_match},
+};
 use crate::projection::observation_key;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SearchCursor(pub String, pub String);
 
+#[derive(SearchEntity)]
+#[search_entity(
+    from = "candidates",
+    stable_order = "namespace:asc,key:asc",
+    max_page_size = 101
+)]
+#[allow(dead_code)]
+struct NativeRow {
+    #[search_field(filterable = false)]
+    document: Vec<u8>,
+    #[search_field(filterable = false)]
+    hash: Vec<u8>,
+    #[search_field(name = "namespace", sortable, operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
+    source: String,
+    #[search_field(sortable, filterable = false)]
+    key: String,
+    #[sqlx(skip)]
+    #[search_field(operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
+    domain: FilterOnly<String>,
+    #[sqlx(skip)]
+    #[search_field(name = "id", operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
+    native_id: FilterOnly<String>,
+    #[search_field(operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
+    reference: String,
+    #[sqlx(skip)]
+    #[search_field(column = "media_class", operators = [Eq, Ne, InList, NotIn])]
+    medium: FilterOnly<String>,
+    #[sqlx(skip)]
+    #[search_field(column = "display_title", operators = [Eq, Ne, Contain, OrLike, InList, NotIn, NotNull, IsNull])]
+    title: FilterOnly<String>,
+}
+
 pub struct NativeSearch<'a> {
     term: &'a str,
     namespace: Option<&'a str>,
+    filters: Filters,
 }
 
-pub fn search_term(text: &str) -> Result<&str, &'static str> {
-    if text.len() > 2048 || text.contains('\0') {
-        return Err("Search is too long or contains an invalid character.");
-    }
-    Ok(text.trim())
-}
-
-pub fn push_text_match(sql: &mut QueryBuilder<Postgres>, column: &'static str, term: &str) {
-    sql.push(column)
-        .push(
-            r#" @@ (
-                SELECT string_agg(
-                    '''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || ''':*', ' & '
-                )::tsquery
-                FROM unnest(to_tsvector('simple', "#,
-        )
-        .push_bind(term)
-        .push(")))");
+pub fn fields(sources: &[String]) -> Vec<Field> {
+    use NativeRowFields as F;
+    vec![
+        Field::column(F::TITLE, "Catalog", "Title"),
+        Field::column(F::MEDIUM, "Catalog", "Medium")
+            .choices(&[("video", "Video"), ("print", "Print")]),
+        Field::column(F::SOURCE, "Identifiers", "Namespace").suggestions(sources),
+        Field::column(F::NATIVE_ID, "Identifiers", "Native ID"),
+        Field::column(F::REFERENCE, "Identifiers", "Reference"),
+        Field::column(F::DOMAIN, "Identifiers", "Domain"),
+    ]
 }
 
 impl<'a> NativeSearch<'a> {
@@ -38,7 +67,13 @@ impl<'a> NativeSearch<'a> {
         Self {
             term,
             namespace: None,
+            filters: Filters::default(),
         }
+    }
+
+    pub fn with_filters(mut self, filters: Filters) -> Self {
+        self.filters = filters;
+        self
     }
 
     pub fn in_namespace(mut self, namespace: &'a str) -> Self {
@@ -47,18 +82,19 @@ impl<'a> NativeSearch<'a> {
     }
 
     pub(super) fn is_unfiltered(&self) -> bool {
-        self.term.is_empty() && self.namespace.is_none()
+        self.term.is_empty() && self.namespace.is_none() && self.filters.is_empty()
     }
 
     pub(super) fn page_query(
         &self,
         after: Option<&SearchCursor>,
         limit: u32,
-    ) -> QueryBuilder<Postgres> {
-        let mut sql = QueryBuilder::new(
-            "SELECT p.document, p.hash, p.source, p.key
-             FROM ingestion.current_native p WHERE TRUE",
-        );
+    ) -> Result<PageQuery, String> {
+        let mut page = self
+            .filters
+            .page::<NativeRow>(limit.clamp(1, NativePage::MAX_SIZE) + 1)?;
+        let sql = &mut page.scope;
+        sql.push("SELECT p.* FROM ingestion.current_native p WHERE TRUE");
         if let Some(after) = after {
             sql.push(" AND (p.source,p.key) > (")
                 .push_bind(&after.0)
@@ -80,10 +116,8 @@ impl<'a> NativeSearch<'a> {
             }
         } else if !self.term.is_empty() {
             sql.push(" AND ");
-            push_text_match(&mut sql, "p.search_terms", self.term);
+            push_text_match(sql, "p.search_terms", self.term);
         }
-        sql.push(" ORDER BY p.source, p.key LIMIT ")
-            .push_bind(i64::from(limit.clamp(1, NativePage::MAX_SIZE)) + 1);
-        sql
+        Ok(page)
     }
 }

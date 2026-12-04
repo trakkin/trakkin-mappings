@@ -35,10 +35,10 @@ async fn seed(pool: &PgPool, count: i32) {
     sqlx::raw_sql(r#"
 INSERT INTO corpus.assertion (
     generation, id, record_token, meaning, path, source, payload, statement, authored_statement,
-    operator, mode, left_sources, right_sources, shapes
+    operator, mode, left_sources, right_sources, shapes, targets
 )
 SELECT 1, id, '', '', '', '', '', CASE WHEN i = 4 THEN 'sparse' ELSE '' END,
-       'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{a}', '{b}', '{direct}'
+       'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{a}', '{b}', '{direct}', '{}'
 FROM fixture;
 INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
 INSERT INTO ingestion.payloads (source, hash, raw_size, payload)
@@ -58,7 +58,7 @@ FROM ingestion.sources CROSS JOIN fixture;
 INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole)
 SELECT 1, id, reference, 'sha256:' || encode(sha256(convert_to(reference, 'UTF8')), 'hex'),
        '', 'sha256:' || encode(sha256(convert_to(i::text, 'UTF8')), 'hex'),
-       i % 3 <> 1, i % 2 = 0
+       NOT (source = 'b' AND i = 4), i % 2 = 0
 FROM fixture JOIN ingestion.native_projection USING (key);
 INSERT INTO corpus.native_reference (
     generation, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole, id

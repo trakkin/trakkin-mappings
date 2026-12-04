@@ -1,5 +1,6 @@
 pub mod catalog;
 mod documents;
+pub mod filters;
 mod indexer;
 mod inventory;
 #[cfg(any(test, feature = "testing"))]

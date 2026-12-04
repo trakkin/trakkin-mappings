@@ -6,6 +6,7 @@ mod search;
 pub use compact::Projection;
 pub use error::{Error, Result};
 pub use read::{Browse, BrowsePage, BrowseRow, MappingCounts, MappingCoverage};
+pub use search::mapping_fields;
 
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_corpus::{Agreement, Commit, Evaluated, Location, indexed_references};
@@ -483,7 +484,7 @@ impl Index {
     ) -> Result<()> {
         let mut query = QueryBuilder::new(
             "INSERT INTO corpus.assertion (generation, id, record_token, meaning, path, source, payload,
-             statement, authored_statement, operator, mode, left_sources, right_sources, shapes) ",
+             statement, authored_statement, operator, mode, left_sources, right_sources, shapes, targets) ",
         );
         let facets: Vec<_> = rows
             .iter()
@@ -506,7 +507,8 @@ impl Index {
                     .push_bind(facets.mode)
                     .push_bind(&facets.left)
                     .push_bind(&facets.right)
-                    .push_bind(&facets.shapes);
+                    .push_bind(&facets.shapes)
+                    .push_bind(&facets.targets);
             },
         );
         query.build().execute(&mut **transaction).await?;

@@ -1,19 +1,39 @@
 mod text;
 
+use sift_query::{FilterOnly, SearchEntity};
 use sqlx::{Postgres, QueryBuilder, Transaction};
 use trakkin_mappings_language::{Digest, NativeRef};
-use trakkin_mappings_source::storage::native_search::search_term;
+use trakkin_mappings_source::storage::filters::{Field, search_term};
 
 use super::{Browse, BrowseRow, Error, REFERENCE_JOIN, Result, indexed_digest, reference_hash};
 use text::Text;
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, SearchEntity)]
+#[search_entity(from = "candidates", stable_order = "id:asc", max_page_size = 101)]
+#[allow(dead_code)]
 struct Assertion {
+    #[search_field(sortable, operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
     id: String,
+    #[search_field(name = "statement", operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
     authored_statement: String,
+    #[search_field(operators = [Eq, Ne, InList, NotIn])]
     operator: String,
+    #[search_field(operators = [Eq, Ne, InList, NotIn])]
     mode: String,
+    #[search_field(name = "shape", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_il", "tag_ni"])]
     shapes: Vec<String>,
+    #[sqlx(skip)]
+    #[search_field(name = "target", column = "NULLIF(targets, ARRAY[]::text[])", operators = [IsNull, NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
+    targets: FilterOnly<Vec<String>>,
+    #[sqlx(skip)]
+    #[search_field(name = "reference", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
+    endpoint_references: FilterOnly<Vec<String>>,
+    #[sqlx(skip)]
+    #[search_field(name = "leftNamespace", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
+    left_sources: FilterOnly<Vec<String>>,
+    #[sqlx(skip)]
+    #[search_field(name = "rightNamespace", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
+    right_sources: FilterOnly<Vec<String>>,
 }
 
 enum Term<'a> {
@@ -35,6 +55,32 @@ impl TryFrom<Assertion> for BrowseRow {
             shapes: row.shapes,
         })
     }
+}
+
+pub fn mapping_fields(sources: &[String]) -> Vec<Field> {
+    use AssertionFields as F;
+    vec![
+        Field::column(F::ID, "Mapping", "Mapping ID"),
+        Field::column(F::AUTHORED_STATEMENT, "Mapping", "Authored statement"),
+        Field::column(F::OPERATOR, "Mapping", "Mapping operator").choices(&[
+            ("<=>", "Bidirectional match"),
+            ("=>", "Left-to-right match"),
+            ("!<=>", "Bidirectional exclusion"),
+            ("!=>", "Left-to-right exclusion"),
+        ]),
+        Field::column(F::MODE, "Mapping", "Alignment")
+            .choices(&[("collective", "Collective"), ("positional", "Positional")]),
+        Field::column(F::SHAPES, "Mapping", "Shape").choices(&[
+            ("direct", "Direct"),
+            ("structural", "Structural"),
+            ("slice", "Slice"),
+            ("composite", "Composite"),
+        ]),
+        Field::column(F::ENDPOINT_REFERENCES, "Endpoints", "Reference"),
+        Field::column(F::TARGETS, "Endpoints", "Selector target"),
+        Field::column(F::LEFT_SOURCES, "Endpoints", "Left namespace").suggestions(sources),
+        Field::column(F::RIGHT_SOURCES, "Endpoints", "Right namespace").suggestions(sources),
+    ]
 }
 
 impl<'a> Term<'a> {
@@ -77,29 +123,40 @@ impl Browse<'_> {
         sources: &[String],
     ) -> Result<Vec<BrowseRow>> {
         let term = Term::parse(self.query, sources, self.root_only)?;
-        let mut sql = QueryBuilder::new(
-            "SELECT a.id, a.authored_statement, a.operator, a.mode, a.shapes
-             FROM corpus.assertion a WHERE a.generation = ",
-        );
-        sql.push_bind(generation);
-        if let Some(after) = self.after {
-            sql.push(" AND a.id > ").push_bind(after.to_string());
-        }
+        let mut page = self
+            .filters
+            .page::<Assertion>(size)
+            .map_err(Error::Invalid)?;
+        let sql = &mut page.scope;
+        self.push_candidates(sql, generation);
         match &term {
             Term::Empty => (),
             Term::Id(id) => {
                 sql.push(" AND a.id = ").push_bind(id.to_string());
             }
-            Term::Reference(reference) => self.push_reference(&mut sql, generation, reference),
+            Term::Reference(reference) => self.push_reference(sql, generation, reference),
             Term::Text(text) => {
                 sql.push(" AND a.id IN (");
-                text.push_ids(&mut sql, generation);
+                text.push_ids(sql, generation);
                 sql.push(")");
             }
         }
-        sql.push(" ORDER BY a.id LIMIT ").push_bind(i64::from(size));
-        let rows: Vec<Assertion> = sql.build_query_as().fetch_all(&mut **tx).await?;
+        let rows: Vec<Assertion> = page.finish().build_query_as().fetch_all(&mut **tx).await?;
         rows.into_iter().map(BrowseRow::try_from).collect()
+    }
+
+    fn push_candidates(&self, sql: &mut QueryBuilder<Postgres>, generation: i64) {
+        sql.push(
+            "SELECT a.*, ARRAY(
+                SELECT r.reference FROM corpus.native_reference r
+                WHERE r.generation = a.generation AND r.id = a.id AND r.authored
+            ) AS endpoint_references
+            FROM corpus.assertion a WHERE a.generation = ",
+        )
+        .push_bind(generation);
+        if let Some(after) = self.after {
+            sql.push(" AND a.id > ").push_bind(after.to_string());
+        }
     }
 
     fn push_reference(

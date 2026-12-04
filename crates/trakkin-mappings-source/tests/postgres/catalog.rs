@@ -3,8 +3,13 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use trakkin_mappings_source::{
     Mode, SyncOptions,
-    storage::{Update, catalog::Catalog, native_search::NativeSearch},
-    testing::publish,
+    storage::{
+        Update,
+        catalog::Catalog,
+        filters::Filters,
+        native_search::{self, NativeSearch},
+    },
+    testing::{filter_query, publish},
 };
 
 use super::{Fixture, commit, database, inspection_connection, reopen};
@@ -73,10 +78,41 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
         assert_eq!(catalog.search("sky", 10).await.unwrap().len(), 3);
         assert_eq!(catalog.search("Bl sk", 10).await.unwrap().len(), 3);
         assert!(catalog.search("sky blues", 10).await.unwrap().is_empty());
-        let query = NativeSearch::plain("");
+        let fields = native_search::fields(&catalog.sources().await.unwrap());
+        for (field, op, values, expected) in [
+            ("reference", "ol", vec!["test.catalog://*/?"], 2),
+            ("domain", "il", vec!["media", "episode"], 3),
+            ("id", "eq", vec!["1"], 2),
+            ("title", "nl", vec![], 3),
+        ] {
+            let raw = filter_query("all", &[(field, op, &values)]);
+            let query =
+                NativeSearch::plain("sky").with_filters(Filters::parse(&raw, &fields).unwrap());
+            let page = catalog.search_page(&query, None, 10).await.unwrap();
+            assert_eq!(page.records.len(), expected, "{raw}");
+        }
+        let raw = filter_query(
+            "all",
+            &[
+                ("domain", "eq", &["media"]),
+                ("namespace", "eq", &["test.catalog"]),
+            ],
+        );
+        let query = NativeSearch::plain("sky").with_filters(Filters::parse(&raw, &fields).unwrap());
+        let page = catalog.search_page(&query, None, 10).await.unwrap();
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.records[0].reference.as_str(), "test.catalog://media/1");
+        let raw = filter_query(
+            "any",
+            &[
+                ("namespace", "eq", &["test.other"]),
+                ("domain", "eq", &["episode"]),
+            ],
+        );
+        let query = NativeSearch::plain("").with_filters(Filters::parse(&raw, &fields).unwrap());
         let first = catalog.search_page(&query, None, 1).await.unwrap();
         let next = catalog
-            .search_page(&query, Some(first.next.as_ref().unwrap()), 2)
+            .search_page(&query, Some(first.next.as_ref().unwrap()), 1)
             .await
             .unwrap();
         assert_ne!(first.records[0].reference, next.records[0].reference);
@@ -104,14 +140,15 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
                 .iter()
                 .all(|doc| doc.reference.namespace() == source)
         );
-        let reference: String = sqlx::query_scalar(
+        let (reference, native_id): (String, String) = sqlx::query_as(
             "UPDATE ingestion.native_projection SET key = 'media:region:42'
-             WHERE source = 'test.other' RETURNING reference",
+             WHERE source = 'test.other' RETURNING reference, native_id",
         )
         .fetch_one(&mut connection)
         .await
         .unwrap();
         assert_eq!(reference, "test.other://media/region:42");
+        assert_eq!(native_id, "region:42");
     });
     writer.begin().unwrap();
     commit(

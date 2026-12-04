@@ -11,7 +11,10 @@ use trakkin_mappings_index::{Browse, MappingCoverage};
 use trakkin_mappings_language::{Digest, Meaning, NativeRef};
 use trakkin_mappings_source::{
     registry::{Attribution, definition},
-    storage::native_search::{NativeSearch, search_term},
+    storage::{
+        filters::{Filters, Schema},
+        native_search::NativeSearch,
+    },
 };
 
 use crate::{
@@ -21,7 +24,7 @@ use crate::{
     },
     record::parse_record,
     response::{WebError, WebResult, index_error},
-    search::{digest_cursor, native_cursor, page_size},
+    search::{Table, TableSearch, digest_cursor, native_cursor, page_size},
     state::{App, WebState},
 };
 
@@ -39,6 +42,9 @@ pub(crate) struct Search {
     #[serde(default)]
     #[param(required = false)]
     q: String,
+    #[serde(default)]
+    #[param(required = false)]
+    filter: String,
     #[serde(default)]
     #[param(required = false)]
     context: Context,
@@ -59,6 +65,7 @@ pub(crate) struct Search {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Explore {
     context: Context,
+    search_hints: Schema,
     rows: Vec<Row>,
     #[schema(required = true)]
     total: Option<i64>,
@@ -204,6 +211,9 @@ impl Search {
         if !self.q.is_empty() {
             params.push(("q", &self.q));
         }
+        if !self.filter.is_empty() {
+            params.push(("filter", &self.filter));
+        }
         if !self.cursor.is_empty() {
             params.push(("cursor", &self.cursor));
         }
@@ -221,6 +231,7 @@ impl Search {
         visible: Option<&Commit>,
         sources: &[String],
         term: &str,
+        filters: Filters,
         params: &[(&str, &str)],
     ) -> WebResult<Results> {
         let limit = page_size(self.limit);
@@ -234,6 +245,7 @@ impl Search {
                 expected: Some(self.revision.as_ref().unwrap_or(revision)),
                 after: after.as_ref(),
                 query: term,
+                filters,
                 public_sources: sources,
                 ..Default::default()
             };
@@ -257,7 +269,7 @@ impl Search {
                 Err(cause) => return Err(index_error(cause)),
             }
         } else {
-            let query = NativeSearch::plain(term);
+            let query = NativeSearch::plain(term).with_filters(filters);
             let after = native_cursor(&self.cursor)?;
             match app.catalog.search_page(&query, after.as_ref(), limit).await {
                 Ok(page) => {
@@ -299,8 +311,17 @@ async fn page(app: WebState, mut search: Search, id: Option<Digest>) -> WebResul
         search.context = Context::Catalog;
     }
     let mappings = search.context == Context::Mappings;
-    let term = search_term(&search.q).map_err(WebError::bad)?;
-    let sources = app.catalog.sources().await?;
+    let table = if mappings {
+        Table::Mappings
+    } else {
+        Table::Catalog
+    };
+    let TableSearch {
+        sources,
+        term,
+        hints,
+        filters,
+    } = table.search(&app, &search.q, &search.filter).await?;
     let limit = page_size(search.limit).to_string();
     let mut params = search.params(visible.as_ref());
     params.push(("limit", &limit));
@@ -309,9 +330,17 @@ async fn page(app: WebState, mut search: Search, id: Option<Digest>) -> WebResul
         total,
         next,
         error,
-    } = search
-        .results(&app, visible.as_ref(), &sources, term, &params)
-        .await?;
+    } = match filters {
+        Ok(filters) => {
+            search
+                .results(&app, visible.as_ref(), &sources, term, filters, &params)
+                .await?
+        }
+        Err(message) => Results {
+            error: Some(message),
+            ..Results::default()
+        },
+    };
     let coverage = match &visible {
         Some(revision) if !mappings && !rows.is_empty() => {
             let references = rows
@@ -374,7 +403,8 @@ async fn page(app: WebState, mut search: Search, id: Option<Digest>) -> WebResul
     }
     Ok(Json(Explore {
         context: search.context,
-        total: if mappings && term.is_empty() {
+        search_hints: hints,
+        total: if mappings && term.is_empty() && search.filter.is_empty() {
             status.map(|s| s.assertion_count)
         } else {
             total
@@ -598,8 +628,7 @@ mod tests {
             .block_on(async {
                 let pool = sqlx::PgPool::connect(url).await.unwrap();
                 Index::install(&pool).await.unwrap();
-                let public_url =
-                    PublicUrl::parse("https://mappings.trakkin.dev/preview/reader").unwrap();
+                let public_url = PublicUrl::parse("https://mappings.trakkin.dev/preview/reader").unwrap();
                 let app = WebState::new(App::new(pool, url.into(), public_url, None));
                 let get = async |path: &str| {
                     let query = Query::try_from_uri(&path.parse().unwrap()).unwrap();
@@ -624,35 +653,20 @@ mod tests {
                 assert_eq!(catalog["rows"][0]["key"], "example.left://item/1");
                 assert_eq!(catalog["rows"][1]["key"], "example.right://item/1");
                 assert!(catalog["coverage"].is_null());
-                let term = "example.right://item/1";
-                let found = get(&app
-                    .public_url
-                    .href("/", &[("context", "catalog"), ("q", term)]))
-                .await;
-                assert_eq!(found["rows"].as_array().unwrap().len(), 1);
-                assert!(found["total"].is_null());
-                let row = &found["rows"][0];
-                assert!(
-                    row["href"]
-                        .as_str()
-                        .unwrap()
-                        .starts_with("/preview/reader/entity?")
-                );
-                assert!(row["href"].as_str().unwrap().contains("q=example.right"));
-                assert!(
-                    found["back"]
-                        .as_str()
-                        .unwrap()
-                        .starts_with("/preview/reader/?")
-                );
-                assert_eq!(row["content"]["entry"]["reference"], term);
-                sqlx::query(
-                    "UPDATE ingestion.projection_cursor SET rebuilding = TRUE
-                              WHERE source = 'example.left'",
-                )
-                .execute(&app.pool)
-                .await
-                .unwrap();
+                let filter = r#"{"match":"all","filters":[{"field":"namespace","op":"eq","values":["example.right"]}]}"#;
+                let filtered = get(&app.public_url.href("/", &[("context", "catalog"), ("filter", filter)])).await;
+                assert_eq!(filtered["rows"].as_array().unwrap().len(), 1);
+                assert!(filtered["total"].is_null());
+                let row = &filtered["rows"][0];
+                assert!(row["href"].as_str().unwrap().starts_with("/preview/reader/entity?"));
+                assert!(row["href"].as_str().unwrap().contains("filter=%7B"));
+                assert!(filtered["back"].as_str().unwrap().starts_with("/preview/reader/?"));
+                assert_eq!(row["content"]["entry"]["reference"], "example.right://item/1");
+                sqlx::query("UPDATE ingestion.projection_cursor SET rebuilding = TRUE
+                              WHERE source = 'example.left'")
+                    .execute(&app.pool)
+                    .await
+                    .unwrap();
                 assert!(get("/?context=catalog").await["total"].is_null());
             });
     }

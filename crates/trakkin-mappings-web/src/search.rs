@@ -1,10 +1,51 @@
+use trakkin_mappings_index::mapping_fields;
 use trakkin_mappings_language::Digest;
-use trakkin_mappings_source::storage::native_search::SearchCursor;
+use trakkin_mappings_source::storage::{
+    filters::{Filters, Schema, search_term},
+    native_search::{self, SearchCursor},
+};
 
-use crate::response::{WebError, WebResult};
+use crate::{
+    response::{WebError, WebResult},
+    state::App,
+};
+
+pub(crate) enum Table {
+    Catalog,
+    Mappings,
+}
+
+pub(crate) struct TableSearch<'a> {
+    pub term: &'a str,
+    pub sources: Vec<String>,
+    pub hints: Schema,
+    pub filters: Result<Filters, String>,
+}
 
 pub(crate) fn page_size(limit: Option<u32>) -> u32 {
     limit.unwrap_or(35).clamp(1, 100)
+}
+
+impl Table {
+    pub async fn search<'a>(
+        self,
+        app: &App,
+        text: &'a str,
+        raw: &str,
+    ) -> WebResult<TableSearch<'a>> {
+        let term = search_term(text).map_err(WebError::bad)?;
+        let sources = app.catalog.sources().await?;
+        let fields = match self {
+            Self::Catalog => native_search::fields(&sources),
+            Self::Mappings => mapping_fields(&sources),
+        };
+        Ok(TableSearch {
+            term,
+            sources,
+            filters: Filters::parse(raw, &fields),
+            hints: Schema::new(fields),
+        })
+    }
 }
 
 pub(crate) fn native_cursor(raw: &str) -> WebResult<Option<SearchCursor>> {

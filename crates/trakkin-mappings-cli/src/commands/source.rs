@@ -251,7 +251,8 @@ fn search(
 ) -> Result<()> {
     use trakkin_mappings_source::storage::{
         catalog::Catalog,
-        native_search::{NativeSearch, SearchCursor, search_term},
+        filters::search_term,
+        native_search::{NativeSearch, SearchCursor},
     };
     let query = NativeSearch::plain(search_term(query).map_err(anyhow::Error::msg)?)
         .in_namespace(namespace);

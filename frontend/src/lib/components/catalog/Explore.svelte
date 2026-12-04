@@ -41,6 +41,7 @@ function coverage(key: string) {
   >
     <Search
       label={catalog ? "Catalog" : "Mappings"}
+      hints={view.search_hints}
       {base}
     />
   </Tabs.Navigation>

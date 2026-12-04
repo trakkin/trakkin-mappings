@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { SourceSummary } from "$/lib/api/generated/client";
-import { Database, ExternalLink } from "@lucide/svelte";
+import { resolve } from "$app/paths";
+import { ArrowRight, Database, ExternalLink } from "@lucide/svelte";
 import { Chip, MediaArtwork, Panel } from "@trakkin/svelte";
 
 type Props = { source: SourceSummary; indexed: boolean };
@@ -8,15 +9,34 @@ type Props = { source: SourceSummary; indexed: boolean };
 let { source, indexed }: Props = $props();
 
 const name = $derived(source.attribution?.name ?? source.namespace);
+
+function browse(context: "mappings" | "catalog") {
+  const fields = context === "catalog" ? ["namespace"] : ["leftNamespace", "rightNamespace"];
+  const filter = JSON.stringify({
+    match: fields.length > 1 ? "any" : "all",
+    filters: fields.map((field) => ({ field, op: "eq", values: [source.namespace] })),
+  });
+  return resolve("/") + "?" + new URLSearchParams({ context, filter });
+}
 </script>
 
-{#snippet metric(label: string, count: number)}
-  <div class="min-w-0 space-y-1 px-3 @xs:px-5">
+{#snippet metric(label: string, count: number, action: string, href?: string)}
+  <a
+    {href}
+    aria-label={href ? `${action} for ${name}, ${count.toLocaleString()} ${label.toLowerCase()}` : undefined}
+    class={["min-w-0 space-y-1 px-3 @xs:px-5", href && "group hover:text-accent"]}
+  >
     <span class="block text-xl leading-tight font-semibold tracking-tight tabular-nums @xs:text-[1.375rem]"
       >{count.toLocaleString()}</span
     >
-    <span class="text-label text-text-muted">{label}</span>
-  </div>
+    <span class="flex items-center gap-1.5 text-label text-text-muted group-hover:text-inherit">
+      {label}
+      {#if href}<ArrowRight
+          size={13}
+          aria-hidden="true"
+        />{/if}
+    </span>
+  </a>
 {/snippet}
 
 <Panel
@@ -71,9 +91,9 @@ const name = $derived(source.attribution?.name ?? source.namespace);
     </Chip>
   </header>
   <div class={["grid divide-x divide-border-subtle pb-4 @xs:pb-5", indexed && "grid-cols-2"]}>
-    {@render metric("Catalog items", source.items)}
+    {@render metric("Catalog items", source.items, "Browse catalog", source.published ? browse("catalog") : undefined)}
     {#if indexed}
-      {@render metric("Mappings", source.mappings)}
+      {@render metric("Mappings", source.mappings, "Browse mappings", browse("mappings"))}
     {/if}
   </div>
   {#if source.attribution}

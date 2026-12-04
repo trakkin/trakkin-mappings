@@ -236,10 +236,13 @@ CREATE TABLE ingestion.projection_cursor (
 );
 
 CREATE TABLE ingestion.projections (
+    projection_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
     source text NOT NULL,
     key text NOT NULL,
+    domain text GENERATED ALWAYS AS (split_part(key, ':', 1)) STORED,
     revision bigint NOT NULL,
     state text NOT NULL,
+    media_class text,
     display_title text,
     search_terms tsvector NOT NULL,
     fields jsonb NOT NULL,
@@ -263,7 +266,8 @@ $$;
 CREATE VIEW ingestion.native_projection AS
 SELECT
     p.*,
-    ingestion.native_reference(source, key) AS reference
+    ingestion.native_reference(source, key) AS reference,
+    substr(key, strpos(key, ':') + 1) AS native_id
 FROM ingestion.projections p;
 
 CREATE INDEX native_projection_terms ON ingestion.projections USING gin (
@@ -271,6 +275,10 @@ CREATE INDEX native_projection_terms ON ingestion.projections USING gin (
 );
 CREATE INDEX native_projection_ref ON ingestion.projections (
     ingestion.native_reference(source, key)
+);
+CREATE INDEX native_projection_reference_components
+ON ingestion.projections (
+    source, domain, substr(key, strpos(key, ':') + 1)
 );
 
 CREATE TABLE ingestion.item (

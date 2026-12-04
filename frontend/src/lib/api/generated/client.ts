@@ -39,6 +39,14 @@ export interface Agreement {
   url: string;
 }
 
+export type Arity = (typeof Arity)[keyof typeof Arity];
+
+export const Arity = {
+  none: "none",
+  one: "one",
+  list: "list",
+} as const;
+
 export interface Attribution {
   name: string;
   note: string;
@@ -401,6 +409,13 @@ export interface Correspondence {
   warnings: string[];
 }
 
+export interface Description {
+  arity: Arity;
+  hint?: string | null;
+  label: string;
+  suggest: boolean;
+}
+
 export interface DraftItem {
   expected?: string | null;
   findings?: string[];
@@ -448,6 +463,29 @@ export interface Inspector {
   mapping: Correspondence | null;
 }
 
+export interface Field {
+  group: string;
+  label: string;
+  name: string;
+  operators: string[];
+  options: [string, string][];
+  restricted: boolean;
+}
+
+export interface Limits {
+  bytes: number;
+  fields: number;
+  values: number;
+}
+
+export type SearchHintsOperators = { [key: string]: Description };
+
+export interface SearchHints {
+  fields: Field[];
+  limits: Limits;
+  operators: SearchHintsOperators;
+}
+
 export interface Explore {
   back: string;
   context: Context;
@@ -456,6 +494,7 @@ export interface Explore {
   inspector: Inspector;
   next: string | null;
   rows: Row[];
+  search_hints: SearchHints;
   selected: string;
   total: number | null;
   visible: string | null;
@@ -744,6 +783,7 @@ export type GetQueueParams = {
 
 export type GetEntityParams = {
   q?: string;
+  filter?: string;
   context?: Context;
   cursor?: string;
   revision?: string;
@@ -755,6 +795,7 @@ export type GetEntityParams = {
 
 export type ExploreParams = {
   q?: string;
+  filter?: string;
   context?: Context;
   cursor?: string;
   revision?: string;
@@ -766,6 +807,7 @@ export type ExploreParams = {
 
 export type GetMappingParams = {
   q?: string;
+  filter?: string;
   context?: Context;
   cursor?: string;
   revision?: string;

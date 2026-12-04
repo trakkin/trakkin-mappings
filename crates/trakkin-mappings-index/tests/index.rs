@@ -7,8 +7,9 @@ use trakkin_mappings_corpus::{
     Agreement, Corpus, Error,
     testing::{MANIFEST, Repository},
 };
-use trakkin_mappings_index::{Browse, Index, MappingCoverage};
+use trakkin_mappings_index::{Browse, Index, MappingCoverage, mapping_fields};
 use trakkin_mappings_language::{Digest, contradicts, evaluate, parse};
+use trakkin_mappings_source::{storage::filters::Filters, testing::filter_query};
 
 const A: &str = "a://1 <=> b://1\n";
 const B: &str = "a://2 => b://2\n";
@@ -186,19 +187,92 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
             .unwrap();
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].source, A.trim_end());
-        for (query, count) in [("b://2", 0), (A, 1)] {
+        let fields = mapping_fields(&[]);
+        for (query, filters, count) in [
+            (
+                "",
+                filter_query(
+                    "all",
+                    &[
+                        ("leftNamespace", "eq", &["a"]),
+                        ("rightNamespace", "eq", &["b"]),
+                    ],
+                ),
+                1,
+            ),
+            (
+                "",
+                filter_query(
+                    "all",
+                    &[
+                        ("statement", "ct", &["a://1"]),
+                        ("leftNamespace", "ni", &["b", "c"]),
+                    ],
+                ),
+                1,
+            ),
+            (
+                "a://1",
+                filter_query("all", &[("shape", "il", &["direct", "slice"])]),
+                1,
+            ),
+            (
+                "",
+                filter_query(
+                    "all",
+                    &[("rightNamespace", "eq", &["a"]), ("target", "nl", &[])],
+                ),
+                0,
+            ),
+            (
+                "",
+                filter_query(
+                    "any",
+                    &[
+                        ("rightNamespace", "eq", &["a"]),
+                        ("statement", "ol", &["a://?*"]),
+                    ],
+                ),
+                1,
+            ),
+            (
+                "b://2",
+                filter_query(
+                    "any",
+                    &[("leftNamespace", "ol", &["a*"]), ("target", "nl", &[])],
+                ),
+                0,
+            ),
+            (
+                "",
+                filter_query("all", &[("reference", "ol", &["a://?"])]),
+                1,
+            ),
+            (
+                "",
+                filter_query("all", &[("reference", "ol", &["a://*b://*"])]),
+                0,
+            ),
+            (
+                "",
+                filter_query("all", &[("reference", "ni", &["b://1", "b://2"])]),
+                0,
+            ),
+            (A, String::new(), 1),
+        ] {
             let page = index
                 .browse(
                     &Browse {
                         expected: Some(&first),
                         query,
+                        filters: Filters::parse(&filters, &fields).unwrap(),
                         ..Browse::default()
                     },
                     10,
                 )
                 .await
                 .unwrap();
-            assert_eq!(page.rows.len(), count, "{query}");
+            assert_eq!(page.rows.len(), count, "{query} {filters}");
         }
         let detail = index.get(&id(A), Some(&first)).await.unwrap().1.unwrap();
         assert_eq!(

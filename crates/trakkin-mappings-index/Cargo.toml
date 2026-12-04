@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+sift-query.workspace = true
 sqlx = { workspace = true, features = ["json", "macros", "migrate", "runtime-tokio", "sqlx-toml"] }
 thiserror.workspace = true
 trakkin-mappings-corpus.workspace = true

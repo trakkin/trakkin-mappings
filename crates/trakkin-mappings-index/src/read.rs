@@ -6,7 +6,7 @@ use trakkin_mappings_language::{
     Alignment, Composition, Digest, Domain, EVALUATION_REVISION, Expression, Meaning, NativeRef,
     Polarity, resolve,
 };
-use trakkin_mappings_source::storage::catalog;
+use trakkin_mappings_source::storage::{catalog, filters::Filters};
 
 use super::{Index, indexed_digest, reference_hash};
 use crate::{Commit, Error, Evaluated, Result};
@@ -30,6 +30,7 @@ pub struct Browse<'a> {
     pub expected: Option<&'a Commit>,
     pub after: Option<&'a Digest>,
     pub query: &'a str,
+    pub filters: Filters,
     pub root_only: bool,
     pub public_sources: &'a [String],
 }
@@ -53,6 +54,7 @@ pub(super) struct Facets<'a> {
     pub left: Vec<&'a str>,
     pub right: Vec<&'a str>,
     pub shapes: Vec<&'static str>,
+    pub targets: Vec<&'a str>,
     pub roots: BTreeSet<&'a NativeRef>,
     pub whole: BTreeSet<&'a NativeRef>,
 }
@@ -329,6 +331,12 @@ impl<'a> Facets<'a> {
             left: sources(&statement.left),
             right: sources(&statement.right),
             shapes,
+            targets: statement
+                .selections()
+                .filter_map(|s| s.selector.as_ref().map(|s| s.target.as_str()))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
             roots: statement.selections().map(|s| &s.root).collect(),
             whole: meaning
                 .left

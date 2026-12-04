@@ -2,10 +2,13 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use trakkin_mappings_language::NativeRef;
 
-use super::native_search::{NativeSearch, SearchCursor, search_term};
+use super::{
+    filters::{PageQuery, search_term},
+    native_search::{NativeSearch, SearchCursor},
+};
 use crate::{
     projection::{Link, Released, State, domains, observation_key, public_https_url},
     registry::{definition, registered},
@@ -87,11 +90,11 @@ impl NativePage {
     pub(super) const MAX_SIZE: u32 = 100;
 
     async fn fetch(
-        mut query: QueryBuilder<Postgres>,
+        page: PageQuery,
         connection: &mut PgConnection,
         limit: u32,
     ) -> Result<Self, sqlx::Error> {
-        let rows: Vec<NativeHit> = query.build_query_as().fetch_all(connection).await?;
+        let rows: Vec<NativeHit> = page.finish().build_query_as().fetch_all(connection).await?;
         let limit = limit.clamp(1, Self::MAX_SIZE) as usize;
         let next = (rows.len() > limit).then(|| {
             let hit = &rows[limit - 1];
@@ -282,8 +285,8 @@ impl Catalog {
         anyhow::ensure!((1..=100).contains(&limit), "invalid native search limit");
         let mut tx = self.read_with_timeout("15s").await?;
         let page = if installed(&mut tx).await? {
-            let mut page =
-                NativePage::fetch(query.page_query(after, limit), &mut tx, limit).await?;
+            let page = query.page_query(after, limit).map_err(anyhow::Error::msg)?;
+            let mut page = NativePage::fetch(page, &mut tx, limit).await?;
             if query.is_unfiltered() {
                 page.total = sqlx::query_scalar(
                     "SELECT

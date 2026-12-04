@@ -13,6 +13,7 @@ use aws_lc_rs::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use trakkin_mappings_source::testing::filter_query;
 
 use super::rules;
 use crate::RUNNER;
@@ -169,15 +170,16 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
         assert!(!cookie.contains("Domain="));
     }
 
-    pub(super) async fn check_search(&self) {
-        for context in ["mappings", "catalog"] {
-            let page = self
-                .page(
-                    "/explore",
-                    &[("context", context), ("q", "co.anilist://anime/9999")],
-                )
-                .await;
-            assert_eq!(page["rows"], json!([]), "{context}");
+    pub(super) async fn check_filters(&self) {
+        let filter = filter_query("all", &[("reference", "eq", &["co.anilist://anime/9999"])]);
+        for (path, field) in [
+            ("/explore?context=mappings", "Mapping operator"),
+            ("/explore?context=catalog", "Native ID"),
+        ] {
+            let page = self.page(path, &[("filter", &filter)]).await;
+            let fields = page["search_hints"]["fields"].as_array().unwrap();
+            assert!(fields.iter().any(|item| item["label"] == field), "{path}");
+            assert_eq!(page["rows"], json!([]), "{path}");
             assert!(page["error"].is_null());
         }
     }

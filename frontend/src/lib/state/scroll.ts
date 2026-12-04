@@ -20,7 +20,7 @@ export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url
       ? ["preview", "file", "submitted", "page", "cursor"]
       : section === "/contribute"
         ? ["cursor"]
-        : ["context", "q", "cursor"];
+        : ["context", "q", "filter", "cursor"];
   const values = keys.map((key) => {
     const value = searchParams.get(key);
     if (key === "context") return value ?? (route.id === "/entity" ? "catalog" : "mappings");

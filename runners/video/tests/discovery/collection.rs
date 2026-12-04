@@ -332,7 +332,7 @@ verdict = "uncertain"
         .unwrap();
     let web = runtime.block_on(ReviewServer::start(url, &pool, false));
     runtime.block_on(web.check_login());
-    runtime.block_on(web.check_search());
+    runtime.block_on(web.check_filters());
     for demotion in demotions {
         assert!(demotion["previous"].is_string());
         let proposal = suggestions

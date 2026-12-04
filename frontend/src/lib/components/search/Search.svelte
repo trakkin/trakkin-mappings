@@ -1,37 +1,67 @@
 <script lang="ts">
+import type { SearchHints } from "$/lib/api/generated/client";
+import { helpText, prompt, suggestions } from "$/lib/components/search/filter-editor";
+import {
+  editValue,
+  encode,
+  label,
+  readSchema,
+  restore,
+  type Field,
+  type Filter,
+  type Mode,
+} from "$/lib/components/search/filters";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { Search } from "@lucide/svelte";
-import { IconButton, TextInput } from "@trakkin/svelte";
+import { BookOpen, GitCompareArrows, Hash, Link2, type LucideIcon } from "@lucide/svelte";
+import { FilterSearch, type FilterEditor } from "@trakkin/svelte";
 
-type Props = { base: string; label: string };
-let { base, label }: Props = $props();
+type Props = { hints: SearchHints; base: string; label: string };
+let { hints, base, label: searchLabel }: Props = $props();
 
+const schema = $derived(readSchema(hints));
+const saved = $derived(restore(page.url.searchParams.get("filter") ?? "", schema));
+const filters = $derived(saved?.filters ?? []);
 let term = $derived(page.url.searchParams.get("q") ?? "");
+const icons: Record<string, LucideIcon> = {
+  Catalog: BookOpen,
+  Identifiers: Hash,
+  Mapping: GitCompareArrows,
+  Endpoints: Link2,
+};
+const editor: FilterEditor<Field> = {
+  icon: (group) => icons[group],
+  suggestions: (fields, step, input) =>
+    suggestions(
+      fields.filter((field) => !filters.some((item) => item.field.name === field.name)),
+      step,
+      input,
+    ).slice(0, 60),
+  filterLabel: label,
+  editInput: editValue,
+  placeholder: prompt,
+  helpText,
+};
 
-function submit(event: SubmitEvent) {
-  event.preventDefault();
+function apply(items: Filter[] = filters, mode: Mode = saved?.match ?? "all") {
   const url = new URL(base, page.url);
   if (term) url.searchParams.set("q", term);
+  const encoded = encode(items, mode, schema.limits);
+  if (encoded) url.searchParams.set("filter", encoded);
   void goto(url, { keepFocus: true });
 }
 </script>
 
-<form
-  role="search"
-  aria-label={`${label} search`}
-  class="flex min-w-0 items-center gap-1.5"
-  onsubmit={submit}
->
-  <TextInput
-    aria-label={`Search ${label.toLowerCase()}`}
-    placeholder="Title or reference"
-    autocomplete="off"
-    bind:value={term}
-  />
-  <IconButton
-    type="submit"
-    icon={Search}
-    label="Run search"
-  />
-</form>
+<FilterSearch
+  label={searchLabel}
+  submitLabel="Run search"
+  placeholder="Title or reference"
+  text={term}
+  {editor}
+  fields={schema.fields}
+  match={saved?.match ?? "all"}
+  filters={saved?.filters ?? null}
+  oninput={(value) => (term = value)}
+  onsubmit={() => apply()}
+  onfilter={apply}
+/>

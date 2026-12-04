@@ -20,7 +20,7 @@ use trakkin_mappings_language::{
 };
 use trakkin_mappings_source::{
     projection::{alignment, domains},
-    storage::{native_search::search_term, with_observations},
+    storage::{filters::search_term, with_observations},
 };
 
 use self::{
