@@ -29,6 +29,7 @@ pub enum MappingCoverage {
 pub struct Browse<'a> {
     pub expected: Option<&'a Commit>,
     pub after: Option<&'a Digest>,
+    pub descending: bool,
     pub query: &'a str,
     pub filters: Filters,
     pub root_only: bool,

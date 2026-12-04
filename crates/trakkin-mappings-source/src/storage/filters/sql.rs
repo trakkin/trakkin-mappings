@@ -27,6 +27,12 @@ const TAGS: &[(&str, ValueType, &str)] = &[
 
 static POLICY: LazyLock<QueryPolicy> = LazyLock::new(policy);
 
+#[derive(Clone)]
+pub(super) struct Select {
+    args: PgArguments,
+    sql: Arc<str>,
+}
+
 pub struct PageQuery {
     pub scope: QueryBuilder<Postgres>,
     select: Arc<str>,
@@ -49,6 +55,15 @@ fn policy() -> QueryPolicy {
     policy
 }
 
+impl Select {
+    pub fn page(self) -> PageQuery {
+        PageQuery {
+            scope: QueryBuilder::with_arguments("WITH candidates AS (", self.args),
+            select: self.sql,
+        }
+    }
+}
+
 impl PageQuery {
     pub fn finish(mut self) -> QueryBuilder<Postgres> {
         self.scope.push(") ").push(self.select.as_ref());
@@ -57,9 +72,20 @@ impl PageQuery {
 }
 
 impl Filters {
-    pub fn page<E: SearchEntity>(&self, size: u32) -> Result<PageQuery, String> {
+    pub(crate) fn page<E: SearchEntity>(&self, size: u32) -> Result<PageQuery, String> {
+        self.select::<E>(size, false).map(Select::page)
+    }
+
+    pub(super) fn select<E: SearchEntity>(
+        &self,
+        size: u32,
+        descending: bool,
+    ) -> Result<Select, String> {
         let mut entries = self.entries.clone();
         entries.push(("size".into(), size.to_string()));
+        if descending {
+            entries.push(("orderBy".into(), "id:desc".into()));
+        }
         let raw = RawParams::from_entries(entries, POLICY.limits()).map_err(invalid)?;
         let query = ParamParser::new(&POLICY)
             .and_then(|parser| parser.parse::<E>(&raw))
@@ -89,9 +115,9 @@ impl Filters {
             }
             .map_err(invalid)?;
         }
-        Ok(PageQuery {
-            scope: QueryBuilder::with_arguments("WITH candidates AS (", args),
-            select: rendered.sql,
+        Ok(Select {
+            args,
+            sql: rendered.sql,
         })
     }
 }

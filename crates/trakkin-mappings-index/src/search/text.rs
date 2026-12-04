@@ -21,6 +21,30 @@ impl<'a> Text<'a> {
         }
     }
 
+    pub fn push_check(&self, sql: &mut QueryBuilder<Postgres>) {
+        sql.push(" AND (");
+        if !self.root_only {
+            self.push_statement(sql);
+            sql.push(" OR ");
+        }
+        sql.push(
+            "EXISTS (SELECT 1 FROM corpus.native_reference r
+            WHERE r.generation = a.generation AND r.id = a.id",
+        );
+        self.restrict_roots(sql);
+        sql.push(" AND (");
+        self.push_key(sql);
+        if !self.sources.is_empty() {
+            sql.push(
+                " OR EXISTS (SELECT 1 FROM ingestion.current_native p
+                WHERE p.reference = r.reference AND ",
+            );
+            self.push_title(sql);
+            sql.push(" OFFSET 0)");
+        }
+        sql.push(") OFFSET 0))");
+    }
+
     pub fn push_ids(&self, sql: &mut QueryBuilder<Postgres>, generation: i64) {
         sql.push("SELECT r.id FROM corpus.native_reference r WHERE r.generation = ")
             .push_bind(generation);

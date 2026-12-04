@@ -9,6 +9,14 @@ fn id(number: u32) -> Digest {
     format!("sha256:{number:064x}").parse().unwrap()
 }
 
+fn payload(operator: &str, suffix: &str) -> String {
+    let text = format!("# fixture\na://media/number{suffix} {operator} b://media/number{suffix}");
+    let record = trakkin_mappings_language::parse_record(&text, Default::default()).unwrap();
+    trakkin_mappings_language::evaluate(&record, &mut Default::default())
+        .unwrap()
+        .canonical_json()
+}
+
 async fn seed(pool: &PgPool, count: i32) {
     trakkin_mappings_source::storage::install(pool)
         .await
@@ -37,7 +45,7 @@ INSERT INTO corpus.assertion (
     generation, id, record_token, meaning, path, source, payload, statement, authored_statement,
     operator, mode, left_sources, right_sources, shapes, targets
 )
-SELECT 1, id, '', '', '', '', '', CASE WHEN i = 4 THEN 'sparse' ELSE '' END,
+SELECT 1, id, '', '', '', '', '', CASE WHEN i = 2049 THEN 'sparse' ELSE '' END,
        'a://media/' || i || ' <=> b://media/' || i, '<=>', 'collective', '{a}', '{b}', '{direct}', '{}'
 FROM fixture;
 INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
@@ -52,13 +60,13 @@ SELECT source, key, 1,
            'revision', 1,
            'state', 'present'
        )::text, 'UTF8'),
-       'present', strip(to_tsvector('simple', CASE WHEN i IN (2, 4, 6) THEN 'common sparse' ELSE 'common' END)),
+       'present', strip(to_tsvector('simple', CASE WHEN i IN (2, 2049, 4097) THEN 'common sparse' ELSE 'common' END)),
        '{}'
 FROM ingestion.sources CROSS JOIN fixture;
 INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole)
 SELECT 1, id, reference, 'sha256:' || encode(sha256(convert_to(reference, 'UTF8')), 'hex'),
        '', 'sha256:' || encode(sha256(convert_to(i::text, 'UTF8')), 'hex'),
-       NOT (source = 'b' AND i = 4), i % 2 = 0
+       NOT (source = 'b' AND i = 2049), i % 2 = 0
 FROM fixture JOIN ingestion.native_projection USING (key);
 INSERT INTO corpus.native_reference (
     generation, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole, id
@@ -66,7 +74,23 @@ INSERT INTO corpus.native_reference (
 SELECT generation, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole,
        (SELECT id FROM fixture WHERE i = 1)
 FROM corpus.native_reference WHERE reference = 'a://media/2';
+ANALYZE corpus.assertion;
+ANALYZE corpus.native_reference;
+ANALYZE ingestion.projections;
+ANALYZE ingestion.records;
 "#).execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "UPDATE corpus.assertion a
+SET
+    payload
+    = replace(CASE WHEN i % 2 = 0 THEN $1 ELSE $2 END, 'number', i::text)
+FROM fixture f WHERE f.id = a.id",
+    )
+    .bind(payload("<=>", ""))
+    .bind(payload("<=>", " :: episode(episode=1)"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -76,26 +100,52 @@ async fn ids(index: &Index, search: Browse<'_>, limit: u32) -> (Vec<Digest>, Opt
 }
 
 #[test]
-fn titles_page_without_duplicate_hits() {
+fn sparse_and_dense_titles_page_in_both_directions_without_duplicate_hits() {
     with_index(async |index, pool| {
-        seed(&pool, 7).await;
+        seed(&pool, 4200).await;
         let sources = ["a".to_owned(), "b".to_owned()];
-        let search = |after| Browse {
-            query: "sparse",
+        for descending in [false, true] {
+            let search = |after| Browse {
+                query: "sparse",
+                public_sources: &sources,
+                descending,
+                after,
+                ..Browse::default()
+            };
+            let (first, next) = ids(&index, search(None), 2).await;
+            let mut expected = [id(1), id(2), id(2049), id(4097)];
+            if descending {
+                expected.reverse();
+            }
+            assert_eq!(first, expected[..2]);
+            assert_eq!(next, Some(expected[1].clone()));
+            assert_eq!(
+                ids(&index, search(next.as_ref()), 2).await,
+                (expected[2..].to_vec(), None)
+            );
+        }
+        let common = Browse {
+            query: "common",
             public_sources: &sources,
-            after,
             ..Browse::default()
         };
-        let (first, next) = ids(&index, search(None), 2).await;
-        assert_eq!(first, [id(1), id(2)]);
-        assert_eq!(next, Some(id(2)));
         assert_eq!(
-            ids(&index, search(next.as_ref()), 2).await,
-            (vec![id(4), id(6)], None)
+            ids(&index, common, 2).await,
+            (vec![id(1), id(2)], Some(id(2)))
+        );
+        let descending = Browse {
+            query: "common",
+            public_sources: &sources,
+            descending: true,
+            ..Browse::default()
+        };
+        assert_eq!(
+            ids(&index, descending, 2).await,
+            (vec![id(4200), id(4199)], Some(id(4199)))
         );
         for (root_only, expected) in [
-            (false, vec![id(2), id(4), id(6)]),
-            (true, vec![id(2), id(6)]),
+            (false, vec![id(2), id(2049), id(4097)]),
+            (true, vec![id(2), id(4097)]),
         ] {
             let search = Browse {
                 query: "sparse",
@@ -109,13 +159,13 @@ fn titles_page_without_duplicate_hits() {
             ids(
                 &index,
                 Browse {
-                    query: "6",
+                    query: "4097",
                     ..Browse::default()
                 },
                 3
             )
             .await,
-            (vec![id(6)], None)
+            (vec![id(4097)], None)
         );
     });
 }

@@ -3,7 +3,7 @@ mod text;
 use sift_query::{FilterOnly, SearchEntity};
 use sqlx::{Postgres, QueryBuilder, Transaction};
 use trakkin_mappings_language::{Digest, NativeRef};
-use trakkin_mappings_source::storage::filters::{Field, search_term};
+use trakkin_mappings_source::storage::filters::{Field, SearchPath, SearchScope, search_term};
 
 use super::{Browse, BrowseRow, Error, REFERENCE_JOIN, Result, indexed_digest, reference_hash};
 use text::Text;
@@ -123,40 +123,52 @@ impl Browse<'_> {
         sources: &[String],
     ) -> Result<Vec<BrowseRow>> {
         let term = Term::parse(self.query, sources, self.root_only)?;
-        let mut page = self
+        let scope = match term {
+            Term::Text(_) => SearchScope::Text,
+            _ => SearchScope::Browse,
+        };
+        let page = self
             .filters
-            .page::<Assertion>(size)
+            .endpoint_page::<Assertion>(size, self.descending)
             .map_err(Error::Invalid)?;
-        let sql = &mut page.scope;
-        self.push_candidates(sql, generation);
-        match &term {
-            Term::Empty => (),
-            Term::Id(id) => {
-                sql.push(" AND a.id = ").push_bind(id.to_string());
-            }
-            Term::Reference(reference) => self.push_reference(sql, generation, reference),
-            Term::Text(text) => {
-                sql.push(" AND a.id IN (");
-                text.push_ids(sql, generation);
-                sql.push(")");
-            }
-        }
-        let rows: Vec<Assertion> = page.finish().build_query_as().fetch_all(&mut **tx).await?;
+        let rows = page
+            .fetch(tx, scope, |sql, path| {
+                self.push_candidates(sql, generation, path);
+                match &term {
+                    Term::Empty => (),
+                    Term::Id(id) => {
+                        sql.push(" AND a.id = ").push_bind(id.to_string());
+                    }
+                    Term::Reference(reference) => self.push_reference(sql, generation, reference),
+                    Term::Text(text) if matches!(path, SearchPath::TextIndex) => {
+                        self.push_ids(sql, |sql| text.push_ids(sql, generation));
+                    }
+                    Term::Text(text) => text.push_check(sql),
+                }
+            })
+            .await?;
         rows.into_iter().map(BrowseRow::try_from).collect()
     }
 
-    fn push_candidates(&self, sql: &mut QueryBuilder<Postgres>, generation: i64) {
+    fn push_candidates(&self, sql: &mut QueryBuilder<Postgres>, generation: i64, path: SearchPath) {
         sql.push(
             "SELECT a.*, ARRAY(
                 SELECT r.reference FROM corpus.native_reference r
                 WHERE r.generation = a.generation AND r.id = a.id AND r.authored
             ) AS endpoint_references
-            FROM corpus.assertion a WHERE a.generation = ",
+            FROM (SELECT * FROM corpus.assertion WHERE generation = ",
         )
         .push_bind(generation);
         if let Some(after) = self.after {
-            sql.push(" AND a.id > ").push_bind(after.to_string());
+            sql.push(if self.descending {
+                " AND id < "
+            } else {
+                " AND id > "
+            })
+            .push_bind(after.to_string());
         }
+        path.push_window(sql);
+        sql.push(") a WHERE TRUE");
     }
 
     fn push_reference(
@@ -175,5 +187,19 @@ impl Browse<'_> {
             sql.push(" AND r.authored");
         }
         sql.push(")");
+    }
+
+    fn push_ids(
+        &self,
+        sql: &mut QueryBuilder<Postgres>,
+        ids: impl FnOnce(&mut QueryBuilder<Postgres>),
+    ) {
+        sql.push(" AND a.id IN (");
+        ids(sql);
+        sql.push(if self.descending {
+            " ORDER BY id DESC)"
+        } else {
+            " ORDER BY id)"
+        });
     }
 }

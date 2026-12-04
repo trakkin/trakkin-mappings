@@ -1,6 +1,8 @@
+mod endpoints;
 mod schema;
 mod sql;
 
+pub use endpoints::{EndpointPage, SearchPath, SearchScope};
 pub use schema::{Field, Schema};
 pub use sql::PageQuery;
 
