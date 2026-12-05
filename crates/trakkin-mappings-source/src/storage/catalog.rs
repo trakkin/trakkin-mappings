@@ -22,7 +22,7 @@ pub struct NativePage {
 }
 
 #[derive(sqlx::FromRow)]
-struct NativeHit {
+pub struct NativeHit {
     document: Vec<u8>,
     hash: Vec<u8>,
     source: String,
@@ -93,14 +93,18 @@ pub struct NativeEntry {
 }
 
 impl NativePage {
-    pub(super) const MAX_SIZE: u32 = 100;
+    pub const MAX_SIZE: u32 = 100;
 
-    async fn fetch(
+    pub async fn fetch(
         page: PageQuery,
         connection: &mut PgConnection,
         limit: u32,
     ) -> Result<Self, sqlx::Error> {
-        let rows: Vec<NativeHit> = page.finish().build_query_as().fetch_all(connection).await?;
+        let rows = page.finish().build_query_as().fetch_all(connection).await?;
+        Self::from_rows(rows, limit)
+    }
+
+    pub fn from_rows(rows: Vec<NativeHit>, limit: u32) -> Result<Self, sqlx::Error> {
         let limit = limit.clamp(1, Self::MAX_SIZE) as usize;
         let next = (rows.len() > limit).then(|| {
             let hit = &rows[limit - 1];

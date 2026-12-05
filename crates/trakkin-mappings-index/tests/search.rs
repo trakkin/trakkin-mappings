@@ -8,6 +8,7 @@ use trakkin_mappings_source::{
     storage::{
         catalog::Catalog,
         filters::{Field, Filters},
+        native_search::NativeSearch,
     },
     testing::filter_query,
 };
@@ -260,6 +261,10 @@ fn metadata_plans_preserve_boolean_logic_and_require_current_endpoints() {
             ..Browse::default()
         };
         assert_eq!(ids(&index, exclude, 1).await, (vec![id(4)], Some(id(4))));
+        let search = NativeSearch::plain("common").with_filters(filters("all", &[long]));
+        let page = index.unmapped_search(None, &search, None, 1).await.unwrap();
+        assert_eq!(page.records[0].reference.as_str(), "b://media/4097");
+        assert!(page.next.is_none());
         sqlx::query(
             "UPDATE ingestion.projections SET revision = 2
              WHERE source = 'b' AND key = 'media:4097'",
@@ -282,5 +287,40 @@ fn metadata_plans_preserve_boolean_logic_and_require_current_endpoints() {
             ..Browse::default()
         };
         assert_eq!(ids(&index, missing, 5).await, (vec![], None));
+    });
+}
+
+#[test]
+fn dense_coverage_skips_whole_matches_but_not_exclusions() {
+    with_index(async |index, pool| {
+        seed(&pool, 250).await;
+        sqlx::query("UPDATE corpus.native_reference SET whole = TRUE")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "
+UPDATE corpus.assertion SET
+    operator = CASE WHEN id = any($1) THEN '!=>' ELSE '<=>' END,
+    payload = replace(
+        CASE WHEN id = any($1) THEN $2 ELSE $3 END,
+        'number', split_part(split_part(authored_statement, ' ', 1), '/', 4)
+    )",
+        )
+        .bind([id(7).to_string(), id(8).to_string()].as_slice())
+        .bind(payload("!=>", ""))
+        .bind(payload("<=>", ""))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let search = NativeSearch::plain("").in_namespace("b");
+        let first = index.unmapped_search(None, &search, None, 1).await.unwrap();
+        assert_eq!(first.records[0].reference.as_str(), "b://media/7");
+        let second = index
+            .unmapped_search(None, &search, first.next.as_ref(), 1)
+            .await
+            .unwrap();
+        assert_eq!(second.records[0].reference.as_str(), "b://media/8");
+        assert!(second.next.is_none());
     });
 }

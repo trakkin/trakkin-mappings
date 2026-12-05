@@ -6,7 +6,11 @@ use trakkin_mappings_language::{
     Alignment, Composition, Digest, Domain, EVALUATION_REVISION, Expression, Interval, Meaning,
     NativeRef, Polarity, resolve,
 };
-use trakkin_mappings_source::storage::{catalog, filters::Filters};
+use trakkin_mappings_source::storage::{
+    catalog::{self, NativeHit, NativePage},
+    filters::Filters,
+    native_search::{NativeSearch, SearchCursor},
+};
 
 use super::{Index, indexed_digest, reference_hash};
 use crate::{Commit, Error, Evaluated, Result};
@@ -61,6 +65,15 @@ pub(super) struct Facets<'a> {
     pub whole: BTreeSet<&'a NativeRef>,
 }
 
+#[derive(sqlx::FromRow)]
+struct Candidate {
+    #[sqlx(flatten)]
+    hit: NativeHit,
+    reference: String,
+    source: String,
+    key: String,
+}
+
 impl Index {
     pub async fn record_sources(&self, ids: &[Digest]) -> Result<BTreeMap<Digest, String>> {
         if ids.is_empty() {
@@ -110,6 +123,32 @@ WHERE
         let mapped = coverage(&mut tx, generation, references).await?;
         tx.commit().await?;
         Ok(mapped)
+    }
+
+    pub async fn unmapped_search(
+        &self,
+        expected: Option<&Commit>,
+        search: &NativeSearch<'_>,
+        after: Option<&SearchCursor>,
+        limit: u32,
+    ) -> Result<NativePage> {
+        let mut tx = self.read_transaction().await?;
+        let snapshot = match expected {
+            Some(revision) => Some(self.capture(&mut tx, Some(revision)).await?),
+            None => self.visible_snapshot(&mut tx).await?,
+        };
+        if !catalog::installed(&mut tx).await? {
+            return Ok(NativePage::default());
+        }
+        let limit = limit.clamp(1, NativePage::MAX_SIZE);
+        let page = if let Some((_, generation)) = snapshot {
+            unmapped_page(&mut tx, search, after, generation, limit).await?
+        } else {
+            let query = search.page_query(after, limit).map_err(Error::Invalid)?;
+            NativePage::fetch(query, &mut tx, limit).await?
+        };
+        tx.commit().await?;
+        Ok(page)
     }
 
     pub async fn browse(&self, filter: &Browse<'_>, limit: u32) -> Result<BrowsePage> {
@@ -176,6 +215,52 @@ WHERE generation = $1 AND meaning = ANY($2)
             .map(indexed_digest)
             .collect::<Result<_>>()?;
         Ok((reviewed, conflicts))
+    }
+}
+
+async fn unmapped_page(
+    tx: &mut Transaction<'_, Postgres>,
+    search: &NativeSearch<'_>,
+    after: Option<&SearchCursor>,
+    generation: i64,
+    limit: u32,
+) -> Result<NativePage> {
+    let mut available = vec![];
+    let mut cursor = after.map(|c| SearchCursor(c.0.clone(), c.1.clone()));
+    loop {
+        let mut window = search
+            .page_query(cursor.as_ref(), NativePage::MAX_SIZE)
+            .map_err(Error::Invalid)?
+            .selected();
+        let mut rows = window
+            .push(
+                "SELECT document, hash, source, key, reference FROM selected ORDER BY source, key",
+            )
+            .build_query_as::<Candidate>()
+            .fetch_all(&mut **tx)
+            .await?;
+        let exhausted = rows.len() <= NativePage::MAX_SIZE as usize;
+        rows.truncate(NativePage::MAX_SIZE as usize);
+        cursor = rows
+            .last()
+            .map(|r| SearchCursor(r.source.clone(), r.key.clone()));
+        let refs = rows
+            .iter()
+            .map(|r| {
+                r.reference
+                    .parse()
+                    .map_err(|_| Error::Rebuild("invalid reference"))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mapped = coverage(tx, generation, &refs).await?;
+        available.extend(
+            rows.into_iter()
+                .filter(|r| mapped.get(&r.reference) != Some(&MappingCoverage::Direct))
+                .map(|r| r.hit),
+        );
+        if exhausted || available.len() > limit as usize {
+            return Ok(NativePage::from_rows(available, limit)?);
+        }
     }
 }
 

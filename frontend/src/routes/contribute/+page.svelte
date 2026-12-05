@@ -3,6 +3,7 @@ import { getErrorMessage } from "$/lib/api/client";
 import { decideSuggestion, type SuggestionAction } from "$/lib/api/generated/client";
 import SignInPrompt from "$/lib/components/account/SignInPrompt.svelte";
 import Correspondence from "$/lib/components/catalog/Correspondence.svelte";
+import EntryDetails from "$/lib/components/catalog/EntryDetails.svelte";
 import Inspector from "$/lib/components/catalog/Inspector.svelte";
 import Related from "$/lib/components/catalog/Related.svelte";
 import Results from "$/lib/components/catalog/Results.svelte";
@@ -13,13 +14,17 @@ import type { PageProps as Props } from "$/routes/contribute/$types";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { GitCompareArrows, ListChecks, Pencil, Unlink, X } from "@lucide/svelte";
-import { Button, Checkbox, IconButton, Notice, PageFrame, SectionHeading } from "@trakkin/svelte";
+import { GitCompareArrows, ListChecks, Pencil, Plus, Unlink, X } from "@lucide/svelte";
+import { Button, Checkbox, IconButton, Notice, PageFrame, SectionHeading, Tabs } from "@trakkin/svelte";
 
 let { data }: Props = $props();
 
 const queue = $derived(data.queue);
-const base = resolve("/contribute");
+const edit = $derived(queue.entity?.compose ?? queue.edit);
+const catalog = $derived(queue.kind === "unmapped");
+const suggestions = resolve("/contribute");
+const unmapped = resolve("/contribute?queue=unmapped");
+const base = $derived(catalog ? unmapped : suggestions);
 const index = $derived(queue.rows.findIndex((row) => row.key === queue.selected));
 const choices = $derived(queue.selectable);
 let checked = $state<string[]>([]);
@@ -114,11 +119,20 @@ async function decide(action: SuggestionAction, batch = false) {
 {/snippet}
 
 <PageFrame title="Contribute">
-  <Search
-    label="Suggestions"
-    hints={queue.search_hints}
-    {base}
-  />
+  <Tabs.Navigation
+    label="Contribute"
+    current={base}
+    items={[
+      { label: "Suggestions", href: suggestions },
+      { label: "No direct mapping", href: unmapped },
+    ]}
+  >
+    <Search
+      label={catalog ? "Catalog" : "Suggestions"}
+      hints={queue.search_hints}
+      {base}
+    />
+  </Tabs.Navigation>
   {#if index < 0}
     {#each queue.statuses as status}
       <Notice
@@ -135,22 +149,28 @@ async function decide(action: SuggestionAction, batch = false) {
     back={queue.back}
     next={queue.next}
     actions={checked.length ? batchActions : undefined}
-    empty="No pending suggestions"
+    {catalog}
+    empty={catalog ? "No unmapped entries" : "No pending suggestions"}
   />
 </PageFrame>
 
 {#if index >= 0}
   {#key queue}
     <Inspector
-      title="Review suggestion"
+      title={catalog ? "Review entry" : "Review suggestion"}
       back={queue.back}
       rows={queue.rows}
       {index}
       previous={queue.previous}
       next={queue.skip}
-      edit={queue.edit}
+      {edit}
     >
-      {#if queue.view}
+      {#if queue.entity}
+        <EntryDetails
+          entity={queue.entity}
+          status={queue.statuses.join(" ")}
+        />
+      {:else if queue.view}
         {#if !queue.acceptable}
           <Notice tone="warning">
             This suggestion is out of date. You can dismiss it or wait for the next refresh.
@@ -184,39 +204,47 @@ async function decide(action: SuggestionAction, batch = false) {
           <Notice>{failure}</Notice>
         {/if}
         {#if data.account || data.sign_in}
-          {#if queue.edit}
-            <div class="control-group mr-auto">
-              <IconButton
-                icon={Pencil}
-                label="Edit mapping"
-                title="Edit mapping (e)"
-                aria-keyshortcuts="e"
-                {...composeLink(queue.edit)}
-              />
-              {#if queue.negative}
+          {#if catalog && edit}
+            <Button
+              variant="primary"
+              icon={Plus}
+              {...composeLink(edit)}>New mapping</Button
+            >
+          {:else if !catalog}
+            {#if edit}
+              <div class="control-group mr-auto">
                 <IconButton
-                  icon={Unlink}
-                  label="Create negative assertion"
-                  title="Draft a negative assertion for this match"
-                  {...composeLink(queue.negative)}
+                  icon={Pencil}
+                  label="Edit mapping"
+                  title="Edit mapping (e)"
+                  aria-keyshortcuts="e"
+                  {...composeLink(edit)}
                 />
+                {#if queue.negative}
+                  <IconButton
+                    icon={Unlink}
+                    label="Create negative assertion"
+                    title="Draft a negative assertion for this match"
+                    {...composeLink(queue.negative)}
+                  />
+                {/if}
+              </div>
+            {/if}
+            <div class="control-group">
+              <Button
+                disabled={pending}
+                onclick={() => decide("dismiss")}>Dismiss</Button
+              >
+              {#if queue.acceptable}
+                <Button
+                  variant="primary"
+                  aria-label={queue.skip ? "Accept & next" : "Accept"}
+                  disabled={pending}
+                  onclick={() => decide("accept")}>Accept</Button
+                >
               {/if}
             </div>
           {/if}
-          <div class="control-group">
-            <Button
-              disabled={pending}
-              onclick={() => decide("dismiss")}>Dismiss</Button
-            >
-            {#if queue.acceptable}
-              <Button
-                variant="primary"
-                aria-label={queue.skip ? "Accept & next" : "Accept"}
-                disabled={pending}
-                onclick={() => decide("accept")}>Accept</Button
-              >
-            {/if}
-          </div>
         {/if}
       {/snippet}
     </Inspector>

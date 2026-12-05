@@ -6,9 +6,9 @@ import { page } from "$app/state";
 import { Database, GitCompareArrows, ListTree, Network } from "@lucide/svelte";
 import { Button, Chip, Panel, SectionHeading } from "@trakkin/svelte";
 
-type Props = { entity: Entity };
+type Props = { entity: Entity; status?: string };
 
-let { entity }: Props = $props();
+let { entity, status }: Props = $props();
 
 const structure = $derived.by(() => {
   const url = new URL(page.url);
@@ -24,6 +24,7 @@ const structure = $derived.by(() => {
     expanded
   />
   {#if entity.state !== "Present"}<Chip tone="warning">{entity.state}</Chip>{/if}
+  {#if status}<p class="border-t pt-3 text-label text-text-secondary">{status}</p>{/if}
 </Panel>
 
 {#if entity.metadata.length}

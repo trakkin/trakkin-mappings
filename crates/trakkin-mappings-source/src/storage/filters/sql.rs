@@ -79,6 +79,14 @@ impl PageQuery {
         self.scope.push(") ").push(self.select.as_ref());
         self.scope
     }
+
+    pub fn selected(mut self) -> QueryBuilder<Postgres> {
+        self.scope
+            .push("), selected AS (")
+            .push(self.select.as_ref())
+            .push(") ");
+        self.scope
+    }
 }
 
 impl Filters {

@@ -91,7 +91,7 @@ impl<'a> NativeSearch<'a> {
         self.term.is_empty() && self.namespace.is_none() && self.filters.is_empty()
     }
 
-    pub(super) fn page_query(
+    pub fn page_query(
         &self,
         after: Option<&SearchCursor>,
         limit: u32,

@@ -175,21 +175,26 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
             "all",
             &[("co.anilist.episode_duration_minutes", "eq", &["9999"])],
         );
-        for (path, field) in [
-            ("/explore?context=mappings", "Mapping operator"),
-            ("/explore?context=catalog", "Native ID"),
-            ("/contribute", "Discovery rule"),
+        for (path, context, field) in [
+            ("/explore", ("context", "mappings"), "Mapping operator"),
+            ("/explore", ("context", "catalog"), "Native ID"),
+            ("/contribute", ("queue", "suggestions"), "Discovery rule"),
+            ("/contribute", ("queue", "unmapped"), "Native ID"),
         ] {
-            let page = self.page(path, &[("filter", &filter)]).await;
+            let page = self.page(path, &[context, ("filter", &filter)]).await;
             let fields = page["search_hints"]["fields"].as_array().unwrap();
-            assert!(fields.iter().any(|item| item["label"] == field), "{path}");
+            assert!(
+                fields.iter().any(|item| item["label"] == field),
+                "{}",
+                context.1
+            );
             for name in [
                 "co.anilist.episode_duration_minutes",
                 "net.myanimelist.title",
             ] {
                 assert!(fields.iter().any(|item| item["name"] == name));
             }
-            assert_eq!(page["rows"], json!([]), "{path}");
+            assert_eq!(page["rows"], json!([]), "{}", context.1);
             assert!(page["error"].is_null());
             if path == "/contribute" {
                 assert_eq!(page["statuses"], json!([]));
@@ -203,6 +208,7 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
         let page = self
             .page("/contribute", &[("revision", revision), ("item", version)])
             .await;
+        assert_eq!(page["kind"], "suggestions");
         assert_eq!(page["selected"], version);
         assert_eq!(page["acceptable"], true);
         assert!(page["view"].is_object());

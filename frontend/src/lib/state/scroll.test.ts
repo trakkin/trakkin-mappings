@@ -13,7 +13,8 @@ test("result positions follow the inspector across deployment paths", () => {
   assert.equal(key("/", "context=catalog"), key("/entity", "reference=left%3A%2F%2F1"));
   assert.equal(key("/", "context=mappings"), key("/mapping/[id]", "context=mappings"));
   assert.equal(key("/"), key("/mapping/[id]"));
-  assert.equal(key("/contribute"), key("/contribute", "item=first"));
+  assert.equal(key("/contribute"), key("/contribute", "queue=suggestions&item=first"));
+  assert.equal(key("/contribute", "queue=unmapped"), key("/contribute", "queue=unmapped&item=12"));
   assert.equal(key("/changes", "preview=true&file=1"), key("/changes", "preview=true&file=1&change=2"));
   assert.notEqual(key("/changes", "preview=true&file=1"), key("/changes", "preview=true&file=2"));
   assert.notEqual(key("/"), key("/sources"));

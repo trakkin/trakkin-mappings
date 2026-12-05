@@ -657,6 +657,13 @@ export interface Problem {
   message: string;
 }
 
+export type Queue = (typeof Queue)[keyof typeof Queue];
+
+export const Queue = {
+  suggestions: "suggestions",
+  unmapped: "unmapped",
+} as const;
+
 export interface Remove {
   csrf: string;
   key: string;
@@ -669,7 +676,9 @@ export interface Review {
   capacity: number;
   draft_version: number;
   edit: ComposeQuery | null;
+  entity: Entity | null;
   evidence: string[];
+  kind: Queue;
   negative: ComposeQuery | null;
   next: string | null;
   preview: Comparison | null;
@@ -786,12 +795,14 @@ export type GetPositionsParams = {
 };
 
 export type GetQueueParams = {
+  queue?: Queue;
   q?: string;
   filter?: string;
   cursor?: string;
   item?: string;
   revision?: string;
   limit?: number;
+  structure?: boolean;
 };
 
 export type GetEntityParams = {
@@ -1170,7 +1181,7 @@ export const getGetQueueUrl = (params?: GetQueueParams) => {
 };
 
 /**
- * @summary Browse suggestions from discovery
+ * @summary Browse suggestions and entries without a direct mapping
  */
 export const getQueue = async (
   params?: GetQueueParams,

@@ -19,11 +19,12 @@ export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url
     section === "/changes"
       ? ["preview", "file", "submitted", "page", "cursor"]
       : section === "/contribute"
-        ? ["q", "filter", "cursor"]
+        ? ["queue", "q", "filter", "cursor"]
         : ["context", "q", "filter", "cursor"];
   const values = keys.map((key) => {
     const value = searchParams.get(key);
     if (key === "context") return value ?? (route.id === "/entity" ? "catalog" : "mappings");
+    if (key === "queue") return value ?? "suggestions";
     return value ?? "";
   });
   return `results:${section}:${JSON.stringify(values)}`;

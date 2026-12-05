@@ -14,22 +14,36 @@ use trakkin_mappings_discovery::{
 };
 use trakkin_mappings_index::Browse;
 use trakkin_mappings_language::{Digest, EvaluationBudget, NativeRef, evaluate};
-use trakkin_mappings_source::storage::{catalog::NativeDocument, filters::Schema};
+use trakkin_mappings_source::storage::{
+    catalog::NativeDocument, filters::Schema, native_search::NativeSearch,
+};
 use trakkin_web::PublicUrl;
 
 use crate::{
     auth,
     author::{self, ComposeQuery},
+    explore::Entity,
     presentation::{self, Correspondence, Row, RowContent},
     record::parse_record,
     response::{WebError, WebResult},
-    search::{Table, TableSearch, digest_cursor, page_size},
+    search::{Table, TableSearch, digest_cursor, native_cursor, page_size},
     state::{App, WebState},
 };
+
+#[derive(Clone, Copy, Default, Eq, PartialEq, Deserialize, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+enum Queue {
+    #[default]
+    Suggestions,
+    Unmapped,
+}
 
 #[derive(Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ReviewQuery {
+    #[serde(default)]
+    #[param(required = false)]
+    queue: Queue,
     #[serde(default)]
     #[param(required = false)]
     q: String,
@@ -45,16 +59,20 @@ pub struct ReviewQuery {
     #[param(value_type = Option<String>)]
     revision: Option<Commit>,
     limit: Option<u32>,
+    structure: Option<bool>,
 }
 
 #[derive(Default, Serialize, utoipa::ToSchema)]
 pub(crate) struct Review {
+    kind: Queue,
     search_hints: Schema,
     rows: Vec<Row>,
     selected: String,
     back: String,
     #[schema(required = true)]
     next: Option<String>,
+    #[schema(required = true)]
+    entity: Option<Entity>,
     #[schema(required = true)]
     view: Option<Correspondence>,
     #[schema(required = true)]
@@ -99,11 +117,21 @@ pub struct Decision {
     version: i64,
 }
 
+impl Queue {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Suggestions => "suggestions",
+            Self::Unmapped => "unmapped",
+        }
+    }
+}
+
 impl ReviewQuery {
     fn href(&self, public_url: &PublicUrl, revision: &Commit, cursor: &str, item: &str) -> String {
         public_url.href(
             "/contribute",
             &[
+                ("queue", self.queue.as_str()),
                 ("q", &self.q),
                 ("filter", &self.filter),
                 ("cursor", cursor),
@@ -174,10 +202,10 @@ pub(crate) async fn current(app: &App, versions: &[Digest]) -> WebResult<Vec<Pro
 #[utoipa::path(
     get, path = "/api/contribute",
     operation_id = "getQueue",
-    summary = "Browse suggestions from discovery",
+    summary = "Browse suggestions and entries without a direct mapping",
     params(ReviewQuery),
     responses(
-        (status = 200, description = "Browse suggestions from discovery", body = Review),
+        (status = 200, description = "Browse suggestions and entries without a direct mapping", body = Review),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
@@ -187,15 +215,18 @@ pub async fn queue(
     Query(query): Query<ReviewQuery>,
 ) -> WebResult<Json<Review>> {
     let user = auth::account(&app, &headers).await?;
+    let table = match query.queue {
+        Queue::Suggestions => Table::Suggestions,
+        Queue::Unmapped => Table::Catalog,
+    };
     let TableSearch {
         term,
         sources,
         filters,
         hints,
-    } = Table::Suggestions
-        .search(&app, &query.q, &query.filter)
-        .await?;
+    } = table.search(&app, &query.q, &query.filter).await?;
     let mut page = Review {
+        kind: query.queue,
         search_hints: hints,
         ..Review::default()
     };
@@ -223,70 +254,107 @@ pub async fn queue(
         }
     };
     let limit = page_size(query.limit);
-    let mut staged = Vec::new();
-    if let Some(user) = &user {
-        let (version, draft) = author::draft(&app, user.id).await?;
-        page.draft_version = version;
-        if user.may(auth::Permission::Administer) {
-            page.capacity = author::DRAFT_LIMIT.saturating_sub(draft.len());
+    let next_cursor = if query.queue == Queue::Unmapped {
+        let search = NativeSearch::plain(term).with_filters(filters);
+        let cursor = native_cursor(&query.cursor)?;
+        let result = app
+            .index
+            .unmapped_search(Some(&revision), &search, cursor.as_ref(), limit)
+            .await?;
+        for doc in &result.records {
+            page.rows.push(Row::native(
+                doc,
+                href(&query.cursor, doc.reference.as_str()),
+            ));
         }
-        staged = draft.into_iter().filter_map(|item| item.proposal).collect();
-    }
-    let pending = |sql: &mut QueryBuilder<Postgres>| {
+        if let Some(row) = query.selected(&page.rows, |row| row.key.clone()) {
+            page.selected = row.key.clone();
+            page.entity = Some(
+                Entity::load(
+                    &app,
+                    &row.key.parse()?,
+                    &sources,
+                    Some(&revision),
+                    query.structure == Some(true),
+                )
+                .await?,
+            );
+            page.statuses.push("No reviewed mapping links this entry directly to another title. Parts of it may still be mapped.".into());
+        }
+        result
+            .next
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?
+    } else {
+        let mut staged = Vec::new();
         if let Some(user) = &user {
-            sql.push(" AND NOT EXISTS (SELECT 1 FROM mappings_web.dismissal d WHERE d.account = ")
+            let (version, draft) = author::draft(&app, user.id).await?;
+            page.draft_version = version;
+            if user.may(auth::Permission::Administer) {
+                page.capacity = author::DRAFT_LIMIT.saturating_sub(draft.len());
+            }
+            staged = draft.into_iter().filter_map(|item| item.proposal).collect();
+        }
+        let pending = |sql: &mut QueryBuilder<Postgres>| {
+            if let Some(user) = &user {
+                sql.push(
+                    " AND NOT EXISTS (SELECT 1 FROM mappings_web.dismissal d WHERE d.account = ",
+                )
                 .push_bind(user.id)
                 .push(" AND d.proposal = version)");
+            }
+            if !staged.is_empty() {
+                sql.push(" AND version <> ALL(")
+                    .push_bind(staged.iter().map(ToString::to_string).collect::<Vec<_>>())
+                    .push(")");
+            }
+        };
+        let after = digest_cursor(&query.cursor)?;
+        let results = app
+            .proposals
+            .list(
+                revision.as_str(),
+                Filter {
+                    query: term,
+                    visibility: Some(&pending),
+                    filters,
+                    review_only: app.auto_publish(),
+                    after: after.as_ref(),
+                    ..Filter::default()
+                },
+                &sources,
+                limit + 1,
+            )
+            .await?;
+        let Some(mut proposals) = results else {
+            page.statuses
+                .push("No discovery results are available for this revision.".into());
+            return Ok(Json(page));
+        };
+        let next = if proposals.len() > limit as usize {
+            proposals.pop();
+            proposals.last().map(|last| last.id.to_string())
+        } else {
+            None
+        };
+        if page.capacity > 0 {
+            page.selectable = proposals
+                .iter()
+                .filter(|proposal| proposal.current)
+                .map(|proposal| proposal.version.clone())
+                .collect();
         }
-        if !staged.is_empty() {
-            sql.push(" AND version <> ALL(")
-                .push_bind(staged.iter().map(ToString::to_string).collect::<Vec<_>>())
-                .push(")");
-        }
+        page.suggestions(&app, &query, &revision, &proposals)
+            .await?;
+        next
     };
-    let after = digest_cursor(&query.cursor)?;
-    let results = app
-        .proposals
-        .list(
-            revision.as_str(),
-            Filter {
-                query: term,
-                visibility: Some(&pending),
-                filters,
-                review_only: app.auto_publish(),
-                after: after.as_ref(),
-                ..Filter::default()
-            },
-            &sources,
-            limit + 1,
-        )
-        .await?;
-    let Some(mut proposals) = results else {
-        page.statuses
-            .push("No discovery results are available for this revision.".into());
-        return Ok(Json(page));
-    };
-    let next = if proposals.len() > limit as usize {
-        proposals.pop();
-        proposals.last().map(|last| last.id.to_string())
-    } else {
-        None
-    };
-    if page.capacity > 0 {
-        page.selectable = proposals
-            .iter()
-            .filter(|proposal| proposal.current)
-            .map(|proposal| proposal.version.clone())
-            .collect();
-    }
-    page.suggestions(&app, &query, &revision, &proposals)
-        .await?;
     if !query.item.is_empty() && query.item != "first" && page.selected.is_empty() {
         page.statuses
             .push("The selected item is no longer in this queue.".into());
     }
-    page.next = next.as_ref().map(|cursor| href(cursor, ""));
-    let next_item = next.as_ref().map(|cursor| href(cursor, "first"));
+    page.next = next_cursor.as_ref().map(|cursor| href(cursor, ""));
+    let next_item = next_cursor.as_ref().map(|cursor| href(cursor, "first"));
     (page.skip, page.previous) = neighbors(&page.rows, &page.selected, next_item.as_deref());
     Ok(Json(page))
 }
