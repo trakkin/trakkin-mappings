@@ -6,7 +6,7 @@ use sift_query::{
 };
 use sqlx::{Arguments, Postgres, QueryBuilder, postgres::PgArguments};
 
-use super::{Filters, LIMITS};
+use super::{Filters, LIMITS, metadata::PREDICATES};
 
 const TAGS: &[(&str, ValueType, &str)] = &[
     ("tag_eq", ValueType::Text, "{field} @> ARRAY[{0}]"),
@@ -25,7 +25,9 @@ const TAGS: &[(&str, ValueType, &str)] = &[
     ("tag_ni", ValueType::ArrayText, "NOT ({field} && {0})"),
 ];
 
-static POLICY: LazyLock<QueryPolicy> = LazyLock::new(policy);
+static NATIVE: LazyLock<QueryPolicy> = LazyLock::new(|| policy(ValueType::Text, |op| op.native));
+static ENDPOINTS: LazyLock<QueryPolicy> =
+    LazyLock::new(|| policy(ValueType::ArrayText, |op| op.endpoints));
 
 #[derive(Clone)]
 pub(super) struct Select {
@@ -38,16 +40,24 @@ pub struct PageQuery {
     select: Arc<str>,
 }
 
-fn policy() -> QueryPolicy {
+fn policy(
+    field: ValueType,
+    template: fn(&super::metadata::Predicate) -> &'static str,
+) -> QueryPolicy {
     let limits = QueryLimits::default()
         .with_max_page_size(101)
         .with_max_raw_items(LIMITS.values + 2 * LIMITS.fields + 3);
     let mut policy =
         QueryPolicy::with_hard_limits(Default::default(), limits.clone(), QueryHardLimits(limits))
             .expect("valid filter limits");
-    for &(name, input, sql) in TAGS {
-        let op = CustomOperator::typed(name, sql, 1, ValueType::ArrayText, input)
-            .expect("valid filter template");
+    let tags = TAGS
+        .iter()
+        .map(|&(name, input, sql)| (name, ValueType::ArrayText, input, sql));
+    let fields = PREDICATES
+        .iter()
+        .map(|op| (op.name, field, ValueType::ArrayText, template(op)));
+    for (name, field, input, sql) in tags.chain(fields) {
+        let op = CustomOperator::typed(name, sql, 1, field, input).expect("valid filter template");
         policy = policy
             .with_custom_operator(op, input)
             .expect("unique operator");
@@ -72,22 +82,31 @@ impl PageQuery {
 }
 
 impl Filters {
-    pub(crate) fn page<E: SearchEntity>(&self, size: u32) -> Result<PageQuery, String> {
-        self.select::<E>(size, false).map(Select::page)
-    }
-
-    pub(super) fn select<E: SearchEntity>(
+    pub(super) fn endpoint_select<E: SearchEntity>(
         &self,
         size: u32,
         descending: bool,
+    ) -> Result<Select, String> {
+        self.select::<E>(size, descending, &ENDPOINTS)
+    }
+
+    pub(crate) fn native_page<E: SearchEntity>(&self, size: u32) -> Result<PageQuery, String> {
+        self.select::<E>(size, false, &NATIVE).map(Select::page)
+    }
+
+    fn select<E: SearchEntity>(
+        &self,
+        size: u32,
+        descending: bool,
+        policy: &QueryPolicy,
     ) -> Result<Select, String> {
         let mut entries = self.entries.clone();
         entries.push(("size".into(), size.to_string()));
         if descending {
             entries.push(("orderBy".into(), "id:desc".into()));
         }
-        let raw = RawParams::from_entries(entries, POLICY.limits()).map_err(invalid)?;
-        let query = ParamParser::new(&POLICY)
+        let raw = RawParams::from_entries(entries, policy.limits()).map_err(invalid)?;
+        let query = ParamParser::new(policy)
             .and_then(|parser| parser.parse::<E>(&raw))
             .map_err(invalid)?;
         let server = ServerScope::unrestricted();

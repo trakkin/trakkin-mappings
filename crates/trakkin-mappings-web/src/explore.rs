@@ -653,6 +653,9 @@ mod tests {
                 assert_eq!(catalog["rows"][0]["key"], "example.left://item/1");
                 assert_eq!(catalog["rows"][1]["key"], "example.right://item/1");
                 assert!(catalog["coverage"].is_null());
+                let hints = catalog["search_hints"]["fields"].as_array().unwrap();
+                assert!(hints.iter().any(|field| field["name"] == "example.left.title"));
+                assert!(!hints.iter().any(|field| field["name"] == "example.left.episode_count"));
                 let filter = r#"{"match":"all","filters":[{"field":"namespace","op":"eq","values":["example.right"]}]}"#;
                 let filtered = get(&app.public_url.href("/", &[("context", "catalog"), ("filter", filter)])).await;
                 assert_eq!(filtered["rows"].as_array().unwrap().len(), 1);

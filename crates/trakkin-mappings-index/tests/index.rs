@@ -9,7 +9,10 @@ use trakkin_mappings_corpus::{
 };
 use trakkin_mappings_index::{Browse, Index, MappingCoverage, mapping_fields};
 use trakkin_mappings_language::{Digest, contradicts, evaluate, parse};
-use trakkin_mappings_source::{storage::filters::Filters, testing::filter_query};
+use trakkin_mappings_source::{
+    storage::{catalog::Catalog, filters::Filters},
+    testing::filter_query,
+};
 
 const A: &str = "a://1 <=> b://1\n";
 const B: &str = "a://2 => b://2\n";
@@ -111,6 +114,81 @@ fn coverage_classifies_each_endpoint_not_the_assertion_shape() {
         let counts = index.mapping_counts().await.unwrap().unwrap();
         assert_eq!(counts.total, 1);
         assert_eq!(counts.by_source, [("a".into(), 1)].into());
+    });
+}
+
+#[test]
+fn source_metadata_filters_apply_to_authored_endpoints_before_pagination() {
+    with_index(async |index, pool| {
+        trakkin_mappings_source::storage::install(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(r#"
+INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
+INSERT INTO ingestion.payloads(source, hash, raw_size, payload)
+SELECT source, sha256('{}'), 2, '{}' FROM ingestion.sources;
+INSERT INTO ingestion.records (source, key, revision, hash, deleted, metadata)
+SELECT source, 'media:' || i, 1, sha256('{}'), false, '{}'
+FROM ingestion.sources CROSS JOIN generate_series(1, 2) i;
+INSERT INTO ingestion.field_sets(field_types) VALUES (ARRAY['string:format', 'number:year']);
+INSERT INTO ingestion.projections (source, key, revision, document, state, search_terms, field_set_id)
+SELECT source, key, revision,
+       '{}', 'present', '', (SELECT id FROM ingestion.field_sets)
+FROM ingestion.records;
+INSERT INTO ingestion.field_names (source, name)
+SELECT source, name FROM ingestion.sources CROSS JOIN (VALUES ('format'), ('year')) f(name);
+INSERT INTO ingestion.field_values (projection_id, field_id, content, amount)
+SELECT projection_id, field_id,
+       CASE WHEN name='format' THEN CASE WHEN source='a' THEN 'Movie' ELSE 'Special' END END,
+       CASE WHEN name='year' THEN 2000 + split_part(key, ':', 2)::integer END
+FROM ingestion.native_projection JOIN ingestion.field_names USING (source);
+"#).execute(&pool).await.unwrap();
+        let repo = Repository::example();
+        repo.write(
+            SHARD,
+            shard(&[
+                "a://media/1 <=> b://media/2\n",
+                "a://media/2 <=> b://media/1\n",
+            ]),
+        );
+        let revision = repo.commit();
+        let mut corpus = Corpus::local(repo.git.clone(), "refs/heads/main", "example").unwrap();
+        let plan = corpus.compact_revision(None, None).unwrap();
+        index
+            .bind("example", &corpus.location(), false)
+            .await
+            .unwrap();
+        index.rebuild_compact(&corpus, &plan, None).await.unwrap();
+        let mut fields = mapping_fields(&[]);
+        fields.extend(
+            Catalog::new(pool.clone())
+                .observed_fields()
+                .await
+                .unwrap()
+                .metadata,
+        );
+        let raw = filter_query(
+            "all",
+            &[
+                ("a.format", "eq", &["movie"]),
+                ("b.year", "ge", &["2002"]),
+                ("shape", "eq", &["direct"]),
+            ],
+        );
+        let browse = Browse {
+            expected: Some(&revision),
+            filters: Filters::parse(&raw, &fields).unwrap(),
+            ..Default::default()
+        };
+        let page = index.browse(&browse, 1).await.unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].source, "a://media/1 <=> b://media/2");
+        assert!(page.next.is_none());
+        sqlx::query("UPDATE ingestion.records SET deleted = TRUE WHERE source = 'b'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(index.browse(&browse, 1).await.unwrap().rows.is_empty());
     });
 }
 

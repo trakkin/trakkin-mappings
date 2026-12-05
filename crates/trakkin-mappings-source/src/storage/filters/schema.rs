@@ -11,6 +11,7 @@ use super::{LIMITS, Limits};
 pub(super) enum Arity {
     None,
     One,
+    Pair,
     List,
 }
 
@@ -24,19 +25,35 @@ struct Description {
     hint: Option<&'static str>,
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Kind {
+    Text,
+    Integer,
+    Number,
+}
+
+pub(super) enum Target {
+    Column,
+    Tags,
+    Metadata { key: String },
+}
+
 #[derive(Serialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct Field {
     pub name: String,
     pub label: String,
     pub group: String,
+    pub(super) kind: Kind,
     #[serde(serialize_with = "operator_names")]
     #[cfg_attr(feature = "schema", schema(value_type = Vec<String>))]
     pub(super) operators: Vec<Operator>,
     options: Vec<(String, String)>,
     restricted: bool,
     #[serde(skip)]
-    pub(super) tags: bool,
+    pub(super) target: Target,
 }
 
 #[derive(Serialize)]
@@ -51,6 +68,7 @@ impl From<Operator> for Arity {
     fn from(op: Operator) -> Self {
         match op {
             Operator::IsNull | Operator::NotNull => Self::None,
+            Operator::Between => Self::Pair,
             Operator::InList | Operator::NotIn => Self::List,
             _ => Self::One,
         }
@@ -69,6 +87,9 @@ impl From<Operator> for Description {
             NotNull => "is present",
             Contain => "contains",
             OrLike => "matches",
+            Ge => "at least",
+            Le => "at most",
+            Between => "between",
             _ => unreachable!("missing filter label for {op:?}"),
         };
         let hint = match op {
@@ -96,13 +117,21 @@ impl Field {
         let meta = E::META.field(column.id()).expect("declared search field");
         assert!(meta.filterable);
         let mut operators = Vec::new();
-        for name in E::custom_operator_names(meta.id) {
-            let op = name
-                .strip_prefix("tag_")
-                .and_then(Operator::parse)
-                .expect("known tag operator");
-            operators.push(op);
-        }
+        let (target, kind) = match meta.value_type {
+            ValueType::ArrayText => {
+                for name in E::custom_operator_names(meta.id) {
+                    let op = name
+                        .strip_prefix("tag_")
+                        .and_then(Operator::parse)
+                        .expect("known tag operator");
+                    operators.push(op);
+                }
+                (Target::Tags, Kind::Text)
+            }
+            ValueType::I64 => (Target::Column, Kind::Integer),
+            ValueType::Text | ValueType::Bool => (Target::Column, Kind::Text),
+            other => unreachable!("unsupported search field type: {other:?}"),
+        };
         if meta.operators.0 != [Operator::NotNull] {
             operators.extend_from_slice(meta.operators.0);
         }
@@ -110,10 +139,11 @@ impl Field {
             name: meta.public_name.into(),
             label: label.into(),
             group: group.into(),
+            kind,
             operators,
+            target,
             options: Vec::new(),
             restricted: false,
-            tags: meta.value_type == ValueType::ArrayText,
         }
     }
 
@@ -134,10 +164,46 @@ impl Field {
         self
     }
 
+    pub(crate) fn metadata(source: String, key: String, number: bool) -> Self {
+        use Operator::*;
+        let mut label = key.replace('_', " ");
+        if let Some(initial) = label.get_mut(..1) {
+            initial.make_ascii_uppercase();
+        }
+        let (kind, operators) = if number {
+            (
+                Kind::Number,
+                vec![Eq, Ne, Ge, Le, Between, InList, NotIn, NotNull, IsNull],
+            )
+        } else {
+            (
+                Kind::Text,
+                vec![Eq, Ne, Contain, OrLike, InList, NotIn, NotNull, IsNull],
+            )
+        };
+        Self {
+            name: format!("{source}.{key}"),
+            label,
+            group: source,
+            kind,
+            operators,
+            options: Vec::new(),
+            restricted: false,
+            target: Target::Metadata { key },
+        }
+    }
+
     pub(super) fn accepts(&self, value: &str) -> bool {
-        !value.trim().is_empty()
-            && !value.contains('\0')
-            && (!self.restricted || self.options.iter().any(|(key, _)| key == value))
+        if value.trim().is_empty() || value.contains('\0') {
+            return false;
+        }
+        match self.kind {
+            Kind::Integer => value.parse::<i64>().is_ok(),
+            Kind::Number => {
+                !value.contains(['e', 'E']) && value.parse::<serde_json::Number>().is_ok()
+            }
+            Kind::Text => !self.restricted || self.options.iter().any(|(key, _)| key == value),
+        }
     }
 }
 

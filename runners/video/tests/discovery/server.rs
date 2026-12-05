@@ -171,7 +171,10 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
     }
 
     pub(super) async fn check_filters(&self) {
-        let filter = filter_query("all", &[("reference", "eq", &["co.anilist://anime/9999"])]);
+        let filter = filter_query(
+            "all",
+            &[("co.anilist.episode_duration_minutes", "eq", &["9999"])],
+        );
         for (path, field) in [
             ("/explore?context=mappings", "Mapping operator"),
             ("/explore?context=catalog", "Native ID"),
@@ -179,6 +182,12 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
             let page = self.page(path, &[("filter", &filter)]).await;
             let fields = page["search_hints"]["fields"].as_array().unwrap();
             assert!(fields.iter().any(|item| item["label"] == field), "{path}");
+            for name in [
+                "co.anilist.episode_duration_minutes",
+                "net.myanimelist.title",
+            ] {
+                assert!(fields.iter().any(|item| item["name"] == name));
+            }
             assert_eq!(page["rows"], json!([]), "{path}");
             assert!(page["error"].is_null());
         }

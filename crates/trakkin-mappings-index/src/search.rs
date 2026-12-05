@@ -29,6 +29,12 @@ struct Assertion {
     #[search_field(name = "reference", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
     endpoint_references: FilterOnly<Vec<String>>,
     #[sqlx(skip)]
+    #[search_field(column = "endpoint_references", operators = [NotNull], custom_operators = [
+        "present", "missing", "text_eq", "text_ne", "text_ct", "text_ol", "text_il", "text_ni",
+        "number_eq", "number_ne", "number_ge", "number_le", "number_bt", "number_il", "number_ni"
+    ])]
+    attribute: FilterOnly<Vec<String>>,
+    #[sqlx(skip)]
     #[search_field(name = "leftNamespace", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
     left_sources: FilterOnly<Vec<String>>,
     #[sqlx(skip)]
@@ -124,8 +130,10 @@ impl Browse<'_> {
     ) -> Result<Vec<BrowseRow>> {
         let term = Term::parse(self.query, sources, self.root_only)?;
         let scope = match term {
-            Term::Text(_) if self.axis.is_none() => SearchScope::Text,
-            _ => SearchScope::Browse,
+            _ if self.axis.is_some() => SearchScope::Exact,
+            Term::Id(_) | Term::Reference(_) => SearchScope::Exact,
+            Term::Empty => SearchScope::Browse,
+            Term::Text(_) => SearchScope::Text,
         };
         let page = self
             .filters
@@ -133,7 +141,7 @@ impl Browse<'_> {
             .map_err(Error::Invalid)?;
         let rows = page
             .fetch(tx, scope, |sql, path| {
-                self.push_candidates(sql, generation, path);
+                self.push_candidates(sql, generation, &path);
                 match &term {
                     Term::Empty => (),
                     Term::Id(id) => {
@@ -150,7 +158,12 @@ impl Browse<'_> {
         rows.into_iter().map(BrowseRow::try_from).collect()
     }
 
-    fn push_candidates(&self, sql: &mut QueryBuilder<Postgres>, generation: i64, path: SearchPath) {
+    fn push_candidates(
+        &self,
+        sql: &mut QueryBuilder<Postgres>,
+        generation: i64,
+        path: &SearchPath<'_>,
+    ) {
         sql.push(
             "SELECT a.*, ARRAY(
                 SELECT r.reference FROM corpus.native_reference r
@@ -184,6 +197,24 @@ impl Browse<'_> {
         }
         path.push_window(sql);
         sql.push(") a WHERE TRUE");
+        if let SearchPath::Metadata(hits) = path {
+            self.push_ids(sql, |sql| {
+                sql.push("SELECT DISTINCT r.id FROM (");
+                hits.push(sql);
+                sql.push(") p JOIN corpus.native_reference r ON ")
+                    .push(REFERENCE_JOIN)
+                    .push(" WHERE r.authored AND r.generation = ")
+                    .push_bind(generation);
+            });
+        } else {
+            for source in self.filters.required_sources() {
+                sql.push(" AND (a.left_sources @> ARRAY[")
+                    .push_bind(source)
+                    .push("] OR a.right_sources @> ARRAY[")
+                    .push_bind(source)
+                    .push("])");
+            }
+        }
     }
 
     fn push_reference(

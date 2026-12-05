@@ -1,4 +1,5 @@
 mod endpoints;
+mod metadata;
 mod schema;
 mod sql;
 
@@ -12,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use sift_query::Operator;
 use sqlx::{Postgres, QueryBuilder};
 
-use schema::Arity;
+use metadata::{Attribute, Predicate};
+use schema::{Arity, Target};
 
 const LIMITS: Limits = Limits {
     bytes: 4096,
@@ -54,6 +56,9 @@ struct Chip {
 #[derive(Debug, Default)]
 pub struct Filters {
     entries: Vec<(String, String)>,
+    attributes: Vec<Attribute>,
+    required_sources: BTreeSet<String>,
+    any: bool,
 }
 
 pub fn search_term(text: &str) -> Result<&str, &'static str> {
@@ -94,7 +99,10 @@ impl Filters {
             return Err(format!("Choose up to {} filter values.", LIMITS.values));
         }
         let mut seen = BTreeSet::new();
-        let mut filters = Self::default();
+        let mut filters = Self {
+            any: count > 1 && matches!(selection.mode, Match::Any),
+            ..Self::default()
+        };
         for (index, chip) in selection.filters.into_iter().enumerate() {
             let field = fields
                 .iter()
@@ -105,7 +113,10 @@ impl Filters {
             }
             filters.push(index, field, chip)?;
         }
-        if count > 1 && matches!(selection.mode, Match::Any) {
+        if filters.any {
+            if filters.attributes.len() != count {
+                filters.attributes.clear();
+            }
             let groups = (0..count)
                 .map(|index| format!("f{index}"))
                 .collect::<Vec<_>>();
@@ -118,6 +129,10 @@ impl Filters {
         self.entries.is_empty()
     }
 
+    pub fn required_sources(&self) -> impl Iterator<Item = &str> {
+        self.required_sources.iter().map(String::as_str)
+    }
+
     fn push(&mut self, index: usize, field: &Field, chip: Chip) -> Result<(), String> {
         let op = Operator::parse(&chip.op)
             .filter(|op| field.operators.contains(op))
@@ -127,6 +142,7 @@ impl Filters {
         let valid = match arity {
             Arity::None => values.is_empty(),
             Arity::One => values.len() == 1,
+            Arity::Pair => values.len() == 2,
             Arity::List => !values.is_empty(),
         };
         if !valid || values.iter().any(|value| !field.accepts(value)) {
@@ -135,14 +151,30 @@ impl Filters {
         if op == Operator::OrLike {
             values[0] = wildcard_pattern(&values[0]);
         }
-        let mut operation = op.short_name().to_owned();
-        if field.tags && !matches!(arity, Arity::None) {
-            if matches!(arity, Arity::List) {
-                values = vec![serde_json::to_string(&values).expect("strings serialize")];
+        let (column, operation) = match &field.target {
+            Target::Metadata { key } => {
+                if op == Operator::Contain {
+                    values[0] = contains_pattern(&values[0]);
+                }
+                if !self.any {
+                    self.required_sources.insert(field.group.clone());
+                }
+                values.splice(..0, [field.group.clone(), key.clone()]);
+                let predicate = Predicate::lookup(field.kind, op)?;
+                let packed = pack(&values);
+                self.attributes.extend(predicate.attribute(values));
+                values = packed;
+                ("attribute", predicate.name.into())
             }
-            operation.insert_str(0, "tag_");
-        }
-        let key = format!("f{index}.{}", field.name);
+            Target::Tags if !matches!(arity, Arity::None) => {
+                if matches!(arity, Arity::List) {
+                    values = pack(&values);
+                }
+                (field.name.as_str(), format!("tag_{}", op.short_name()))
+            }
+            _ => (field.name.as_str(), op.short_name().into()),
+        };
+        let key = format!("f{index}.{column}");
         self.entries.push((format!("{key}-op"), operation));
         self.entries
             .extend(values.into_iter().map(|value| (key.clone(), value)));
@@ -150,11 +182,24 @@ impl Filters {
     }
 }
 
+fn pack(values: &[String]) -> Vec<String> {
+    vec![serde_json::to_string(values).expect("strings serialize")]
+}
+
 fn push_literal(pattern: &mut String, ch: char) {
     if matches!(ch, '%' | '_' | '\\') {
         pattern.push('\\');
     }
     pattern.push(ch);
+}
+
+fn contains_pattern(input: &str) -> String {
+    let mut pattern = String::from("%");
+    for ch in input.chars() {
+        push_literal(&mut pattern, ch);
+    }
+    pattern.push('%');
+    pattern
 }
 
 fn wildcard_pattern(input: &str) -> String {
@@ -181,15 +226,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_escaped_wildcards_are_literal() {
+    fn contains_is_literal_and_only_matches_interprets_wildcards() {
         assert_eq!(wildcard_pattern(r"id_*\?100%?\*"), r"id\_%?100\%_*");
         assert_eq!(wildcard_pattern("a\\b\\"), r"a\\b\\");
         assert_eq!(wildcard_pattern(r"a\\*?"), r"a\\%_");
+        assert_eq!(contains_pattern(r"id_*\?100%"), r"%id\_*\\?100\%%");
     }
 
     #[test]
     fn filters_only_accept_the_advertised_fields_types_and_arity() {
-        let fields = crate::storage::native_search::fields(&[]);
+        let mut fields = crate::storage::native_search::fields(&[], &[]);
+        fields.push(Field::metadata("co.example".into(), "year".into(), true));
         for (field, op, values) in [
             ("size", "eq", vec!["100"]),
             ("title", "ol", vec!["a", "b"]),
@@ -197,7 +244,10 @@ mod tests {
             ("title", "il", vec!["a"; 101]),
             ("title", "ct", vec!["a\0"]),
             ("medium", "eq", vec!["unknown"]),
-            ("title", "nn", vec!["5"]),
+            ("co.example.year", "ct", vec!["2000"]),
+            ("co.example.year", "bt", vec!["10", "bad"]),
+            ("co.example.year", "il", vec!["1e300000"]),
+            ("co.example.year", "nn", vec!["5"]),
         ] {
             let input = json!({"match":"all", "filters":[{"field":field,"op":op,"values":values}]})
                 .to_string();

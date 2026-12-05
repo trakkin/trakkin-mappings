@@ -171,6 +171,45 @@ fn project_through(
     Ok(complete)
 }
 
+fn register_fields(
+    transaction: &mut Transaction<'_>,
+    source: &str,
+    rows: &[ProjectedRecord<'_>],
+) -> Result<()> {
+    let mut shapes = HashMap::new();
+    for row in rows {
+        let fields = &row.fields;
+        let shape = fields
+            .iter()
+            .map(|(key, value)| (key, std::mem::discriminant(value)))
+            .collect::<Vec<_>>();
+        shapes.entry(shape).or_insert(fields);
+    }
+    transaction.execute(
+        "WITH inputs AS (
+            SELECT jsonb_array_elements($2) AS fields
+         ), names AS (
+            INSERT INTO ingestion.field_names (source, name)
+            SELECT $1, f.name FROM (
+                SELECT DISTINCT jsonb_object_keys(fields) AS name FROM inputs
+            ) f
+            WHERE NOT EXISTS (
+                SELECT 1 FROM ingestion.field_names n WHERE n.source=$1 AND n.name=f.name
+            )
+            ON CONFLICT DO NOTHING
+         ), shapes AS (
+            SELECT DISTINCT ingestion.field_types(fields) AS types FROM inputs
+         )
+         INSERT INTO ingestion.field_sets (field_types)
+         SELECT types FROM shapes
+         WHERE NOT EXISTS (SELECT 1 FROM ingestion.field_sets s WHERE s.field_types=shapes.types)
+         ORDER BY types
+         ON CONFLICT DO NOTHING",
+        &[&source, &Json(shapes.into_values().collect::<Vec<_>>())],
+    )?;
+    Ok(())
+}
+
 fn store_batch(transaction: &mut Transaction<'_>, source: &str, records: &[Record]) -> Result<()> {
     let mut encoder = Encoder::new()?;
     let rows = records
@@ -181,24 +220,45 @@ fn store_batch(transaction: &mut Transaction<'_>, source: &str, records: &[Recor
         .iter()
         .map(|row| row.document.as_slice())
         .collect::<Vec<_>>();
+    register_fields(transaction, source, &rows)?;
     transaction.execute(
         r#"
-INSERT INTO ingestion.projections (
-    source, key, revision, document, state, display_title, search_terms, fields
-)
-SELECT $1, i.key, i.revision, body.bytes, i.state,
-       i.display_title, strip(to_tsvector('simple', i.search_text)), i.fields
-FROM ROWS FROM (
-    jsonb_to_recordset($2) AS (
-        key text, revision bigint, state text, display_title text,
-        search_text text, fields jsonb
+WITH input AS MATERIALIZED (
+    SELECT * FROM ROWS FROM (
+        jsonb_to_recordset($2) AS (
+            key text, revision bigint, state text, display_title text, media_class text,
+            search_text text, fields jsonb
+        )
+    ) WITH ORDINALITY
+), documents AS (
+    INSERT INTO ingestion.projections AS p (
+        source, key, revision, document, state, display_title, media_class, search_terms, field_set_id
     )
-) WITH ORDINALITY AS i
-LEFT JOIN unnest($3::bytea[]) WITH ORDINALITY AS body(bytes, ordinality) USING (ordinality)
-ON CONFLICT (source, key) DO UPDATE SET
-    revision = excluded.revision,
-    document = excluded.document, state = excluded.state, display_title = excluded.display_title,
-    search_terms = excluded.search_terms, fields = excluded.fields
+    SELECT $1, i.key, i.revision, body.bytes, i.state,
+           i.display_title, i.media_class, strip(to_tsvector('simple', i.search_text)), s.id
+    FROM input i
+    LEFT JOIN unnest($3::bytea[]) WITH ORDINALITY AS body(bytes, ordinality) USING (ordinality)
+    LEFT JOIN ingestion.field_sets s ON s.field_types=ingestion.field_types(i.fields)
+    ON CONFLICT (source, key) DO UPDATE SET
+        revision = excluded.revision,
+        document = excluded.document, state = excluded.state, display_title = excluded.display_title,
+        media_class = excluded.media_class, search_terms = excluded.search_terms,
+        field_set_id = excluded.field_set_id
+    RETURNING key, projection_id
+), removed AS (
+    DELETE FROM ingestion.field_values v USING input i, documents d, ingestion.field_names n
+    WHERE d.key=i.key AND v.projection_id=d.projection_id AND n.field_id=v.field_id AND NOT (i.fields ? n.name)
+)
+INSERT INTO ingestion.field_values AS stored (projection_id, field_id, content, amount)
+SELECT d.projection_id, n.field_id,
+       CASE WHEN jsonb_typeof(f.value) = 'string' THEN f.value #>> '{}' END,
+       CASE WHEN jsonb_typeof(f.value) = 'number' THEN f.value::numeric END
+FROM input i JOIN documents d USING (key)
+CROSS JOIN LATERAL jsonb_each(i.fields) f
+LEFT JOIN ingestion.field_names n ON n.source=$1 AND n.name=f.key
+ON CONFLICT (projection_id, field_id) DO UPDATE SET
+    content = excluded.content, amount = excluded.amount
+WHERE (stored.content, stored.amount) IS DISTINCT FROM (excluded.content, excluded.amount)
 "#,
         &[&source, &Json(&rows), &documents],
     )?;
@@ -426,7 +486,18 @@ mod tests {
             transaction.commit().unwrap();
             row
         };
+        let fields = || {
+            let mut session = Session::read_only(url).unwrap();
+            session
+                .query_one(
+                    "SELECT count(*) FROM ingestion.current_field WHERE source=$1",
+                    &[&source],
+                )
+                .unwrap()
+                .get::<i64, _>(0)
+        };
         commit(Update::record(&media("最初", 1), json!({})).unwrap());
+        assert_eq!(fields(), 3);
         let (first, titles) = item().unwrap();
         assert_eq!(titles.as_deref(), Some("最初"));
         commit(Update::record(&media("最初", 2), json!({})).unwrap());
@@ -435,8 +506,14 @@ mod tests {
         let (renamed, titles) = item().unwrap();
         assert!(renamed > first);
         assert_eq!(titles.as_deref(), Some("二番目"));
+        let mut without_format = media("二番目", 2);
+        without_format["format"] = Value::Null;
+        commit(Update::record(&without_format, json!({})).unwrap());
+        assert_eq!(fields(), 2);
+        assert_eq!(item().unwrap().0, renamed);
         commit(Update::deletion(&media("二番目", 2), json!({})).unwrap());
         assert_eq!(item(), None);
+        assert_eq!(fields(), 0);
         writer.finish().unwrap();
     }
 

@@ -46,9 +46,14 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
 
     runtime.block_on(async {
         sqlx::query(
-            r#"INSERT INTO ingestion.projections (
+            "WITH empty_set AS (
+                 INSERT INTO ingestion.field_sets (field_types)
+                 VALUES ('{}') RETURNING id
+             )
+
+             INSERT INTO ingestion.projections (
                  source, key, revision, document, state,
-                 search_terms, fields
+                 search_terms, field_set_id
              )
              SELECT
                  source,
@@ -61,8 +66,8 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
                  )::text, 'UTF8') AS document,
                  'present' AS state,
                  strip(to_tsvector('simple', 'blue sky')) AS search_terms,
-                 '{"format":"TV_100%", "episodes":12}' AS fields
-             FROM ingestion.records"#,
+                 (SELECT id FROM empty_set) AS field_set_id
+             FROM ingestion.records",
         )
         .execute(&mut connection)
         .await
@@ -78,55 +83,82 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
         assert_eq!(catalog.search("sky", 10).await.unwrap().len(), 3);
         assert_eq!(catalog.search("Bl sk", 10).await.unwrap().len(), 3);
         assert!(catalog.search("sky blues", 10).await.unwrap().is_empty());
-        let fields = native_search::fields(&catalog.sources().await.unwrap());
+        sqlx::query(r#"
+WITH media_set AS (
+    INSERT INTO ingestion.field_sets (field_types)
+    VALUES (ingestion.field_types('{"format":"TV_100%", "episodes":12}'))
+    RETURNING id
+)
+
+UPDATE ingestion.projections SET field_set_id = (SELECT id FROM media_set)
+WHERE domain = 'media'
+"#)
+            .execute(&mut connection).await.unwrap();
+        sqlx::query(r#"
+WITH names AS (
+    INSERT INTO ingestion.field_names (source, name)
+    SELECT source, name FROM ingestion.sources
+    CROSS JOIN (VALUES ('format'), ('episodes')) f (name)
+    RETURNING *
+)
+
+INSERT INTO ingestion.field_values (projection_id, field_id, content, amount)
+SELECT
+    p.projection_id,
+    f.field_id,
+    CASE WHEN f.name = 'format' THEN 'TV_100%' END AS content,
+    CASE WHEN f.name = 'episodes' THEN 12 END AS amount
+FROM ingestion.native_projection p JOIN names f USING (source)
+WHERE p.domain = 'media'
+"#).execute(&mut connection).await.unwrap();
+        let observed = catalog.observed_fields().await.unwrap();
+        assert_eq!(observed.domains, ["episode", "media"]);
+        let mut fields = native_search::fields(&catalog.sources().await.unwrap(), &observed.domains);
+        fields.extend(observed.metadata);
+        assert!(fields.iter().any(|field| field.name == "test.catalog.episodes" && field.group == "test.catalog"));
         for (field, op, values, expected) in [
             ("reference", "ol", vec!["test.catalog://*/?"], 2),
             ("domain", "il", vec!["media", "episode"], 3),
             ("id", "eq", vec!["1"], 2),
-            ("title", "nl", vec![], 3),
+            ("test.catalog.format", "eq", vec!["tv_100%"], 1),
+            ("test.catalog.format", "nl", vec![], 1),
+            ("test.catalog.format", "ct", vec!["_100%"], 1),
+            ("test.catalog.format", "ol", vec!["tv_1??%"], 1),
+            ("test.catalog.format", "il", vec!["movie", "tv_100%"], 1),
+            ("test.catalog.format", "ni", vec!["movie"], 1),
+            ("test.catalog.episodes", "eq", vec!["12.0"], 1),
+            ("test.catalog.episodes", "ge", vec!["13"], 0),
+            ("test.catalog.episodes", "bt", vec!["9", "12"], 1),
+            ("test.catalog.episodes", "il", vec!["10", "12"], 1),
+            ("test.catalog.episodes", "ni", vec!["10", "12"], 0),
         ] {
             let raw = filter_query("all", &[(field, op, &values)]);
-            let query =
-                NativeSearch::plain("sky").with_filters(Filters::parse(&raw, &fields).unwrap());
+            let query = NativeSearch::plain("sky").with_filters(Filters::parse(&raw, &fields).unwrap());
             let page = catalog.search_page(&query, None, 10).await.unwrap();
             assert_eq!(page.records.len(), expected, "{raw}");
         }
-        let raw = filter_query(
-            "all",
-            &[
-                ("domain", "eq", &["media"]),
-                ("namespace", "eq", &["test.catalog"]),
-            ],
-        );
+        let raw = filter_query("all", &[
+            ("domain", "eq", &["media"]),
+            ("test.catalog.format", "eq", &["tv_100%"]),
+            ("test.catalog.episodes", "ge", &["12"]),
+        ]);
         let query = NativeSearch::plain("sky").with_filters(Filters::parse(&raw, &fields).unwrap());
         let page = catalog.search_page(&query, None, 10).await.unwrap();
         assert_eq!(page.records.len(), 1);
         assert_eq!(page.records[0].reference.as_str(), "test.catalog://media/1");
-        let raw = filter_query(
-            "any",
-            &[
-                ("namespace", "eq", &["test.other"]),
-                ("domain", "eq", &["episode"]),
-            ],
-        );
+        let raw = filter_query("any", &[
+            ("test.catalog.episodes", "nn", &[]),
+            ("test.other.episodes", "nn", &[]),
+        ]);
         let query = NativeSearch::plain("").with_filters(Filters::parse(&raw, &fields).unwrap());
         let first = catalog.search_page(&query, None, 1).await.unwrap();
-        let next = catalog
-            .search_page(&query, Some(first.next.as_ref().unwrap()), 1)
-            .await
-            .unwrap();
+        let next = catalog.search_page(&query, Some(first.next.as_ref().unwrap()), 1).await.unwrap();
         assert_ne!(first.records[0].reference, next.records[0].reference);
         assert!(next.next.is_none());
         let parent = "test.catalog://media/1".parse().unwrap();
         let entry = catalog.inspect(&parent).await.unwrap();
         assert_eq!(entry.state, "Present");
-        assert_eq!(
-            entry.metadata,
-            [
-                ("episodes".into(), "12".into()),
-                ("format".into(), "TV_100%".into())
-            ]
-        );
+        assert_eq!(entry.metadata, [("episodes".into(), "12".into()), ("format".into(), "TV_100%".into())]);
         assert_eq!(entry.document.unwrap().reference, parent);
         let children = catalog.children(&parent, 10).await.unwrap();
         assert_eq!(children, ["test.catalog://episode/2".parse().unwrap()]);
@@ -144,9 +176,7 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
             "UPDATE ingestion.native_projection SET key = 'media:region:42'
              WHERE source = 'test.other' RETURNING reference, native_id",
         )
-        .fetch_one(&mut connection)
-        .await
-        .unwrap();
+        .fetch_one(&mut connection).await.unwrap();
         assert_eq!(reference, "test.other://media/region:42");
         assert_eq!(native_id, "region:42");
     });
@@ -169,6 +199,9 @@ fn catalog_reads_all_published_sources_without_local_adapters() {
     let stats = runtime.block_on(catalog.source_stats()).unwrap();
     assert_eq!(stats["test.catalog"].items, 1);
     assert_eq!(stats["test.other"].items, 1);
+    let observed = runtime.block_on(catalog.observed_fields()).unwrap();
+    assert!(observed.domains.is_empty());
+    assert!(observed.metadata.is_empty());
 
     writer.begin().unwrap();
     commit(

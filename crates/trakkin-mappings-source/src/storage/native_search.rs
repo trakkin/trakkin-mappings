@@ -41,6 +41,12 @@ struct NativeRow {
     #[sqlx(skip)]
     #[search_field(column = "display_title", operators = [Eq, Ne, Contain, OrLike, InList, NotIn, NotNull, IsNull])]
     title: FilterOnly<String>,
+    #[sqlx(skip)]
+    #[search_field(column = "source", operators = [NotNull], custom_operators = [
+        "present", "missing", "text_eq", "text_ne", "text_ct", "text_ol", "text_il", "text_ni",
+        "number_eq", "number_ne", "number_ge", "number_le", "number_bt", "number_il", "number_ni"
+    ])]
+    attribute: FilterOnly<String>,
 }
 
 pub struct NativeSearch<'a> {
@@ -49,7 +55,7 @@ pub struct NativeSearch<'a> {
     filters: Filters,
 }
 
-pub fn fields(sources: &[String]) -> Vec<Field> {
+pub fn fields(sources: &[String], domains: &[String]) -> Vec<Field> {
     use NativeRowFields as F;
     vec![
         Field::column(F::TITLE, "Catalog", "Title"),
@@ -58,7 +64,7 @@ pub fn fields(sources: &[String]) -> Vec<Field> {
         Field::column(F::SOURCE, "Identifiers", "Namespace").suggestions(sources),
         Field::column(F::NATIVE_ID, "Identifiers", "Native ID"),
         Field::column(F::REFERENCE, "Identifiers", "Reference"),
-        Field::column(F::DOMAIN, "Identifiers", "Domain"),
+        Field::column(F::DOMAIN, "Identifiers", "Domain").suggestions(domains),
     ]
 }
 
@@ -92,7 +98,7 @@ impl<'a> NativeSearch<'a> {
     ) -> Result<PageQuery, String> {
         let mut page = self
             .filters
-            .page::<NativeRow>(limit.clamp(1, NativePage::MAX_SIZE) + 1)?;
+            .native_page::<NativeRow>(limit.clamp(1, NativePage::MAX_SIZE) + 1)?;
         let sql = &mut page.scope;
         sql.push("SELECT p.* FROM ingestion.current_native p WHERE TRUE");
         if let Some(after) = after {

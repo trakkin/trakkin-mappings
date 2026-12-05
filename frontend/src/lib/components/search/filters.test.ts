@@ -17,23 +17,25 @@ const is: Operator = { name: "eq", label: "is", arity: "one", suggest: true };
 const oneOf: Operator = { name: "il", label: "is one of", arity: "list", suggest: false };
 const matches: Operator = { name: "ol", label: "matches", arity: "one", suggest: false, hint: "Use * or ?" };
 const missing: Operator = { name: "nl", label: "is missing", arity: "none", suggest: false };
+const range: Operator = { name: "bt", label: "between", arity: "pair", suggest: false };
 const title: Field = {
   group: "Catalog",
   name: "title",
   label: "Title",
+  kind: "text",
   operators: [is, matches, missing],
   options: [],
   restricted: false,
 };
-const namespace: Field = {
-  ...title,
-  group: "Identifiers",
-  name: "namespace",
-  label: "Namespace",
-  operators: [is, matches, oneOf],
+const native = { ...title, name: "org.example.title", group: "org.example" };
+const count: Field = {
+  ...native,
+  name: "org.example.episodes",
+  label: "Episodes",
+  kind: "number",
+  operators: [range, oneOf],
 };
-const reference: Field = { ...namespace, name: "reference", label: "Reference" };
-const fields = [title, namespace, reference];
+const fields = [title, native, count];
 
 function choose(step: Step | undefined, value: string) {
   const choices = suggestions(fields, step, value);
@@ -54,7 +56,7 @@ function apply(step: Step | Filter, value: string) {
 
 test("fields share operator definitions and honor server-supplied budgets", () => {
   const schema = readSchema({
-    fields: [title, namespace].map((item) => ({ ...item, operators: ["eq"] })),
+    fields: [title, native].map((item) => ({ ...item, operators: ["eq"] })),
     operators: { eq: is },
     limits: { ...limits, fields: 1 },
   });
@@ -65,28 +67,38 @@ test("fields share operator definitions and honor server-supplied budgets", () =
   assert.equal(restore(encode(filters, "all", limits), schema), null);
 });
 
-test("fields can be found by group and by name", () => {
+test("progressive groups support namespace and field lookup without a query language", () => {
   const hints = suggestions(fields, undefined, "");
   assert.deepEqual(
     hints.map((hint) => [hint.label, hint.count]),
     [
       ["Catalog", 1],
-      ["Identifiers", 2],
+      ["org.example", 2],
     ],
   );
   const group = next(hints[1].choose());
-  assert.deepEqual(choose(group, "name"), { kind: "operator", field: namespace });
-  const operator = next(choose(undefined, "tit"));
-  assert.deepEqual(operator, { kind: "operator", field: title });
+  const operator = next(choose(group, "tit"));
+  assert.deepEqual(operator, { kind: "operator", field: native });
+  assert.deepEqual(choose(undefined, "org.example.tit"), operator);
   const chip = apply(operator, "missing");
-  assert.equal(label(chip), "Title is missing");
+  assert.equal(label(chip, fields), "org.example \u00b7 Title is missing");
   assert.deepEqual(chip.values, []);
+});
+
+test("ranges keep precision and reject incomplete values", () => {
+  const start = next(valueStep(count, range));
+  assert.throws(() => choose(start, "12x"), /number/);
+  const end = next(choose(start, "0"));
+  assert.throws(() => choose(end, "1.2.3"), /number/);
+  const chip = apply(end, "9007199254740993");
+  assert.deepEqual(chip.values, ["0", "9007199254740993"]);
+  assert.equal(label(chip, fields), "Episodes between 0 and 9007199254740993");
 });
 
 test("patterns and match mode survive query links with reserved characters", () => {
   const pattern = String.raw`A&B+?%_\*`;
-  const chip = apply(valueStep(title, matches), pattern);
-  const filters = [chip, apply(valueStep(reference, oneOf), "1, 2, 3")];
+  const chip = apply(valueStep(native, matches), pattern);
+  const filters = [chip, apply(valueStep(count, oneOf), "1, 2, 3")];
   const url = new URL("https://example.test/");
   const schema = { fields, limits };
   url.searchParams.set("filter", encode(filters, "any", limits));
@@ -94,7 +106,7 @@ test("patterns and match mode survive query links with reserved characters", () 
   assert.ok(raw);
   assert.deepEqual(restore(raw, schema), { match: "any", filters });
   assert.equal(editValue(chip), pattern);
-  assert.equal(restore(raw, { fields: [title], limits }), null);
+  assert.equal(restore(raw, { fields: [title, count], limits }), null);
   assert.equal(restore("not JSON", schema), null);
   assert.equal(restore(encode([chip, chip], "all", limits), schema), null);
   assert.equal(restore(encode([{ ...chip, values: [] }], "all", limits), schema), null);
@@ -103,7 +115,7 @@ test("patterns and match mode survive query links with reserved characters", () 
 });
 
 test("list edits preserve literal commas and backslashes", () => {
-  const field = { ...title, operators: [oneOf] };
+  const field = { ...native, operators: [oneOf] };
   const step = next(valueStep(field, oneOf));
   const chip = apply(step, String.raw`Action\, comedy, A\\, Drama`);
   assert.deepEqual(chip.values, ["Action, comedy", "A\\", "Drama"]);
@@ -124,7 +136,7 @@ test("mapping operator choices show descriptions but submit native values", () =
   };
   const chip = apply(valueStep(field, is), "bidirectional");
   assert.deepEqual(chip.values, ["<=>"]);
-  assert.equal(label(chip), "Mapping operator is Bidirectional match");
+  assert.equal(label(chip, [field]), "Mapping operator is Bidirectional match");
   assert.equal(editValue(chip), "Bidirectional match");
   const step = next(valueStep(field, oneOf));
   assert.deepEqual(apply(step, "Bidirectional match, =>").values, ["<=>", "=>"]);

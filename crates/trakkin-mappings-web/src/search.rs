@@ -35,10 +35,12 @@ impl Table {
     ) -> WebResult<TableSearch<'a>> {
         let term = search_term(text).map_err(WebError::bad)?;
         let sources = app.catalog.sources().await?;
-        let fields = match self {
-            Self::Catalog => native_search::fields(&sources),
+        let observed = app.catalog.observed_fields().await?;
+        let mut fields = match self {
+            Self::Catalog => native_search::fields(&sources, &observed.domains),
             Self::Mappings => mapping_fields(&sources),
         };
+        fields.extend(observed.metadata);
         Ok(TableSearch {
             term,
             sources,

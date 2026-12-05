@@ -6,7 +6,7 @@ use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use trakkin_mappings_language::NativeRef;
 
 use super::{
-    filters::{PageQuery, search_term},
+    filters::{Field, PageQuery, search_term},
     native_search::{NativeSearch, SearchCursor},
 };
 use crate::{
@@ -27,6 +27,12 @@ struct NativeHit {
     hash: Vec<u8>,
     source: String,
     key: String,
+}
+
+#[derive(Default)]
+pub struct ObservedFields {
+    pub domains: Vec<String>,
+    pub metadata: Vec<Field>,
 }
 
 #[derive(Clone)]
@@ -215,8 +221,13 @@ impl Catalog {
                      r.hash,
                      CASE WHEN p.revision = r.revision THEN p.document END AS document,
                      CASE WHEN $4 AND p.revision = r.revision THEN (
-                         SELECT jsonb_object_agg(key, value)
-                         FROM jsonb_each_text(p.fields)
+                         SELECT
+                             jsonb_object_agg(
+                                 n.name, coalesce(f.content, f.amount::text)
+                             )
+                         FROM ingestion.field_values f
+                         JOIN ingestion.field_names n USING (field_id)
+                         WHERE f.projection_id = p.projection_id
                      ) END AS fields
                  FROM
                      unnest($1::text[], $2::text[], $3::text[]) WITH ORDINALITY v (
@@ -266,6 +277,60 @@ impl Catalog {
         }
         tx.commit().await?;
         Ok(entries)
+    }
+
+    pub async fn observed_fields(&self) -> Result<ObservedFields> {
+        let mut tx = self.read().await?;
+        let mut domains = std::collections::BTreeSet::new();
+        let mut projected = BTreeMap::new();
+        if installed(&mut tx).await? {
+            let shapes: Vec<(String, String, Vec<String>)> = sqlx::query_as(
+                r#"
+WITH RECURSIVE shapes (source, domain, field_set_id) AS (
+    (
+        SELECT source, domain, field_set_id
+        FROM ingestion.current_native
+        WHERE state <> 'deleted'
+        ORDER BY 1, 2, 3 LIMIT 1
+    )
+    UNION ALL
+    SELECT n.* FROM shapes s CROSS JOIN LATERAL (
+        SELECT p.source, p.domain, p.field_set_id
+        FROM ingestion.current_native p
+        WHERE
+            p.state <> 'deleted'
+            AND (p.source, p.domain, p.field_set_id)
+            > (s.source, s.domain, s.field_set_id)
+        ORDER BY 1, 2, 3 LIMIT 1
+    ) n
+)
+
+SELECT s.source, s.domain, f.field_types
+FROM shapes s JOIN ingestion.field_sets f ON f.id = s.field_set_id
+ORDER BY 1, 2, 3
+"#,
+            )
+            .fetch_all(&mut *tx)
+            .await
+            .context("Loading catalog filter fields")?;
+            for (source, domain, types) in shapes {
+                domains.insert(domain);
+                for entry in types {
+                    if let Some((kind, key)) = entry.split_once(':') {
+                        projected.insert((source.clone(), key.to_owned()), kind == "number");
+                    }
+                }
+            }
+        }
+        tx.commit().await?;
+        let fields = projected
+            .into_iter()
+            .map(|((source, key), number)| Field::metadata(source, key, number))
+            .collect();
+        Ok(ObservedFields {
+            domains: domains.into_iter().collect(),
+            metadata: fields,
+        })
     }
 
     pub async fn search(&self, query: &str, limit: u32) -> Result<Vec<NativeDocument>> {

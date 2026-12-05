@@ -235,6 +235,11 @@ CREATE TABLE ingestion.projection_cursor (
     rebuilding boolean NOT NULL DEFAULT FALSE
 );
 
+CREATE TABLE ingestion.field_sets (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    field_types text [] NOT NULL UNIQUE
+);
+
 CREATE TABLE ingestion.projections (
     projection_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
     source text NOT NULL,
@@ -244,8 +249,8 @@ CREATE TABLE ingestion.projections (
     state text NOT NULL,
     media_class text,
     display_title text,
+    field_set_id integer NOT NULL REFERENCES ingestion.field_sets (id),
     search_terms tsvector NOT NULL,
-    fields jsonb NOT NULL,
     document bytea NOT NULL,
     PRIMARY KEY (source, key)
 );
@@ -280,6 +285,43 @@ CREATE INDEX native_projection_reference_components
 ON ingestion.projections (
     source, domain, substr(key, strpos(key, ':') + 1)
 );
+
+CREATE FUNCTION ingestion.field_types(fields jsonb) RETURNS text []
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT coalesce(array_agg(jsonb_typeof(value) || ':' || key ORDER BY key), ARRAY[]::text[])
+    FROM jsonb_each(fields)
+$$;
+CREATE INDEX native_projection_field_types ON ingestion.projections (
+    source, domain, field_set_id
+);
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE TABLE ingestion.field_names (
+    field_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    name text NOT NULL,
+    UNIQUE (source, name)
+);
+
+CREATE TABLE ingestion.field_values (
+    projection_id bigint NOT NULL
+    REFERENCES ingestion.projections (projection_id) ON DELETE CASCADE,
+    field_id integer NOT NULL REFERENCES ingestion.field_names (field_id),
+    content text,
+    amount numeric,
+    PRIMARY KEY (projection_id, field_id),
+    CHECK (num_nonnulls(content, amount) = 1)
+);
+CREATE INDEX native_field_text ON ingestion.field_values (
+    field_id, lower(content)
+) WHERE content IS NOT NULL;
+CREATE INDEX native_field_number ON ingestion.field_values (
+    field_id, amount
+) WHERE amount IS NOT NULL;
+CREATE INDEX native_field_pattern ON ingestion.field_values USING gin (
+    lower(content) gin_trgm_ops
+) WHERE content IS NOT NULL;
 
 CREATE TABLE ingestion.item (
     source text NOT NULL,
@@ -377,3 +419,8 @@ JOIN LATERAL (
         AND NOT r.deleted
     LIMIT 1
 ) current ON TRUE;
+
+CREATE VIEW ingestion.current_field AS
+SELECT p.reference, p.source, f.field_id, f.content, f.amount
+FROM ingestion.field_values f
+INNER JOIN ingestion.current_native p USING (projection_id);

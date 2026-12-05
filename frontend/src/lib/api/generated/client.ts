@@ -44,6 +44,7 @@ export type Arity = (typeof Arity)[keyof typeof Arity];
 export const Arity = {
   none: "none",
   one: "one",
+  pair: "pair",
   list: "list",
 } as const;
 
@@ -463,8 +464,17 @@ export interface Inspector {
   mapping: Correspondence | null;
 }
 
+export type Kind = (typeof Kind)[keyof typeof Kind];
+
+export const Kind = {
+  text: "text",
+  integer: "integer",
+  number: "number",
+} as const;
+
 export interface Field {
   group: string;
+  kind: Kind;
   label: string;
   name: string;
   operators: string[];

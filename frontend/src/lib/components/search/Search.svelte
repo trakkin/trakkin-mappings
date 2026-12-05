@@ -13,7 +13,7 @@ import {
 } from "$/lib/components/search/filters";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { BookOpen, GitCompareArrows, Hash, Link2, type LucideIcon } from "@lucide/svelte";
+import { BookOpen, GitCompareArrows, Hash, Link2, Tags } from "@lucide/svelte";
 import { FilterSearch, type FilterEditor } from "@trakkin/svelte";
 
 type Props = { hints: SearchHints; base: string; label: string };
@@ -23,14 +23,14 @@ const schema = $derived(readSchema(hints));
 const saved = $derived(restore(page.url.searchParams.get("filter") ?? "", schema));
 const filters = $derived(saved?.filters ?? []);
 let term = $derived(page.url.searchParams.get("q") ?? "");
-const icons: Record<string, LucideIcon> = {
-  Catalog: BookOpen,
-  Identifiers: Hash,
-  Mapping: GitCompareArrows,
-  Endpoints: Link2,
-};
+const icons = new Map([
+  ["Catalog", BookOpen],
+  ["Identifiers", Hash],
+  ["Mapping", GitCompareArrows],
+  ["Endpoints", Link2],
+]);
 const editor: FilterEditor<Field> = {
-  icon: (group) => icons[group],
+  icon: (group) => icons.get(group) ?? Tags,
   suggestions: (fields, step, input) =>
     suggestions(
       fields.filter((field) => !filters.some((item) => item.field.name === field.name)),
@@ -41,6 +41,7 @@ const editor: FilterEditor<Field> = {
   editInput: editValue,
   placeholder: prompt,
   helpText,
+  inputMode: ({ kind }) => (kind === "integer" ? "numeric" : kind === "number" ? "decimal" : "text"),
 };
 
 function apply(items: Filter[] = filters, mode: Mode = saved?.match ?? "all") {

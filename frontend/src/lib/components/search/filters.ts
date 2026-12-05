@@ -37,8 +37,8 @@ export function restore(
       const field = fields.find((item) => item.name === name);
       const operator = field?.operators.find((item) => item.name === op);
       if (!field || !operator || seen.has(field) || !Array.isArray(values)) return null;
-      if (operator.arity === "list" ? !values.length : values.length !== (operator.arity === "one" ? 1 : 0))
-        return null;
+      const count = { none: 0, one: 1, pair: 2, list: 0 }[operator.arity];
+      if (operator.arity === "list" ? !values.length : values.length !== count) return null;
       if (values.some((value: unknown) => typeof value !== "string" || !value.trim())) return null;
       seen.add(field);
       filters.push({ field, operator, values });
@@ -63,10 +63,13 @@ function displayValue(field: Field, value: string) {
   return field.options.find(([key]) => key === value)?.[1] ?? value;
 }
 
-export function label({ field, operator, values }: Filter) {
-  const prefix = `${field.label} ${operator.label}`;
+export function label({ field, operator, values }: Filter, fields: Field[]) {
+  const ambiguous = fields.some((other) => other !== field && other.label === field.label);
+  const name = ambiguous ? `${field.group} \u00b7 ${field.label}` : field.label;
+  const prefix = `${name} ${operator.label}`;
   if (!values.length) return prefix;
   const names = values.map((value) => displayValue(field, value));
+  if (operator.arity !== "list") return `${prefix} ${names.join(" and ")}`;
   return `${prefix} ${names.map((text) => (text.includes(",") ? `"${text}"` : text)).join(", ")}`;
 }
 
