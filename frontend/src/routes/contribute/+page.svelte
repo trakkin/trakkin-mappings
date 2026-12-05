@@ -6,6 +6,7 @@ import Correspondence from "$/lib/components/catalog/Correspondence.svelte";
 import Inspector from "$/lib/components/catalog/Inspector.svelte";
 import Related from "$/lib/components/catalog/Related.svelte";
 import Results from "$/lib/components/catalog/Results.svelte";
+import Search from "$/lib/components/search/Search.svelte";
 import { composeLink } from "$/lib/state/compose";
 import { searchScope } from "$/lib/state/pagination";
 import type { PageProps as Props } from "$/routes/contribute/$types";
@@ -18,6 +19,7 @@ import { Button, Checkbox, IconButton, Notice, PageFrame, SectionHeading } from 
 let { data }: Props = $props();
 
 const queue = $derived(data.queue);
+const base = resolve("/contribute");
 const index = $derived(queue.rows.findIndex((row) => row.key === queue.selected));
 const choices = $derived(queue.selectable);
 let checked = $state<string[]>([]);
@@ -112,6 +114,11 @@ async function decide(action: SuggestionAction, batch = false) {
 {/snippet}
 
 <PageFrame title="Contribute">
+  <Search
+    label="Suggestions"
+    hints={queue.search_hints}
+    {base}
+  />
   {#if index < 0}
     {#each queue.statuses as status}
       <Notice

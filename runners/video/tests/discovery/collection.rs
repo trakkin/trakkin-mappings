@@ -11,8 +11,11 @@ use trakkin_mappings_discovery::{
     proposals::{Filter, Store},
 };
 use trakkin_mappings_source::{
-    storage::{Batch, Commit, PostgresStore, Update, index_native, rebuild_native},
-    testing::Database,
+    storage::{
+        Batch, Commit, PostgresStore, Update, catalog::Catalog, filters::Filters, index_native,
+        rebuild_native,
+    },
+    testing::{Database, filter_query},
 };
 
 use super::{initialize_collection, proposals, publish_catalogs, rules, server::ReviewServer};
@@ -64,30 +67,102 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         .unwrap();
     assert_eq!(initial_proposals.len(), 8);
     assert!(initial_proposals.iter().all(|proposal| proposal.current));
-    assert!(initial_proposals.iter().all(|p| p.tier == Tier::Commit));
-    assert!(initial_proposals.iter().any(|p| p.confidence.is_some()));
-    assert!(
-        initial_proposals
-            .windows(2)
-            .all(|pair| pair[0].id < pair[1].id)
-    );
-    let rest = runtime
-        .block_on(store.list(
-            &base,
-            Filter {
-                after: Some(&initial_proposals[0].id),
-                ..Filter::default()
-            },
-            &sources,
-            10,
-        ))
-        .unwrap()
-        .unwrap();
-    assert!(
-        rest.iter()
+    runtime.block_on(async {
+        let mut fields = trakkin_mappings_discovery::proposals::fields(&sources, false);
+        fields.extend(
+            Catalog::new(pool.clone())
+                .observed_fields()
+                .await
+                .unwrap()
+                .metadata,
+        );
+        let expected = initial_proposals
+            .iter()
+            .filter(|p| [p.root.as_str(), p.counterpart.as_str()].contains(&"co.anilist://media/1"))
             .map(|p| &p.id)
-            .eq(initial_proposals[1..].iter().map(|p| &p.id))
-    );
+            .collect::<Vec<_>>();
+        assert!(!expected.is_empty());
+        assert!(initial_proposals.iter().all(|p| p.tier == Tier::Commit));
+        let scored = initial_proposals
+            .iter()
+            .filter(|p| p.confidence.is_some())
+            .collect::<Vec<_>>();
+        assert!(!scored.is_empty());
+        let raw = filter_query(
+            "all",
+            &[("tier", "eq", &["commit"]), ("confidence", "ge", &["0"])],
+        );
+        let results = store
+            .list(
+                &base,
+                Filter {
+                    filters: Filters::parse(&raw, &fields).unwrap(),
+                    ..Filter::default()
+                },
+                &sources,
+                10,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            results
+                .iter()
+                .map(|p| &p.id)
+                .eq(scored.iter().map(|p| &p.id))
+        );
+        let raw = filter_query(
+            "all",
+            &[
+                ("current", "eq", &["true"]),
+                ("co.anilist.episode_duration_minutes", "bt", &["23", "25"]),
+                ("co.anilist.status", "ni", &["CANCELLED"]),
+            ],
+        );
+        let found = store
+            .list(
+                &base,
+                Filter {
+                    query: "First Run",
+                    filters: Filters::parse(&raw, &fields).unwrap(),
+                    ..Filter::default()
+                },
+                &sources,
+                10,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.iter().map(|p| &p.id).collect::<Vec<_>>(), expected);
+
+        let titles = async |after, limit| {
+            store
+                .list(
+                    &base,
+                    Filter {
+                        query: "First Run",
+                        after,
+                        ..Filter::default()
+                    },
+                    &sources,
+                    limit,
+                )
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let all = titles(None, 10).await;
+        assert!(expected.iter().all(|id| all.iter().any(|p| &p.id == *id)));
+        assert!(all.windows(2).all(|pair| pair[0].id < pair[1].id));
+        let first = titles(None, 1).await;
+        assert_eq!(first[0].id, all[0].id);
+        let rest = titles(Some(&first[0].id), 10).await;
+        assert!(
+            rest.iter()
+                .map(|p| &p.id)
+                .eq(all[1..].iter().map(|p| &p.id))
+        );
+    });
     let execute = |sql: &'static str| runtime.block_on(sqlx::raw_sql(sql).execute(&pool)).unwrap();
     let applied = commit();
     assert_eq!(

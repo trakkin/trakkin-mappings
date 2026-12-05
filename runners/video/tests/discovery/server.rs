@@ -178,6 +178,7 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
         for (path, field) in [
             ("/explore?context=mappings", "Mapping operator"),
             ("/explore?context=catalog", "Native ID"),
+            ("/contribute", "Discovery rule"),
         ] {
             let page = self.page(path, &[("filter", &filter)]).await;
             let fields = page["search_hints"]["fields"].as_array().unwrap();
@@ -190,6 +191,9 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
             }
             assert_eq!(page["rows"], json!([]), "{path}");
             assert!(page["error"].is_null());
+            if path == "/contribute" {
+                assert_eq!(page["statuses"], json!([]));
+            }
         }
     }
 

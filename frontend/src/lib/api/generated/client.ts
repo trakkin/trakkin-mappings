@@ -675,6 +675,7 @@ export interface Review {
   preview: Comparison | null;
   previous: string | null;
   rows: Row[];
+  search_hints: SearchHints;
   selectable: string[];
   selected: string;
   skip: string | null;
@@ -785,6 +786,8 @@ export type GetPositionsParams = {
 };
 
 export type GetQueueParams = {
+  q?: string;
+  filter?: string;
   cursor?: string;
   item?: string;
   revision?: string;

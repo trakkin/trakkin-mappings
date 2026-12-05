@@ -19,7 +19,7 @@ export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url
     section === "/changes"
       ? ["preview", "file", "submitted", "page", "cursor"]
       : section === "/contribute"
-        ? ["cursor"]
+        ? ["q", "filter", "cursor"]
         : ["context", "q", "filter", "cursor"];
   const values = keys.map((key) => {
     const value = searchParams.get(key);

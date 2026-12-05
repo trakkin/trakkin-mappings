@@ -1,3 +1,4 @@
+use trakkin_mappings_discovery::proposals;
 use trakkin_mappings_index::mapping_fields;
 use trakkin_mappings_language::Digest;
 use trakkin_mappings_source::storage::{
@@ -13,6 +14,7 @@ use crate::{
 pub(crate) enum Table {
     Catalog,
     Mappings,
+    Suggestions,
 }
 
 pub(crate) struct TableSearch<'a> {
@@ -39,6 +41,7 @@ impl Table {
         let mut fields = match self {
             Self::Catalog => native_search::fields(&sources, &observed.domains),
             Self::Mappings => mapping_fields(&sources),
+            Self::Suggestions => proposals::fields(&sources, app.auto_publish()),
         };
         fields.extend(observed.metadata);
         Ok(TableSearch {

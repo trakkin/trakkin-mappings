@@ -159,6 +159,13 @@ fn auto_publish_hides_previously_staged_eligible_suggestions() {
         assert_eq!(web.page("/admin/jobs", &[]).await["auto_publish"], true);
         let manual = web.page("/contribute", &[]).await;
         assert_eq!(manual["rows"], json!([]));
+        assert!(
+            manual["search_hints"]["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|field| field["name"] != "tier")
+        );
         assert_eq!(web.accept(json!([version])).await.status(), 409);
     });
 }

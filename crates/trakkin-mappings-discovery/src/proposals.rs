@@ -5,10 +5,16 @@ pub(crate) use evidence::stage;
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
+use sift_query::{FilterOnly, SearchEntity};
 use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, types::Json};
 use trakkin_mappings_language::{Digest, NativeRef};
+use trakkin_mappings_source::storage::filters::{
+    Field, Filters, SearchPath, SearchScope, push_text_match, search_term,
+};
 
 use crate::{Tier, semantics::DISCOVERY_REVISION};
+
+const PAGE: u32 = 101;
 
 // Separate the record and parent keys so PostgreSQL can hash pending acquisitions once per page.
 const CURRENT: &str = "
@@ -55,6 +61,8 @@ pub type Visibility<'a> = dyn Fn(&mut QueryBuilder<Postgres>) + Sync + 'a;
 
 #[derive(Default)]
 pub struct Filter<'a> {
+    pub query: &'a str,
+    pub filters: Filters,
     pub versions: &'a [Digest],
     pub visibility: Option<&'a Visibility<'a>>,
     pub review_only: bool,
@@ -74,18 +82,45 @@ pub struct Proposal {
     pub current: bool,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, SearchEntity)]
+#[search_entity(from = "candidates", stable_order = "id:asc", max_page_size = 101)]
+#[allow(dead_code)]
 struct Row {
+    #[search_field(sortable, filterable = false)]
     id: String,
+    #[search_field(filterable = false)]
     version: String,
+    #[search_field(filterable = false)]
     root: String,
+    #[search_field(filterable = false)]
     counterpart: String,
+    #[search_field(operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
     statement: String,
+    #[search_field(operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
     rule: String,
+    #[search_field(operators = [Eq, Ne, Ge, Le, Between])]
     priority: i64,
+    #[search_field(operators = [Eq, Ne])]
     tier: String,
+    #[search_field(operators = [Eq, Ne, Ge, Le, Between, NotNull, IsNull])]
     confidence: Option<i64>,
+    #[search_field(operators = [Eq, Ne])]
     current: bool,
+    #[sqlx(skip)]
+    #[search_field(name = "rootNamespace", operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
+    root_source: FilterOnly<String>,
+    #[sqlx(skip)]
+    #[search_field(name = "counterpartNamespace", operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
+    counterpart_source: FilterOnly<String>,
+    #[sqlx(skip)]
+    #[search_field(name = "reference", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
+    endpoint_references: FilterOnly<Vec<String>>,
+    #[sqlx(skip)]
+    #[search_field(column = "endpoint_references", operators = [NotNull], custom_operators = [
+        "present", "missing", "text_eq", "text_ne", "text_ct", "text_ol", "text_il", "text_ni",
+        "number_eq", "number_ne", "number_ge", "number_le", "number_bt", "number_il", "number_ni"
+    ])]
+    attribute: FilterOnly<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -165,29 +200,58 @@ LIMIT $2
         if sources.is_empty() || limit == 0 {
             return Ok(Some(Vec::new()));
         }
+        let term = search_term(filter.query).map_err(anyhow::Error::msg)?;
         let projections = trakkin_mappings_source::registry::registered()
             .iter()
             .map(|source| (source.namespace, source.fingerprint()))
             .collect::<BTreeMap<_, _>>();
-        let mut query = QueryBuilder::new("SELECT proposal.*, (queue.base = queue.revision");
-        query.push(CURRENT);
-        filter.push_selection(&mut query, sources);
-        let rows = query
-            .push(QUEUE)
-            .push_bind(revision)
-            .push(", ")
-            .push_bind(DISCOVERY_REVISION)
-            .push(", ")
-            .push_bind(Json(&projections))
-            .push(
-                ")) AS active(revision, discovery_revision, projections) LIMIT 1) queue
-ORDER BY proposal.id LIMIT ",
-            )
-            .push_bind(i64::from(limit))
-            .build_query_as::<Row>()
-            .fetch_all(&self.pool)
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .await?;
+        let reference = term.parse::<NativeRef>().ok();
+        let scope = if reference.is_some() || !filter.versions.is_empty() {
+            SearchScope::Exact
+        } else if term.is_empty() {
+            SearchScope::Browse
+        } else {
+            SearchScope::Text
+        };
+        let page = filter
+            .filters
+            .endpoint_page::<Row>(limit.min(PAGE), false)
+            .map_err(anyhow::Error::msg)?;
+        let rows = page
+            .fetch(&mut tx, scope, |query, path| {
+                query
+                    .push(
+                        "SELECT proposal.*,
+                        ARRAY[proposal.root, proposal.counterpart] AS endpoint_references,
+                        (queue.base = queue.revision",
+                    )
+                    .push(CURRENT);
+                filter.push_selection(query, sources, reference.as_ref());
+                path.push_window(query);
+                query
+                    .push(QUEUE)
+                    .push_bind(revision)
+                    .push(", ")
+                    .push_bind(DISCOVERY_REVISION)
+                    .push(", ")
+                    .push_bind(Json(&projections))
+                    .push(
+                        ")) AS active(revision, discovery_revision, projections) LIMIT 1) queue WHERE TRUE",
+                    );
+                if let SearchPath::Metadata(hits) = &path {
+                    push_matches(query, |sql| hits.push(sql));
+                }
+                if reference.is_none() && !term.is_empty() {
+                    push_title(query, term, &path);
+                }
+            })
             .await
             .context("Listing mapping suggestions")?;
+        tx.commit().await?;
         Ok(Some(
             rows.into_iter()
                 .map(Proposal::try_from)
@@ -197,7 +261,12 @@ ORDER BY proposal.id LIMIT ",
 }
 
 impl Filter<'_> {
-    fn push_selection(&self, query: &mut QueryBuilder<Postgres>, sources: &[String]) {
+    fn push_selection(
+        &self,
+        query: &mut QueryBuilder<Postgres>,
+        sources: &[String],
+        reference: Option<&NativeRef>,
+    ) {
         query
             .push("SELECT * FROM discovery.proposal WHERE root_source = ANY(")
             .push_bind(sources)
@@ -206,6 +275,12 @@ impl Filter<'_> {
             .push(")");
         if self.review_only {
             query.push(" AND tier = 'propose'");
+        }
+        for source in self.filters.required_sources() {
+            query
+                .push(" AND (")
+                .push_bind(source)
+                .push(" IN (root_source, counterpart_source))");
         }
         if let Some(after) = self.after {
             query.push(" AND id > ").push_bind(after.to_string());
@@ -224,7 +299,70 @@ impl Filter<'_> {
         if let Some(visible) = self.visibility {
             visible(query);
         }
+        if let Some(reference) = reference {
+            query
+                .push(" AND (root = ")
+                .push_bind(reference.as_str())
+                .push(" OR counterpart = ")
+                .push_bind(reference.as_str())
+                .push(")");
+        }
     }
+}
+
+pub fn fields(sources: &[String], review_only: bool) -> Vec<Field> {
+    let mut fields = vec![
+        Field::column(RowFields::CONFIDENCE, "Suggestion", "Confidence (%)"),
+        Field::column(RowFields::RULE, "Suggestion", "Discovery rule"),
+        Field::column(RowFields::PRIORITY, "Suggestion", "Priority"),
+        Field::column(RowFields::CURRENT, "Suggestion", "Suggestion data")
+            .choices(&[("true", "Up to date"), ("false", "Out of date")]),
+        Field::column(RowFields::STATEMENT, "Suggestion", "Suggested statement"),
+        Field::column(RowFields::ENDPOINT_REFERENCES, "Endpoints", "Reference"),
+        Field::column(RowFields::ROOT_SOURCE, "Endpoints", "Root namespace").suggestions(sources),
+        Field::column(
+            RowFields::COUNTERPART_SOURCE,
+            "Endpoints",
+            "Counterpart namespace",
+        )
+        .suggestions(sources),
+    ];
+    if !review_only {
+        fields.push(
+            Field::column(RowFields::TIER, "Suggestion", "Publication tier")
+                .choices(&[("commit", "Eligible"), ("propose", "Manual review")]),
+        );
+    }
+    fields
+}
+
+fn push_title(query: &mut QueryBuilder<Postgres>, term: &str, path: &SearchPath<'_>) {
+    let title = |sql: &mut QueryBuilder<Postgres>| push_text_match(sql, "search_terms", term);
+    if matches!(path, SearchPath::TextIndex) {
+        push_matches(query, |sql| {
+            sql.push("SELECT reference FROM ingestion.current_native WHERE ");
+            title(sql);
+        });
+    } else {
+        query.push(
+            " AND EXISTS (SELECT 1 FROM ingestion.current_native
+            WHERE reference IN (proposal.root, proposal.counterpart) AND ",
+        );
+        title(query);
+        query.push(" OFFSET 0)");
+    }
+}
+
+fn push_matches(
+    query: &mut QueryBuilder<Postgres>,
+    hits: impl FnOnce(&mut QueryBuilder<Postgres>),
+) {
+    query.push(" AND proposal.id IN (WITH hits AS (");
+    hits(query);
+    query.push(
+        ") SELECT p.id FROM hits h JOIN discovery.proposal p ON p.root=h.reference
+        UNION SELECT p.id FROM hits h JOIN discovery.proposal p ON p.counterpart=h.reference)",
+    );
 }
 
 pub(crate) async fn store(

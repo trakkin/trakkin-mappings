@@ -14,7 +14,7 @@ use trakkin_mappings_discovery::{
 };
 use trakkin_mappings_index::Browse;
 use trakkin_mappings_language::{Digest, EvaluationBudget, NativeRef, evaluate};
-use trakkin_mappings_source::storage::catalog::NativeDocument;
+use trakkin_mappings_source::storage::{catalog::NativeDocument, filters::Schema};
 use trakkin_web::PublicUrl;
 
 use crate::{
@@ -23,13 +23,19 @@ use crate::{
     presentation::{self, Correspondence, Row, RowContent},
     record::parse_record,
     response::{WebError, WebResult},
-    search::{digest_cursor, page_size},
+    search::{Table, TableSearch, digest_cursor, page_size},
     state::{App, WebState},
 };
 
 #[derive(Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ReviewQuery {
+    #[serde(default)]
+    #[param(required = false)]
+    q: String,
+    #[serde(default)]
+    #[param(required = false)]
+    filter: String,
     #[serde(default)]
     #[param(required = false)]
     cursor: String,
@@ -43,6 +49,7 @@ pub struct ReviewQuery {
 
 #[derive(Default, Serialize, utoipa::ToSchema)]
 pub(crate) struct Review {
+    search_hints: Schema,
     rows: Vec<Row>,
     selected: String,
     back: String,
@@ -97,6 +104,8 @@ impl ReviewQuery {
         public_url.href(
             "/contribute",
             &[
+                ("q", &self.q),
+                ("filter", &self.filter),
                 ("cursor", cursor),
                 ("limit", &page_size(self.limit).to_string()),
                 ("item", item),
@@ -178,7 +187,18 @@ pub async fn queue(
     Query(query): Query<ReviewQuery>,
 ) -> WebResult<Json<Review>> {
     let user = auth::account(&app, &headers).await?;
-    let mut page = Review::default();
+    let TableSearch {
+        term,
+        sources,
+        filters,
+        hints,
+    } = Table::Suggestions
+        .search(&app, &query.q, &query.filter)
+        .await?;
+    let mut page = Review {
+        search_hints: hints,
+        ..Review::default()
+    };
     let Some(revision) = app.visible_revision().await? else {
         page.statuses
             .push("This server hasn't indexed the mapping repository yet.".into());
@@ -195,6 +215,13 @@ pub async fn queue(
     }
     let href = |cursor: &str, item: &str| query.href(&app.public_url, &revision, cursor, item);
     page.back = href(&query.cursor, "");
+    let filters = match filters {
+        Ok(filters) => filters,
+        Err(message) => {
+            page.statuses.push(message);
+            return Ok(Json(page));
+        }
+    };
     let limit = page_size(query.limit);
     let mut staged = Vec::new();
     if let Some(user) = &user {
@@ -223,12 +250,14 @@ pub async fn queue(
         .list(
             revision.as_str(),
             Filter {
+                query: term,
                 visibility: Some(&pending),
+                filters,
                 review_only: app.auto_publish(),
                 after: after.as_ref(),
                 ..Filter::default()
             },
-            &app.catalog.sources().await?,
+            &sources,
             limit + 1,
         )
         .await?;

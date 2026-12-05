@@ -43,6 +43,17 @@ CREATE TABLE discovery.proposal (
     dependencies JSONB NOT NULL CHECK (jsonb_typeof(dependencies) = 'array')
 );
 
+CREATE INDEX proposal_root ON discovery.proposal (root, id);
+CREATE INDEX proposal_counterpart ON discovery.proposal (counterpart, id);
+CREATE INDEX proposal_root_source ON discovery.proposal (root_source, id);
+CREATE INDEX proposal_counterpart_source ON discovery.proposal (
+    counterpart_source, id
+);
+CREATE INDEX proposal_rule ON discovery.proposal (rule, id);
+CREATE INDEX proposal_tier ON discovery.proposal (tier, id);
+CREATE INDEX proposal_confidence ON discovery.proposal (confidence, id)
+WHERE confidence IS NOT NULL;
+
 CREATE TABLE discovery.proposal_history (
     id TEXT COLLATE "C" NOT NULL,
     retired_by TEXT NOT NULL REFERENCES discovery.run (id),

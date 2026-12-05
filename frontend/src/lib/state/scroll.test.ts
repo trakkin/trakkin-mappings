@@ -21,8 +21,8 @@ test("result positions follow the inspector across deployment paths", () => {
   assert.notEqual(key("/changes", "page=1"), key("/changes", "page=2"));
   assert.notEqual(key("/changes", "submitted=true"), key("/changes", "submitted=true&cursor=2"));
   assert.notEqual(key("/", "context=catalog&q=sky"), key("/", "context=mappings&q=sky"));
-  assert.notEqual(key("/", "cursor=2"), key("/contribute", "cursor=2"));
+  assert.notEqual(key("/", "q=sky"), key("/contribute", "q=sky"));
   assert.notEqual(key("/", "q=sky"), key("/", "q=sky&cursor=2"));
   assert.notEqual(key("/", "q=sky"), key("/", "q=sky&filter=one"));
-  assert.notEqual(key("/contribute"), key("/contribute", "cursor=2"));
+  assert.notEqual(key("/contribute", "filter=one"), key("/contribute", "filter=two"));
 });
