@@ -1,5 +1,6 @@
 mod acquisition;
 mod assembly;
+mod episode_batch;
 mod episode_groups;
 mod inventory;
 mod projection;
@@ -331,7 +332,7 @@ impl Source for Tmdb {
     }
 
     fn assemble(&self, root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>> {
-        assembly::assemble(root, pieces, &mut BTreeSet::new())
+        self.assemble_records(root, pieces, &mut BTreeSet::new())
     }
 
     fn assemble_with_saved(
@@ -341,7 +342,7 @@ impl Source for Tmdb {
         _: &mut dyn FnMut(&str) -> Result<Option<Record>>,
         retained: &mut BTreeSet<String>,
     ) -> Result<Vec<Snapshot>> {
-        assembly::assemble(root, pieces, retained)
+        self.assemble_records(root, pieces, retained)
     }
 
     fn replication_catalogue(&self) -> Option<Catalogue> {

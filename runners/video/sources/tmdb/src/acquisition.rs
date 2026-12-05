@@ -3,6 +3,7 @@ use trakkin_mappings_source::{AcquisitionRequest, TaskDescriptor, TaskRequest};
 
 use crate::{
     assembly::Part,
+    episode_batch::{EPISODES_PER_BATCH, EpisodeRoute},
     episode_groups::{GroupInventory, confirms_group_owner},
     *,
 };
@@ -24,6 +25,12 @@ enum TaskStage {
         season_id: u64,
         id: u64,
         listed_parent_matches: bool,
+    },
+    EpisodeBatch {
+        show: u64,
+        season: u64,
+        season_id: u64,
+        routes: Vec<EpisodeRoute>,
     },
     UnlistedGroup,
 }
@@ -67,6 +74,15 @@ impl Tmdb {
         let root = request.root.as_str();
         if let TaskStage::UnlistedGroup = stage {
             return self.acquire_unlisted_group(task, root);
+        }
+        if let TaskStage::EpisodeBatch {
+            show,
+            season,
+            season_id,
+            routes,
+        } = &stage
+        {
+            return self.acquire_episode_batch(root, *show, *season, *season_id, routes);
         }
         if task.key.starts_with("tv:") {
             let show: u64 = task.key[3..].parse()?;
@@ -159,13 +175,16 @@ impl Tmdb {
                 "TMDB season identity changed during acquisition"
             );
             if self.domains.contains("episode") {
-                for episode in array(season_record, "episodes")? {
-                    acquired.tasks.push(
-                        episode_task(root, show, season, expected, episode).with_context(|| {
-                            format!("Invalid TMDB episode listing in {address}")
-                        })?,
-                    );
-                }
+                acquired.tasks.extend(
+                    episode_tasks(
+                        root,
+                        show,
+                        season,
+                        expected,
+                        array(season_record, "episodes")?,
+                    )
+                    .with_context(|| format!("Invalid TMDB episode listing in {address}"))?,
+                );
             }
             acquired.part = Some(json!(Part::Season { id: expected }));
         } else if let TaskStage::Episode {
@@ -284,6 +303,56 @@ impl Tmdb {
         }
         Ok(acquired)
     }
+
+    fn acquire_episode_batch(
+        &self,
+        root: &str,
+        show: u64,
+        season: u64,
+        season_id: u64,
+        routes: &[EpisodeRoute],
+    ) -> Result<Acquired> {
+        ensure!(
+            root == format!("tv:{show}") && self.domains.contains("episode"),
+            "Invalid TMDB episode batch parent or domain"
+        );
+        let mut records = self.fetch_episode_batch(show, season, season_id, routes)?;
+        let mut acquired = Acquired::default();
+        let mut episodes = Vec::new();
+        for &route in routes {
+            let number = route.number;
+            if let Some(record) = records.remove(&number) {
+                let key = format!("episode:{}", route.id);
+                episodes.push((number, key.clone()));
+                acquired.records.push(Snapshot {
+                    key,
+                    value: Some(record),
+                    descriptor: TaskDescriptor {
+                        parent: Some(root.into()),
+                        metadata: Map::from_iter([
+                            (
+                                "address".into(),
+                                json!(format!("episode:{show}/{season}/{number}")),
+                            ),
+                            ("season_id".into(), json!(season_id)),
+                        ]),
+                        ..TaskDescriptor::default()
+                    },
+                });
+            } else {
+                acquired
+                    .tasks
+                    .push(episode_task(root, show, season, season_id, route, true));
+            }
+        }
+        if !episodes.is_empty() {
+            acquired.part = Some(json!(Part::EpisodeBatch {
+                season_id,
+                episodes
+            }));
+        }
+        Ok(acquired)
+    }
 }
 
 fn season_task(root: &str, show: u64, season: &Value) -> Result<TaskRequest> {
@@ -304,17 +373,69 @@ fn season_task(root: &str, show: u64, season: &Value) -> Result<TaskRequest> {
     })
 }
 
+fn episode_tasks(
+    root: &str,
+    show: u64,
+    season: u64,
+    season_id: u64,
+    listing: &[Value],
+) -> Result<Vec<TaskRequest>> {
+    let mut ids = BTreeSet::new();
+    let mut numbers = BTreeSet::new();
+    let mut valid = true;
+    let mut candidates = Vec::new();
+    for episode in listing {
+        let id = id(episode, "id")?;
+        let number = episode["episode_number"]
+            .as_u64()
+            .context("Invalid TMDB episode number")?;
+        let listed = episode["season_number"].as_u64() == Some(season)
+            && episode["show_id"].as_u64() == Some(show);
+        valid &= listed && ids.insert(id) && numbers.insert(number);
+        candidates.push((EpisodeRoute { number, id }, listed));
+    }
+    if !valid {
+        return Ok(candidates
+            .into_iter()
+            .map(|(route, listed)| episode_task(root, show, season, season_id, route, listed))
+            .collect());
+    }
+    let mut routes: Vec<_> = candidates.into_iter().map(|(route, _)| route).collect();
+    routes.sort_unstable_by_key(|route| route.number);
+    Ok(routes
+        .chunks(EPISODES_PER_BATCH)
+        .map(|chunk| {
+            let first = chunk[0];
+            if chunk.len() == 1 {
+                return episode_task(root, show, season, season_id, first, true);
+            }
+            TaskRequest {
+                key: format!("@episode-batch:{show}:{season}:{}", first.number),
+                descriptor: TaskDescriptor {
+                    parent: Some(root.into()),
+                    stage: Some(json!(TaskStage::EpisodeBatch {
+                        show,
+                        season,
+                        season_id,
+                        routes: chunk.to_vec(),
+                    })),
+                    ..TaskDescriptor::default()
+                },
+            }
+        })
+        .collect())
+}
+
 fn episode_task(
     root: &str,
     show: u64,
     season: u64,
     season_id: u64,
-    episode: &Value,
-) -> Result<TaskRequest> {
-    let number = episode["episode_number"]
-        .as_u64()
-        .context("Invalid TMDB episode number")?;
-    Ok(TaskRequest {
+    route: EpisodeRoute,
+    listed_parent_matches: bool,
+) -> TaskRequest {
+    let EpisodeRoute { number, id } = route;
+    TaskRequest {
         key: format!("@episode:{show}:{season}:{number}"),
         descriptor: TaskDescriptor {
             parent: Some(root.into()),
@@ -323,11 +444,10 @@ fn episode_task(
                 season,
                 number,
                 season_id,
-                id: id(episode, "id")?,
-                listed_parent_matches: episode["season_number"].as_u64() == Some(season)
-                    && episode["show_id"].as_u64() == Some(show),
+                id,
+                listed_parent_matches,
             })),
             ..TaskDescriptor::default()
         },
-    })
+    }
 }

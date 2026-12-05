@@ -13,6 +13,10 @@ pub(super) enum Part {
         number: u64,
         key: String,
     },
+    EpisodeBatch {
+        season_id: u64,
+        episodes: Vec<(u64, String)>,
+    },
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -30,79 +34,177 @@ enum EpisodeOutcome<'a> {
     Conflict,
 }
 
-pub(super) fn assemble(
-    root: &str,
-    pieces: &[Acquired],
-    retained: &mut BTreeSet<String>,
-) -> Result<Vec<Snapshot>> {
-    let parts = pieces
-        .iter()
-        .map(|piece| {
-            piece
-                .part
-                .as_ref()
-                .map(|part| Part::deserialize(part).context("Invalid TMDB acquisition part"))
-                .transpose()
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let mut snapshots = Vec::new();
-    let mut routed = Vec::new();
-    for (piece, part) in pieces.iter().zip(&parts) {
-        match part {
-            Some(Part::Season { .. }) => continue,
-            Some(Part::Episode {
-                season_id,
-                number,
-                key,
-            }) => {
-                let slot = Slot {
-                    season_id: *season_id,
-                    number: *number,
-                };
-                routed.push((slot, episode_snapshot(piece, key)?));
-                continue;
-            }
-            _ => {}
-        }
-        snapshots.extend(piece.records.iter().cloned());
-    }
-
-    let conflicts = conflicting_routes(&routed);
-    if !conflicts.is_empty() {
-        eprintln!(
-            "Warning: TMDB {root} has conflicting placements for {conflicts:?}; leaving them out"
-        );
-        retained.extend(conflicts.iter().map(|key| (*key).clone()));
-    }
-    let mut outcomes = Outcomes::new();
-    for (slot, snapshot) in routed {
-        if conflicts.contains(&snapshot.key) {
-            note_outcome(&mut outcomes, slot, EpisodeOutcome::Conflict)?;
-        } else {
-            let observed = snapshot
-                .value
-                .as_ref()
-                .map_or(EpisodeOutcome::Absent, EpisodeOutcome::Live);
-            note_outcome(&mut outcomes, slot, observed)?;
-            snapshots.push(snapshot.clone());
-        }
-    }
-
-    for (piece, part) in pieces.iter().zip(&parts) {
-        let Some(Part::Season { id }) = part else {
-            continue;
-        };
-        let key = format!("season:{id}");
-        let mut season = piece
-            .records
+impl Tmdb {
+    pub(super) fn assemble_records(
+        &self,
+        root: &str,
+        pieces: &[Acquired],
+        retained: &mut BTreeSet<String>,
+    ) -> Result<Vec<Snapshot>> {
+        let parts = pieces
             .iter()
-            .find(|snapshot| snapshot.key == key)
-            .context("Missing TMDB season snapshot")?
-            .clone();
-        normalize_season(root, *id, &mut season, &outcomes, retained)?;
-        snapshots.push(season);
+            .map(|piece| {
+                piece
+                    .part
+                    .as_ref()
+                    .map(|part| Part::deserialize(part).context("Invalid TMDB acquisition part"))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let verified = self.verify_batch_collisions(root, pieces, &parts)?;
+        let mut snapshots = Vec::new();
+        let mut routed = Vec::new();
+        for (piece, part) in pieces.iter().zip(&parts) {
+            match part {
+                Some(Part::Season { .. }) => continue,
+                Some(Part::Episode {
+                    season_id,
+                    number,
+                    key,
+                }) => {
+                    let slot = Slot {
+                        season_id: *season_id,
+                        number: *number,
+                    };
+                    routed.push((slot, episode_snapshot(piece, key)?));
+                    continue;
+                }
+                Some(Part::EpisodeBatch {
+                    season_id,
+                    episodes,
+                }) => {
+                    ensure!(
+                        episodes.len() == piece.records.len(),
+                        "Unexpected batched TMDB episode records"
+                    );
+                    for (number, key) in episodes {
+                        let slot = Slot {
+                            season_id: *season_id,
+                            number: *number,
+                        };
+                        let snapshot = if let Some(verified) = verified.get(&slot) {
+                            verified
+                        } else {
+                            episode_snapshot(piece, key)?
+                        };
+                        routed.push((slot, snapshot));
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            snapshots.extend(piece.records.iter().cloned());
+        }
+
+        let conflicts = conflicting_routes(&routed);
+        if !conflicts.is_empty() {
+            eprintln!(
+                "Warning: TMDB {root} has conflicting placements for {conflicts:?}; leaving them out"
+            );
+            retained.extend(conflicts.iter().map(|key| (*key).clone()));
+        }
+        let mut outcomes = Outcomes::new();
+        for (slot, snapshot) in routed {
+            if conflicts.contains(&snapshot.key) {
+                note_outcome(&mut outcomes, slot, EpisodeOutcome::Conflict)?;
+            } else {
+                let observed = snapshot
+                    .value
+                    .as_ref()
+                    .map_or(EpisodeOutcome::Absent, EpisodeOutcome::Live);
+                note_outcome(&mut outcomes, slot, observed)?;
+                snapshots.push(snapshot.clone());
+            }
+        }
+
+        for (piece, part) in pieces.iter().zip(&parts) {
+            let Some(Part::Season { id }) = part else {
+                continue;
+            };
+            let key = format!("season:{id}");
+            let mut season = piece
+                .records
+                .iter()
+                .find(|snapshot| snapshot.key == key)
+                .context("Missing TMDB season snapshot")?
+                .clone();
+            normalize_season(root, *id, &mut season, &outcomes, retained)?;
+            snapshots.push(season);
+        }
+        Ok(snapshots)
     }
-    Ok(snapshots)
+
+    fn verify_batch_collisions(
+        &self,
+        root: &str,
+        pieces: &[Acquired],
+        parts: &[Option<Part>],
+    ) -> Result<BTreeMap<Slot, Snapshot>> {
+        let batched: BTreeSet<_> = parts
+            .iter()
+            .filter_map(|part| match part {
+                Some(Part::EpisodeBatch { episodes, .. }) => {
+                    Some(episodes.iter().map(|(_, key)| key))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        if batched.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut seen = BTreeSet::new();
+        let mut conflicts = BTreeSet::new();
+        for snapshot in pieces.iter().flat_map(|piece| &piece.records) {
+            if batched.contains(&snapshot.key) && !seen.insert(&snapshot.key) {
+                conflicts.insert(&snapshot.key);
+            }
+        }
+        let mut verified = BTreeMap::new();
+        let show = root
+            .strip_prefix("tv:")
+            .context("Invalid TMDB episode batch show")?;
+        for (piece, part) in pieces.iter().zip(parts) {
+            let Some(Part::EpisodeBatch {
+                season_id,
+                episodes,
+            }) = part
+            else {
+                continue;
+            };
+            for (number, key) in episodes.iter().filter(|(_, key)| conflicts.contains(key)) {
+                let mut snapshot = piece
+                    .records
+                    .iter()
+                    .find(|snapshot| &snapshot.key == key)
+                    .context("Missing conflicting TMDB episode record")?
+                    .clone();
+                let address = snapshot
+                    .descriptor
+                    .metadata
+                    .get("address")
+                    .and_then(Value::as_str)
+                    .context("Missing conflicting TMDB episode route")?;
+                ensure!(
+                    address.starts_with(&format!("episode:{show}/"))
+                        && address.ends_with(&format!("/{number}")),
+                    "Invalid conflicting TMDB episode route"
+                );
+                snapshot.value = fetch_address(&self.http, &self.token, &self.endpoint, address)?;
+                if let Some(record) = &snapshot.value {
+                    snapshot.key = format!("episode:{}", id(record, "id")?);
+                }
+                verified.insert(
+                    Slot {
+                        season_id: *season_id,
+                        number: *number,
+                    },
+                    snapshot,
+                );
+            }
+        }
+        Ok(verified)
+    }
 }
 
 fn episode_snapshot<'a>(piece: &'a Acquired, key: &str) -> Result<&'a Snapshot> {
@@ -206,6 +308,7 @@ mod tests {
 
     #[test]
     fn conflicting_episode_placements_are_omitted_without_deleting_the_record() {
+        let provider = Tmdb::new("fixture".into(), Tmdb::TELEVISION).unwrap();
         let mut pieces = vec![Acquired {
             records: vec![Snapshot {
                 key: "season:10".into(),
@@ -243,7 +346,9 @@ mod tests {
             });
         }
         let mut retained = BTreeSet::new();
-        let snapshots = assemble("tv:1", &pieces, &mut retained).unwrap();
+        let snapshots = provider
+            .assemble_records("tv:1", &pieces, &mut retained)
+            .unwrap();
         assert_eq!(
             retained,
             BTreeSet::from(["episode:100".into(), "episode:102".into()])
