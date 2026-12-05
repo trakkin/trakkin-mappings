@@ -92,3 +92,24 @@ CREATE INDEX native_reference_leaf ON corpus.native_reference (
 CREATE INDEX native_reference_coverage ON corpus.native_reference (
     generation, reference_hash
 ) WHERE whole;
+
+CREATE TABLE corpus.anonymous_interval (
+    generation BIGINT NOT NULL,
+    id TEXT COLLATE "C" NOT NULL,
+    root_hash TEXT NOT NULL,
+    axis_hash TEXT NOT NULL,
+    lower_n NUMERIC NOT NULL,
+    lower_d NUMERIC NOT NULL,
+    upper_n NUMERIC,
+    upper_d NUMERIC,
+    CHECK ((upper_n IS NULL) = (upper_d IS NULL)),
+    FOREIGN KEY (generation, id)
+    REFERENCES corpus.assertion (generation, id) ON DELETE CASCADE
+);
+
+CREATE INDEX anonymous_interval_axis ON corpus.anonymous_interval (
+    generation, root_hash, axis_hash, id
+);
+CREATE INDEX anonymous_interval_assertion ON corpus.anonymous_interval (
+    generation, id
+);

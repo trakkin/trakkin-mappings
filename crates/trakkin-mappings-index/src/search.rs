@@ -124,7 +124,7 @@ impl Browse<'_> {
     ) -> Result<Vec<BrowseRow>> {
         let term = Term::parse(self.query, sources, self.root_only)?;
         let scope = match term {
-            Term::Text(_) => SearchScope::Text,
+            Term::Text(_) if self.axis.is_none() => SearchScope::Text,
             _ => SearchScope::Browse,
         };
         let page = self
@@ -166,6 +166,21 @@ impl Browse<'_> {
                 " AND id > "
             })
             .push_bind(after.to_string());
+        }
+        if let Some((root, axis, position)) = self.axis {
+            sql.push(
+                " AND id IN (SELECT x.id FROM corpus.anonymous_interval x WHERE x.generation = ",
+            )
+            .push_bind(generation)
+            .push(" AND x.root_hash = ")
+            .push_bind(reference_hash(root))
+            .push(" AND x.axis_hash = ")
+            .push_bind(Digest::of_bytes(axis.as_bytes()).to_string())
+            .push(" AND x.lower_n < x.lower_d * (")
+            .push_bind((i128::from(position) + 1).to_string())
+            .push("::text::numeric) AND (x.upper_n IS NULL OR x.upper_n > x.upper_d * (")
+            .push_bind(position.to_string())
+            .push("::text::numeric)))");
         }
         path.push_window(sql);
         sql.push(") a WHERE TRUE");

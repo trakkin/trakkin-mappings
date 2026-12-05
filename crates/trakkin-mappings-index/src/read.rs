@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, QueryBuilder, Transaction};
 use trakkin_mappings_language::{
-    Alignment, Composition, Digest, Domain, EVALUATION_REVISION, Expression, Meaning, NativeRef,
-    Polarity, resolve,
+    Alignment, Composition, Digest, Domain, EVALUATION_REVISION, Expression, Interval, Meaning,
+    NativeRef, Polarity, resolve,
 };
 use trakkin_mappings_source::storage::{catalog, filters::Filters};
 
@@ -33,6 +33,7 @@ pub struct Browse<'a> {
     pub query: &'a str,
     pub filters: Filters,
     pub root_only: bool,
+    pub axis: Option<(&'a NativeRef, &'a str, i64)>,
     pub public_sources: &'a [String],
 }
 
@@ -357,4 +358,53 @@ impl<'a> Facets<'a> {
                 .collect(),
         }
     }
+}
+
+pub(super) async fn insert_axes(
+    generation: i64,
+    assertions: &[(&Digest, &Evaluated)],
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<()> {
+    let mut axes = Vec::new();
+    for (id, evaluated) in assertions {
+        let meaning = &evaluated.meaning;
+        for interval in meaning.left.iter().chain(&meaning.right) {
+            if let Domain::Axis {
+                root,
+                target,
+                axis,
+                at,
+            } = &interval.domain
+                && target == axis
+                && at.is_empty()
+            {
+                axes.push((*id, root, axis, interval));
+            }
+        }
+    }
+    for batch in axes.chunks(512) {
+        let mut query = QueryBuilder::new(
+            "INSERT INTO corpus.anonymous_interval
+             (generation,id,root_hash,axis_hash,lower_n,lower_d,upper_n,upper_d)
+             SELECT generation,id,root_hash,axis_hash,lower_n::numeric,lower_d::numeric,upper_n::numeric,upper_d::numeric FROM (",
+        );
+        query.push_values(
+            batch,
+            |mut row, (id, root, axis, Interval { lower, upper, .. })| {
+                row.push_bind(generation)
+                    .push_bind(id.to_string())
+                    .push_bind(reference_hash(root))
+                    .push_bind(Digest::of_bytes(axis.as_str().as_bytes()).to_string())
+                    .push_bind(lower.numer().to_string())
+                    .push_bind(lower.denom().to_string())
+                    .push_bind(upper.as_ref().map(|end| end.numer().to_string()))
+                    .push_bind(upper.as_ref().map(|end| end.denom().to_string()));
+            },
+        );
+        query.push(
+            ") AS intervals(generation,id,root_hash,axis_hash,lower_n,lower_d,upper_n,upper_d)",
+        );
+        query.build().execute(&mut **tx).await?;
+    }
+    Ok(())
 }

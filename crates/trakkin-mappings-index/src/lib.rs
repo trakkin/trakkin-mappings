@@ -548,6 +548,7 @@ impl Index {
             });
             query.build().execute(&mut **transaction).await?;
         }
+        read::insert_axes(generation, rows, transaction).await?;
         Ok(())
     }
 }

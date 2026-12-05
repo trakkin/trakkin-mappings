@@ -34,6 +34,7 @@ fn coverage_classifies_each_endpoint_not_the_assertion_shape() {
             SHARD,
             shard(&[
                 "a://9 :: episode(episode=2) <=> b://9\n",
+                "a://10 :: episode(episode=0..) <=> b://10 :: episode(episode=-5..)\n",
                 "# Different entries\na://8 !<=> b://8\n",
                 "a://season :: episode(episode=1..12) <=> b://season :: episode(episode=1..12)\n",
                 "# Disputed seventh episode\na://7 !<=> b://7\n",
@@ -56,8 +57,25 @@ fn coverage_classifies_each_endpoint_not_the_assertion_shape() {
             .unwrap();
         index.rebuild_compact(&corpus, &plan, None).await.unwrap();
         let counts = index.mapping_counts().await.unwrap().unwrap();
-        assert_eq!(counts.total, 6);
-        assert_eq!(counts.by_source, [("a".into(), 5), ("b".into(), 5)].into());
+        assert_eq!(counts.total, 7);
+        assert_eq!(counts.by_source, [("a".into(), 6), ("b".into(), 6)].into());
+        for (reference, start) in [("a://10", 0), ("b://10", -5)] {
+            let root = reference.parse().unwrap();
+            for (position, count) in [(start - 1, 0), (start, 1), (50_000, 1)] {
+                let page = index
+                    .browse(
+                        &Browse {
+                            expected: Some(&revision),
+                            axis: Some((&root, "episode", position)),
+                            ..Browse::default()
+                        },
+                        10,
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(page.rows.len(), count, "{reference} at {position}");
+            }
+        }
         let references = [
             "a://9",
             "b://9",
