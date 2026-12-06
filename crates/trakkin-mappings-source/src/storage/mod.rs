@@ -11,6 +11,7 @@ mod payloads;
 mod postgres;
 mod projected_record;
 mod records;
+mod retention;
 mod session;
 mod work;
 
@@ -22,6 +23,7 @@ pub use observations::{
     with_read_only_observations,
 };
 pub use postgres::PostgresStore;
+pub use retention::Pruned;
 pub use work::{RootCompletion, Task, TaskCompletion, Verification};
 
 use std::collections::BTreeMap;

@@ -101,7 +101,7 @@ pub fn page(
     );
     let (source, native_kind, id) = native_parts(reference)?;
     let namespace = source.namespace;
-    let revision = reader.revision(namespace)?;
+    let revision = reader.revisions(namespace)?.0;
     let record = reader
         .get(namespace, &source.key(native_kind, id)?)?
         .context("No saved native observation")?;

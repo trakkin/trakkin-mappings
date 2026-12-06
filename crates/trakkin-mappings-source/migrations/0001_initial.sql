@@ -1,7 +1,10 @@
 CREATE TABLE ingestion.sources (
     source text PRIMARY KEY,
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
-    item_count bigint NOT NULL DEFAULT 0 CHECK (item_count >= 0)
+    item_count bigint NOT NULL DEFAULT 0 CHECK (item_count >= 0),
+    history_floor bigint NOT NULL DEFAULT 0 CHECK (
+        history_floor >= 0 AND history_floor <= revision
+    )
 );
 
 CREATE TABLE ingestion.payload_dictionaries (
@@ -69,6 +72,7 @@ CREATE TABLE ingestion.record_history (
     source text NOT NULL,
     key text NOT NULL,
     revision bigint NOT NULL CHECK (revision > 0),
+    superseded bigint NOT NULL CHECK (superseded > revision),
     hash bytea NOT NULL,
     deleted boolean NOT NULL,
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
@@ -78,6 +82,8 @@ CREATE TABLE ingestion.record_history (
     FOREIGN KEY (source, hash) REFERENCES ingestion.payloads (source, hash)
 );
 
+CREATE INDEX record_history_retention
+ON ingestion.record_history (source, superseded);
 CREATE INDEX record_history_payload ON ingestion.record_history (hash);
 CREATE INDEX record_history_context ON ingestion.record_history (context_id)
 WHERE context_id IS NOT NULL;

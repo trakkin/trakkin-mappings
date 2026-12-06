@@ -78,6 +78,16 @@ enum Action {
         )]
         domain: Option<String>,
     },
+    #[command(about = "Remove superseded history across all catalogs of a source")]
+    Prune {
+        #[arg(value_parser = source_parser())]
+        source: &'static SourceDefinition,
+        #[arg(
+            long,
+            help = "Last fully consumed revision. Older change cursors will expire"
+        )]
+        through: i64,
+    },
     #[command(about = "Show sync status for each saved set of domains")]
     Status {
         #[arg(value_parser = source_parser())]
@@ -178,6 +188,11 @@ impl Command {
                         )
                     },
                 )?
+            }
+            Action::Prune { source, through } => {
+                let url = database_url(self.database_url)?;
+                let mut storage = open_storage(&url, source, source.domains)?;
+                serde_json::to_value(storage.prune_history(through)?)?
             }
             Action::Status { source } => {
                 let url = database_url(self.database_url)?;

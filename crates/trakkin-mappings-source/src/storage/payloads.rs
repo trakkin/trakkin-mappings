@@ -249,6 +249,16 @@ mod tests {
         })
         .unwrap();
         writer.finish().unwrap();
+        assert_eq!(writer.prune_history(2).unwrap().versions_removed, 2);
+        let contexts = writer
+            .client
+            .query("SELECT fields FROM ingestion.record_contexts", &[])
+            .unwrap();
+        assert_eq!(contexts.len(), 1);
+        assert_eq!(
+            contexts[0].get::<serde_json::Value, _>(0)["materialized_at"],
+            1024
+        );
         assert_eq!(writer.validate().unwrap(), 321);
     }
 }

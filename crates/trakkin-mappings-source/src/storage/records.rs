@@ -115,15 +115,19 @@ impl PostgresStore {
             "Limit must be between 1 and 1000"
         );
         let mut transaction = self.client.snapshot(true)?;
-        let head: i64 = transaction
-            .query_one(
-                "SELECT revision FROM ingestion.sources WHERE source=$1",
-                &[&self.source],
-            )?
-            .get(0);
-        let through = through.unwrap_or(head);
+        let head = transaction.query_one(
+            "SELECT revision,history_floor FROM ingestion.sources WHERE source=$1",
+            &[&self.source],
+        )?;
+        let head_revision: i64 = head.get(0);
+        let floor: i64 = head.get(1);
+        let through = through.unwrap_or(head_revision);
         ensure!(
-            after.revision >= 0 && through >= after.revision && through <= head,
+            after.revision > floor || after.revision == floor && after.key.is_none(),
+            "Change cursor expired; rebuild from current records"
+        );
+        ensure!(
+            after.revision >= 0 && through >= after.revision && through <= head_revision,
             "Invalid change revision window"
         );
         let rows = transaction.query(

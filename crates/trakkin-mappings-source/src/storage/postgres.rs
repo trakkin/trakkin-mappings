@@ -528,12 +528,13 @@ impl PostgresStore {
                         context_id=excluded.context_id,
                         seen_run=coalesce(excluded.seen_run, ingestion.records.seen_run)
                     RETURNING old.source, old.key, old.revision, old.recorded_at, old.hash,
-                              old.deleted, old.metadata, old.context_id, new.deleted AS now_deleted
+                              old.deleted, old.metadata, old.context_id, new.deleted AS now_deleted,
+                              new.revision AS superseded
                  ), archived AS (
                     INSERT INTO ingestion.record_history(
-                        source, key, revision, recorded_at, hash, deleted, metadata, context_id
+                        source, key, revision, superseded, recorded_at, hash, deleted, metadata, context_id
                     )
-                    SELECT source, key, revision, recorded_at, hash, deleted, metadata, context_id
+                    SELECT source, key, revision, superseded, recorded_at, hash, deleted, metadata, context_id
                     FROM written WHERE revision IS NOT NULL
                  )
                  UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision), item_count=item_count + (

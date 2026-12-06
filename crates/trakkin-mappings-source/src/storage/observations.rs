@@ -162,14 +162,14 @@ impl ObservationReader<'_> {
             .map_err(Into::into)
     }
 
-    pub fn revision(&mut self, source: &str) -> Result<i64> {
+    pub fn revisions(&mut self, source: &str) -> Result<(i64, i64)> {
         self.query(
-            "SELECT revision FROM ingestion.sources WHERE source = $1",
+            "SELECT revision, history_floor FROM ingestion.sources WHERE source = $1",
             &[&source],
         )?
         .first()
-        .map(|row| Ok(row.try_get(0)?))
-        .unwrap_or(Ok(0))
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .unwrap_or(Ok((0, 0)))
     }
 
     pub fn ensure_structure_ready(
