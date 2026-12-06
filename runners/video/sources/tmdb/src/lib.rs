@@ -4,6 +4,7 @@ mod episode_batch;
 mod episode_groups;
 mod inventory;
 mod projection;
+mod season_refresh;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -16,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use trakkin_mappings_source::{
-    Acquired, Acquisition, Discovered, FetchRequest, Mode, ObservedRecord, Page, RequestCounter,
-    Resume, Snapshot, Source, TaskDescriptor,
+    Acquired, Acquisition, ChangeWindow, Discovered, FetchRequest, Mode, ObservedRecord, Page,
+    RequestCounter, Resume, Snapshot, Source, TaskDescriptor,
     http::{self, Http, array, id},
     inventory::InventoryDiscovery,
     parallel_map,
@@ -81,6 +82,9 @@ struct ChangesCursor {
     #[serde(skip_serializing_if = "Option::is_none")]
     end: Option<i64>,
 }
+
+#[derive(Debug)]
+struct IdentityMismatch(&'static str);
 
 impl ChangesCursor {
     fn first(kind: usize, start: i64) -> Self {
@@ -254,13 +258,24 @@ impl Tmdb {
             end_date = start_date + TimeDelta::days((end_date - start_date).num_days() / 2);
             page = 1;
         };
-        let end = end_date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        let window = ChangeWindow {
+            from: Some(
+                start_date
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap()
+                    .and_utc()
+                    .timestamp(),
+            ),
+            until: end_date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp(),
+        };
+        let mut task = TaskDescriptor::default();
+        task.requirements.windows.insert(window);
         let changes = array(&result, "results")?
             .iter()
             .map(|record| {
                 Ok(Discovered::acquire(
                     format!("{media_type}:{}", id(record, "id")?),
-                    TaskDescriptor::default(),
+                    task.clone(),
                 ))
             })
             .collect::<Result<_>>()?;
@@ -270,10 +285,10 @@ impl Tmdb {
                 kind,
                 page: page + 1,
                 start,
-                end: Some(end),
+                end: Some(window.until),
             })
         } else if end_date < until_date {
-            Some(ChangesCursor::first(kind, end + 86_400))
+            Some(ChangesCursor::first(kind, window.until + 86_400))
         } else if kind == 0 && self.crosses_catalogues() {
             Some(ChangesCursor::first(1, watermark))
         } else {
@@ -324,6 +339,13 @@ impl Source for Tmdb {
         ))
     }
 
+    fn acquisition_record_key(
+        &self,
+        task: &trakkin_mappings_source::TaskRequest,
+    ) -> Option<String> {
+        Self::episode_record_key(task)
+    }
+
     fn membership_scope(
         &self,
         task: &trakkin_mappings_source::TaskRequest,
@@ -332,17 +354,17 @@ impl Source for Tmdb {
     }
 
     fn assemble(&self, root: &str, pieces: &[Acquired]) -> Result<Vec<Snapshot>> {
-        self.assemble_records(root, pieces, &mut BTreeSet::new())
+        self.assemble_records(root, pieces, &mut |_| Ok(None), &mut BTreeSet::new())
     }
 
     fn assemble_with_saved(
         &self,
         root: &str,
         pieces: &[Acquired],
-        _: &mut dyn FnMut(&str) -> Result<Option<Record>>,
+        saved: &mut dyn FnMut(&str) -> Result<Option<Record>>,
         retained: &mut BTreeSet<String>,
     ) -> Result<Vec<Snapshot>> {
-        self.assemble_records(root, pieces, retained)
+        self.assemble_records(root, pieces, saved, retained)
     }
 
     fn replication_catalogue(&self) -> Option<Catalogue> {
@@ -403,6 +425,18 @@ impl Source for Tmdb {
             Ok(self.fetch_record(request)?.map(Into::into))
         })
     }
+}
+
+impl std::fmt::Display for IdentityMismatch {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl std::error::Error for IdentityMismatch {}
+
+fn identity_mismatch(error: &anyhow::Error) -> bool {
+    error.is::<IdentityMismatch>()
 }
 
 fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<Option<Value>> {
@@ -467,13 +501,13 @@ fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<
     match parts.as_slice() {
         [expected] => ensure!(native_id == *expected, "TMDB returned a different record"),
         [_, season] if record["season_number"].as_u64() != Some(*season) => {
-            anyhow::bail!("TMDB returned a different season")
+            return Err(IdentityMismatch("TMDB returned a different season").into());
         }
         [_, season, episode]
             if record["season_number"].as_u64() != Some(*season)
                 || record["episode_number"].as_u64() != Some(*episode) =>
         {
-            anyhow::bail!("TMDB returned a different episode")
+            return Err(IdentityMismatch("TMDB returned a different episode").into());
         }
         [_, _] | [_, _, _] => {}
         _ => unreachable!(),

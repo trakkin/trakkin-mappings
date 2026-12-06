@@ -47,7 +47,14 @@ pub(super) fn prepare_requests(
             descriptor: task.descriptor.clone(),
         })
         .collect();
-    let keys: Vec<_> = staged.iter().map(|task| task.key.clone()).collect();
+    let keys: Vec<_> = staged
+        .iter()
+        .map(|task| {
+            provider
+                .acquisition_record_key(task)
+                .unwrap_or_else(|| task.key.clone())
+        })
+        .collect();
     let entries = storage.entries(&keys)?;
     let unresolved: Vec<_> = tasks
         .iter()

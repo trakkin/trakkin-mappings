@@ -216,6 +216,10 @@ pub trait Source {
         Ok(piece.related.clone())
     }
 
+    fn acquisition_record_key(&self, _task: &TaskRequest) -> Option<String> {
+        None
+    }
+
     fn membership_scope(
         &self,
         _task: &TaskRequest,

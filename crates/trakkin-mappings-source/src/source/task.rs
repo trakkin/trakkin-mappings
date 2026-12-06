@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 pub enum AcquisitionIntent {
     Metadata,
     Membership,
+    ExternalIdentifiers,
     Ordering,
     Full,
 }
@@ -19,6 +20,8 @@ pub struct AcquisitionRequirements {
     pub intents: BTreeSet<AcquisitionIntent>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub affected: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub windows: BTreeSet<ChangeWindow>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -77,6 +80,12 @@ pub struct TaskObservation {
     pub deletion: Option<Value>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
+pub struct ChangeWindow {
+    pub from: Option<i64>,
+    pub until: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct TaskRequest {
     pub key: String,
@@ -93,12 +102,13 @@ pub struct AcquisitionRequest {
 
 impl AcquisitionRequirements {
     fn is_empty(&self) -> bool {
-        self.intents.is_empty() && self.affected.is_empty()
+        self.intents.is_empty() && self.affected.is_empty() && self.windows.is_empty()
     }
 
     fn covers(&self, other: &Self) -> bool {
         (self.intents.contains(&AcquisitionIntent::Full) || other.intents.is_subset(&self.intents))
             && other.affected.is_subset(&self.affected)
+            && other.windows.is_subset(&self.windows)
     }
 
     fn merge(&mut self, other: &Self) {
@@ -108,6 +118,7 @@ impl AcquisitionRequirements {
                 .retain(|intent| *intent == AcquisitionIntent::Full);
         }
         self.affected.extend(other.affected.iter().cloned());
+        self.windows.extend(&other.windows);
     }
 }
 
@@ -325,7 +336,16 @@ mod tests {
             },
             ..TaskDescriptor::default()
         };
+        let early = ChangeWindow {
+            from: Some(10),
+            until: 20,
+        };
+        let late = ChangeWindow {
+            from: Some(30),
+            until: 40,
+        };
         first.require(AcquisitionIntent::Metadata);
+        first.requirements.windows.insert(early);
         first.requirements.affected.insert("episode:101".into());
         let mut second = TaskDescriptor {
             parent: Some("tv:new".into()),
@@ -333,6 +353,7 @@ mod tests {
             ..TaskDescriptor::default()
         };
         second.require(AcquisitionIntent::Membership);
+        second.requirements.windows.insert(late);
         second.requirements.affected.insert("episode:102".into());
         first.merge_pending(&second);
         assert_eq!(
@@ -343,6 +364,7 @@ mod tests {
             first.requirements.affected,
             ["episode:101".into(), "episode:102".into()].into()
         );
+        assert_eq!(first.requirements.windows, [early, late].into());
         assert_eq!(
             first.binding.previous_parents,
             Some(["tv:old".into(), "tv:new".into()].into())
@@ -352,6 +374,7 @@ mod tests {
         first.require(AcquisitionIntent::Full);
         first.merge_pending(&second);
         assert_eq!(first.requirements.intents, [AcquisitionIntent::Full].into());
+        assert_eq!(first.requirements.windows, [early, late].into());
     }
 
     #[test]
@@ -396,6 +419,10 @@ mod tests {
         let mut completed = TaskDescriptor::default();
         completed.require(AcquisitionIntent::Full);
         completed.requirements.affected.insert("season:1".into());
+        completed.requirements.windows.insert(ChangeWindow {
+            from: Some(10),
+            until: 20,
+        });
         completed.observation.observed_at = Some(25);
 
         let mut requested = completed.clone();
@@ -407,6 +434,12 @@ mod tests {
         assert!(!completed.covers(&requested));
         requested.observation.observed_at = None;
         requested.requirements.affected.insert("season:2".into());
+        assert!(!completed.covers(&requested));
+        requested.requirements.affected.remove("season:2");
+        requested.requirements.windows.insert(ChangeWindow {
+            from: Some(20),
+            until: 30,
+        });
         assert!(!completed.covers(&requested));
     }
 

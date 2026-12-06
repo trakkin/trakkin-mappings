@@ -1,6 +1,7 @@
 use serde_json::json;
 use trakkin_mappings_source::{
-    Acquired, AcquisitionIntent, SyncOptions, TaskDescriptor, TaskRequest, WorkRequest,
+    Acquired, AcquisitionIntent, ChangeWindow, SyncOptions, TaskDescriptor, TaskRequest,
+    WorkRequest,
 };
 
 use super::{Fixture, database, reopen};
@@ -64,17 +65,21 @@ fn durable_work_coalesces_and_fences_stale_task_completions() {
 fn pending_and_successor_requirements_merge_without_overwriting_saved_results() {
     let (_database, _, mut store) = database("merged_work");
     store.begin().unwrap();
-    let request = |intent, id: &str| {
+    let request = |intent, id: &str, from| {
         let mut descriptor = TaskDescriptor::default();
         descriptor.require(intent);
         descriptor.requirements.affected.insert(id.into());
+        descriptor.requirements.windows.insert(ChangeWindow {
+            from: Some(from),
+            until: from + 10,
+        });
         WorkRequest {
             root: "media:1".into(),
             descriptor,
         }
     };
-    let initial = request(AcquisitionIntent::Metadata, "episode:101");
-    let membership = request(AcquisitionIntent::Membership, "episode:102");
+    let initial = request(AcquisitionIntent::Metadata, "episode:101", 10);
+    let membership = request(AcquisitionIntent::Membership, "episode:102", 30);
     store
         .capture(&json!({}), "first", std::slice::from_ref(&initial))
         .unwrap();
@@ -93,6 +98,7 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
         task.descriptor.requirements.affected,
         ["episode:101".into(), "episode:102".into()].into()
     );
+    assert_eq!(task.descriptor.requirements.windows.len(), 2);
     store
         .capture(&json!({}), "first", &[initial, membership])
         .unwrap();
@@ -111,8 +117,8 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
             },
         )
         .unwrap();
-    let later = request(AcquisitionIntent::Membership, "episode:103");
-    let order = request(AcquisitionIntent::Ordering, "episode:104");
+    let later = request(AcquisitionIntent::ExternalIdentifiers, "episode:103", 50);
+    let order = request(AcquisitionIntent::Ordering, "episode:104", 70);
     store
         .capture(&json!({}), "second", std::slice::from_ref(&later))
         .unwrap();
@@ -138,12 +144,17 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
     assert_ne!(successor.generation, task.generation);
     assert_eq!(
         successor.descriptor.requirements.intents,
-        [AcquisitionIntent::Membership, AcquisitionIntent::Ordering].into()
+        [
+            AcquisitionIntent::ExternalIdentifiers,
+            AcquisitionIntent::Ordering
+        ]
+        .into()
     );
     assert_eq!(
         successor.descriptor.requirements.affected,
         ["episode:103".into(), "episode:104".into()].into()
     );
+    assert_eq!(successor.descriptor.requirements.windows.len(), 2);
 }
 
 #[test]

@@ -7,8 +7,8 @@ use std::{collections::BTreeMap, io::Write, net::TcpListener, thread};
 
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    AcquisitionRequest, FetchRequest, Mode, Source, SyncOptions, TaskDescriptor, TaskRequest,
-    status,
+    AcquisitionRequest, ChangeWindow, FetchRequest, Mode, Source, SyncOptions, TaskDescriptor,
+    TaskRequest, status,
     storage::{Batch, Commit, PostgresStore, Update},
     sync,
     testing::{self, Database, FetchPayloads, Reply, reply, server},
@@ -19,6 +19,22 @@ use fixtures::export;
 
 fn options() -> SyncOptions {
     SyncOptions::default()
+}
+
+fn hierarchy(seasons: Value) -> String {
+    let mut seasons: Vec<_> = seasons
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|season| {
+            json!({"id":season["id"],"season_number":season["season_number"],"episode_count":season["episode_count"]})
+        })
+        .collect();
+    seasons.sort_by_key(|season| (season["season_number"].as_u64(), season["id"].as_u64()));
+    trakkin_mappings_source::content_hash(
+        &json!({"seasons":seasons,"number_of_seasons":null,"number_of_episodes":null}),
+    )
+    .unwrap()
 }
 
 fn seed(database: &Database, domains: &[&str], records: BTreeMap<String, Update>) -> PostgresStore {
@@ -81,6 +97,14 @@ fn crowded_change_windows_shrink_and_resume_without_skipping_dates_or_domains() 
         .discover(Mode::Incremental, Some(0), &cursor, 12 * 86400)
         .unwrap();
     assert!(second.changes[0].key() == "movie:2");
+    assert_eq!(
+        second.changes[0].task().unwrap().requirements.windows,
+        [ChangeWindow {
+            from: Some(0),
+            until: 3 * 86400
+        }]
+        .into()
+    );
     let next = provider
         .discover(
             Mode::Incremental,
@@ -386,6 +410,140 @@ fn child_failure_resumes_without_reacquiring_successful_ancestors() {
 }
 
 #[test]
+fn metadata_only_existing_show_changes_skip_hierarchy_and_strip_transport_logs() {
+    let database = Database::start();
+    let domains = ["tv", "season", "episode"];
+    let mut store = seed(
+        &database,
+        &domains,
+        BTreeMap::from([
+            (
+                "tv:1".into(),
+                Update::record(
+                    &json!({"id":1,"name":"Old","seasons":[{"id":10,"season_number":1}]}),
+                    json!({"hierarchy":hierarchy(json!([{"id":10,"season_number":1}]))}),
+                )
+                .unwrap(),
+            ),
+            (
+                "episode:100".into(),
+                Update::record(&json!({"id":100}), json!({"parent":"tv:1"})).unwrap(),
+            ),
+        ]),
+    );
+    let (endpoint, handle) = server(vec![
+        reply("/tv/changes", json!({"results":[{"id":1}],"total_pages":1})),
+        reply(
+            "append_to_response=external_ids%2Calternative_titles%2Ctranslations%2Cchanges&start_date=1970-01-03&end_date=1970-01-04",
+            json!({"id":1,"name":"New","seasons":[{"id":10,"season_number":1}],"changes":{"changes":[{"key":"name"}]}}),
+        ),
+        export("/tv_series_ids_01_03_1970.json.gz", &[1]),
+        export("/adult_tv_series_ids_01_03_1970.json.gz", &[1]),
+    ]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+    let result = sync(&mut provider, &mut store, options(), 259200, |_, _| {}).unwrap();
+    handle.join().unwrap();
+    assert_eq!(result.report.requests, 4);
+    assert!(result.report.complete);
+    let show = store.get("tv:1").unwrap().unwrap();
+    assert_eq!(show.payload["name"], "New");
+    assert!(show.payload.get("changes").is_none());
+    assert!(!store.get("episode:100").unwrap().unwrap().deleted);
+}
+
+#[test]
+fn new_unknown_empty_long_window_and_forced_changes_remain_conservative() {
+    for (known, force, until, changes, previous) in [
+        (
+            false,
+            false,
+            259200,
+            json!([{"key":"name"}]),
+            Some(json!([{"id":10,"season_number":1}])),
+        ),
+        (
+            true,
+            false,
+            259200,
+            json!([]),
+            Some(json!([{"id":10,"season_number":1}])),
+        ),
+        (
+            true,
+            false,
+            259200,
+            json!([{"key":"future_field"}]),
+            Some(json!([{"id":10,"season_number":1}])),
+        ),
+        (
+            true,
+            true,
+            259200,
+            json!([{"key":"name"}]),
+            Some(json!([{"id":10,"season_number":1}])),
+        ),
+        (
+            true,
+            false,
+            30 * 86400,
+            json!([{"key":"name"}]),
+            Some(json!([{"id":10,"season_number":1}])),
+        ),
+        (true, false, 259200, json!([{"key":"name"}]), None),
+        (
+            true,
+            false,
+            259200,
+            json!([{"key":"name"}]),
+            Some(json!([])),
+        ),
+    ] {
+        let (endpoint, handle) = server(vec![reply(
+            "/tv/1?",
+            json!({"id":1,"seasons":[{"id":10,"season_number":1}],"changes":{"changes":changes}}),
+        )]);
+        let mut provider =
+            Tmdb::with_fixture_endpoints("fixture".into(), &["tv", "season"], &endpoint, &endpoint)
+                .unwrap();
+        let result = provider
+            .acquire(&[AcquisitionRequest {
+                stored: known.then(|| json!({})),
+                ..AcquisitionRequest::new(
+                    "tv:1",
+                    TaskRequest {
+                        key: "tv:1".into(),
+                        descriptor: TaskDescriptor {
+                            requirements: trakkin_mappings_source::AcquisitionRequirements {
+                                intents: force
+                                    .then_some(trakkin_mappings_source::AcquisitionIntent::Full)
+                                    .into_iter()
+                                    .collect(),
+                                windows: [ChangeWindow {
+                                    from: Some(86400),
+                                    until,
+                                }]
+                                .into(),
+                                ..Default::default()
+                            },
+                            metadata: [("hierarchy".into(), json!(previous.map(hierarchy)))]
+                                .into_iter()
+                                .collect(),
+                            ..TaskDescriptor::default()
+                        },
+                    },
+                )
+            }])
+            .unwrap()
+            .remove(0)
+            .unwrap();
+        assert!(result.reconcile);
+        assert_eq!(result.tasks.len(), 1);
+        handle.join().unwrap();
+    }
+}
+
+#[test]
 fn incomplete_hierarchies_do_not_delete_previous_members() {
     let database = Database::start();
     let domains = ["tv", "season", "episode"];
@@ -483,6 +641,106 @@ fn episode_append(
 }
 
 #[test]
+fn selective_episode_batches_only_use_routes_in_the_verified_season() {
+    let seasons = json!([{"id":10,"season_number":1}]);
+    let listing = episode_listing(1, &[101, 102, 103, 104]);
+    let mut appended = episode_append(&seasons, 1, &listing, 1, 2);
+    appended
+        .as_object_mut()
+        .unwrap()
+        .remove("season/1/episode/2/external_ids");
+    let (endpoint, handle) = server(vec![
+        reply(
+            "/tv/1/season/1?",
+            json!({"id":10,"season_number":1,"episodes":listing}),
+        ),
+        reply(
+            "/tv/season/10/changes?",
+            json!({"changes":[{"key":"episode","items":[
+                {"action":"updated","value":{"episode_id":101,"episode_number":1}},
+                {"action":"updated","value":{"episode_id":102,"episode_number":2}}
+            ]}]}),
+        ),
+        reply(
+            "append_to_response=season%2F1%2Cseason%2F1%2Fepisode%2F1%2Fexternal_ids%2C",
+            appended,
+        ),
+    ]);
+    let mut provider = Tmdb::with_fixture_endpoints(
+        "fixture".into(),
+        &["tv", "season", "episode"],
+        &endpoint,
+        &endpoint,
+    )
+    .unwrap();
+    let mut descriptor = trakkin_mappings_source::TaskDescriptor {
+        stage: Some(json!({"stage":"season","show":1,"number":1,"id":10,"partial":true})),
+        parent: Some("tv:1".into()),
+        ..Default::default()
+    };
+    descriptor.requirements.windows.insert(ChangeWindow {
+        from: Some(0),
+        until: 172800,
+    });
+    let mut request = AcquisitionRequest::new(
+        "tv:1",
+        trakkin_mappings_source::TaskRequest {
+            key: "season:10".into(),
+            descriptor,
+        },
+    );
+    let signatures: BTreeMap<_, _> = listing[..3]
+        .iter()
+        .map(|record| {
+            (
+                record["id"].to_string(),
+                trakkin_mappings_source::content_hash(record).unwrap(),
+            )
+        })
+        .collect();
+    request.stored =
+        Some(json!({"parent":"tv:1","address":"season:1/1","episode_listing_v1":signatures}));
+    request.members = Some((101..=103).map(|id| format!("episode:{id}")).collect());
+    let plan = provider.acquire(&[request]).unwrap().remove(0).unwrap();
+    assert_eq!(plan.part.unwrap()["reused"], json!([103]));
+    assert_eq!(plan.tasks.len(), 2);
+    let new = plan
+        .tasks
+        .iter()
+        .find(|task| task.key == "@episode:1:1:4")
+        .unwrap();
+    assert_eq!(
+        provider.acquisition_record_key(new).as_deref(),
+        Some("episode:104")
+    );
+    let batch = plan
+        .tasks
+        .into_iter()
+        .find(|task| task.key.starts_with("@episode-batch:"))
+        .unwrap();
+    let acquired = provider
+        .acquire(&[AcquisitionRequest::new("tv:1", batch)])
+        .unwrap()
+        .remove(0)
+        .unwrap();
+    assert_eq!(acquired.records[0].key, "episode:101");
+    assert_eq!(acquired.tasks.len(), 1);
+    let retry = &acquired.tasks[0];
+    assert_eq!(
+        provider.acquisition_record_key(retry).as_deref(),
+        Some("episode:102")
+    );
+    assert!(
+        retry
+            .descriptor
+            .requirements
+            .intents
+            .contains(&trakkin_mappings_source::AcquisitionIntent::ExternalIdentifiers)
+    );
+    handle.join().unwrap();
+}
+
+#[test]
 fn full_season_batches_restore_native_records_and_fall_back_only_for_invalid_slots() {
     let database = Database::start();
     let domains = ["tv", "season", "episode"];
@@ -498,7 +756,7 @@ fn full_season_batches_restore_native_records_and_fall_back_only_for_invalid_slo
     let (endpoint, handle) = server(vec![
         reply("/tv/changes", json!({"results":[{"id":1}],"total_pages":1})),
         reply(
-            "append_to_response=external_ids%2Calternative_titles%2Ctranslations",
+            "append_to_response=external_ids%2Calternative_titles%2Ctranslations%2Cchanges",
             json!({"id":1,"seasons":seasons}),
         ),
         reply(
@@ -566,6 +824,120 @@ fn full_season_batches_restore_native_records_and_fall_back_only_for_invalid_slo
 }
 
 #[test]
+fn growing_season_materializes_only_changed_new_or_unresolved_episodes_and_resumes() {
+    let database = Database::start();
+    let domains = ["tv", "season", "episode"];
+    let mut store = seed(&database, &domains, BTreeMap::new());
+    let seasons = json!([{"id":10,"season_number":1,"episode_count":10}]);
+    let mut show = json!({"id":1,"number_of_seasons":1,"number_of_episodes":10,"seasons":seasons});
+    let original = episode_listing(1, &(101..=110).collect::<Vec<_>>());
+    let (endpoint, handle) = server(vec![
+        reply("/tv/changes", json!({"results":[{"id":1}],"total_pages":1})),
+        reply(
+            "append_to_response=external_ids%2Calternative_titles%2Ctranslations%2Cchanges",
+            show.clone(),
+        ),
+        reply(
+            "/tv/1/season/1?",
+            json!({"id":10,"season_number":1,"episodes":original}),
+        ),
+        reply(
+            "append_to_response=season%2F1%2C",
+            episode_append(&seasons, 1, &original, 1, 9),
+        ),
+        reply("/tv/1/season/1/episode/10?", original[9].clone()),
+    ]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+    sync(&mut provider, &mut store, options(), 172801, |_, _| {}).unwrap();
+    handle.join().unwrap();
+    let untouched = store.get("episode:102").unwrap().unwrap().revision;
+    let previous_season = store.get("season:10").unwrap().unwrap();
+
+    show["number_of_episodes"] = json!(11);
+    show["seasons"][0]["episode_count"] = json!(11);
+    show["changes"] = json!({"changes":[
+        {"key":"season","items":[{"action":"updated","value":{"season_id":10,"season_number":1}}]},
+        {"key":"episode","items":[{"action":"updated","value":{"episode_id":103}}]},
+    ]});
+    let mut current = episode_listing(1, &(101..=111).collect::<Vec<_>>());
+    current[3]["name"] = json!("New listing title");
+    let enriched = |number: usize| {
+        let mut episode = current[number - 1].clone();
+        episode["external_ids"] = json!({"imdb_id":null,"tvdb_id":456});
+        episode
+    };
+    let mut append = episode_append(&seasons, 1, &current, 1, 10);
+    for number in [1, 3, 4, 10] {
+        append[format!("season/1/episode/{number}/external_ids")] =
+            enriched(number)["external_ids"].clone();
+    }
+    let (endpoint, handle) = server(vec![
+        reply("/tv/changes", json!({"results":[{"id":1}],"total_pages":1})),
+        reply("/tv/1?", show),
+        reply(
+            "/tv/1/season/1?",
+            json!({"id":10,"season_number":1,"episodes":current}),
+        ),
+        reply(
+            "/tv/season/10/changes?start_date=1970-01-03&end_date=1970-01-03",
+            json!({"changes":[{"key":"episode","items":[
+                {"action":"updated","value":{"episode_id":101,"episode_number":1}},
+                {"action":"created","value":{"episode_id":111,"episode_number":11}},
+            ]}]}),
+        ),
+        reply(
+            "append_to_response=season%2F1%2Cseason%2F1%2Fepisode%2F1%2Fexternal_ids",
+            append,
+        ),
+        reply("/tv/1/season/1/episode/11?", current[10].clone()),
+    ]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+    let error = sync(&mut provider, &mut store, options(), 172802, |_, _| {}).unwrap_err();
+    handle.join().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("Incomplete TMDB episode external IDs")
+    );
+    assert_eq!(
+        store.get("season:10").unwrap().unwrap().revision,
+        previous_season.revision
+    );
+    assert!(store.get("episode:111").unwrap().is_none());
+
+    let (endpoint, handle) = server(vec![reply("/tv/1/season/1/episode/11?", enriched(11))]);
+    let mut provider =
+        Tmdb::with_fixture_endpoints("fixture".into(), &domains, &endpoint, &endpoint).unwrap();
+    let report = sync(&mut provider, &mut store, options(), 172803, |_, _| {})
+        .unwrap()
+        .report;
+    handle.join().unwrap();
+    assert_eq!(report.requests, 7);
+    let episode = store.get("episode:102").unwrap().unwrap();
+    assert_eq!(episode.revision, untouched);
+    assert_eq!(episode.payload["external_ids"]["wikidata_id"], "Q5");
+    let season = store.get("season:10").unwrap().unwrap();
+    assert_eq!(season.payload["episodes"].as_array().unwrap().len(), 11);
+    assert_eq!(
+        season.payload["episodes"][1],
+        previous_season.payload["episodes"][1]
+    );
+    assert_eq!(season.payload["episodes"][3]["name"], "New listing title");
+    for number in [1, 3, 4, 10, 11] {
+        assert_eq!(
+            store
+                .get(&format!("episode:{}", 100 + number))
+                .unwrap()
+                .unwrap()
+                .payload["external_ids"]["tvdb_id"],
+            456
+        );
+    }
+}
+
+#[test]
 fn batched_episode_conflicts_across_seasons_use_authoritative_routes() {
     let database = Database::start();
     let domains = ["tv", "season", "episode"];
@@ -576,7 +948,7 @@ fn batched_episode_conflicts_across_seasons_use_authoritative_routes() {
     let (endpoint, handle) = server(vec![
         reply("/tv/changes", json!({"results":[{"id":1}],"total_pages":1})),
         reply(
-            "append_to_response=external_ids%2Calternative_titles%2Ctranslations",
+            "append_to_response=external_ids%2Calternative_titles%2Ctranslations%2Cchanges",
             json!({"id":1,"seasons":seasons}),
         ),
         reply(
@@ -793,7 +1165,7 @@ fn episode_detail_identity_wins_over_stale_listings_and_missing_details_tombston
                     descriptor: TaskDescriptor {
                         parent: Some("tv:1".into()),
                         stage: Some(json!({"stage":"episode","show":1,"season":1,"number":0,
-                            "season_id":10,"id":100,"listed_parent_matches":true})),
+                            "season_id":10,"id":100,"partial":false,"listed_parent_matches":true})),
                         ..TaskDescriptor::default()
                     },
                 },
@@ -828,7 +1200,7 @@ fn mismatched_listing_parentage_must_be_verified_by_native_identity() {
                     key: "episode:100".into(),
                     descriptor: TaskDescriptor {
                         stage: Some(json!({"stage":"episode","show":1,"season":1,"number":1,
-                            "season_id":10,"id":100,"listed_parent_matches":false})),
+                            "season_id":10,"id":100,"partial":false,"listed_parent_matches":false})),
                         ..TaskDescriptor::default()
                     },
                 },
