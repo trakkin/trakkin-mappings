@@ -21,4 +21,6 @@ trakkin-mappings-source.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
 trakkin-mappings-source = { workspace = true, features = ["testing"] }

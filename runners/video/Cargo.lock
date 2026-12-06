@@ -2604,10 +2604,12 @@ dependencies = [
  "anyhow",
  "chrono",
  "flate2",
+ "reqwest",
  "serde",
  "serde_json",
  "source-imdb",
  "tempfile",
+ "tokio",
  "trakkin-mappings-language",
  "trakkin-mappings-source",
 ]

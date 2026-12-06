@@ -1,3 +1,4 @@
+mod contract;
 mod exports;
 mod fixtures;
 mod maintenance;
