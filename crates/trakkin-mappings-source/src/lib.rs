@@ -1,5 +1,6 @@
 mod acquisition;
 mod content;
+pub mod coordination;
 pub mod http;
 pub mod inventory;
 pub mod projection;

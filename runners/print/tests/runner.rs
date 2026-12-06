@@ -20,6 +20,11 @@ fn status_and_show_read_live_and_deleted_records_without_credentials() {
 }
 
 #[test]
+fn sync_reports_failures_in_source_order_when_coordination_is_unavailable() {
+    RUNNER.check_coordination();
+}
+
+#[test]
 fn invalid_domains_and_keys_fail_before_connecting() {
     for (source, invalid) in [("co.anilist", "chapter"), ("net.myanimelist", "anime")] {
         let output = RUNNER

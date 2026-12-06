@@ -34,6 +34,7 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
         url: "https://www.themoviedb.org",
         note: "This product uses the TMDB API but is not endorsed or certified by TMDB.",
     }),
+    coordination_key: None,
     domains: Tmdb::DOMAINS,
     catalogues: &[Tmdb::MOVIES, Tmdb::TELEVISION],
     open: |catalogue| {

@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use clap::Parser;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
@@ -8,6 +10,7 @@ use trakkin_fixtures::{
 };
 use trakkin_mappings_source::{
     Discovered, FetchRequest, Mode, ObservedRecord, Page, Source,
+    coordination::Coordinator,
     registry::{Definitions, SourceDefinition},
     testing::{Database, fixture},
 };
@@ -67,6 +70,8 @@ fn successful_sync_keeps_feed_gaps_in_job_details() -> Result<()> {
                 TvTracker.id(),
                 "--database-url",
                 url,
+                "--coordination-database-url",
+                "",
             ])?
             .command
             else {
@@ -126,6 +131,8 @@ fn one_shot_maintenance_syncs_then_stages_proposals_without_rescheduling() -> Re
         "run",
         "--database-url",
         url,
+        "--coordination-database-url",
+        "",
         "--rules",
         concat!(env!("CARGO_MANIFEST_DIR"), "/tests/discovery"),
     ])?
@@ -159,4 +166,98 @@ fn one_shot_maintenance_syncs_then_stages_proposals_without_rescheduling() -> Re
             assert_eq!(scheduled, 0);
             Ok(())
         })
+}
+
+#[test]
+fn one_worker_defers_a_locked_upstream_across_runner_databases() -> Result<()> {
+    let db = Database::start();
+    let shared = db.url.as_str();
+    let mut first = db.url.clone();
+    first.set_path("first_runner");
+    let mut second = db.url.clone();
+    second.set_path("second_runner");
+    let runtime = Builder::new_current_thread().enable_all().build()?;
+    let mut control = runtime.block_on(PgConnection::connect(shared))?;
+    runtime.block_on(async {
+        sqlx::query("CREATE DATABASE first_runner")
+            .execute(&mut control)
+            .await?;
+        sqlx::query("CREATE DATABASE second_runner")
+            .execute(&mut control)
+            .await
+    })?;
+    let coordinator = Coordinator::new(shared)?;
+    let first_definitions = Definitions::new(Some("first"), &SOURCES)?;
+    let second_definitions = Definitions::new(Some("second"), &SOURCES)?;
+    let mut first_store = first_definitions.run(|| {
+        trakkin_mappings_source::storage::PostgresStore::for_catalogue(
+            first.as_str(),
+            SOURCES[0].select("item")?,
+        )
+    })?;
+    first_store.begin()?;
+    let held = coordinator.try_acquire(&SOURCES[0])?.unwrap();
+    let mut conn = runtime.block_on(PgConnection::connect(second.as_str()))?;
+    let pool = runtime.block_on(sqlx::PgPool::connect(second.as_str()))?;
+    runtime.block_on(trakkin_mappings_source::storage::install(&pool))?;
+    let Operation::Serve(_) =
+        Cli::try_parse_from(["mappings", "serve", "--sync-cron", "0 */6 * * *"])?.command
+    else {
+        unreachable!()
+    };
+    let Operation::Maintenance(command) = Cli::try_parse_from([
+        "mappings",
+        "maintenance",
+        "run",
+        "--workers",
+        "1",
+        "--coordination-database-url",
+        shared,
+    ])?
+    .command
+    else {
+        unreachable!()
+    };
+    let Action::Run(settings) = command.action;
+    let url = second.as_str();
+    std::thread::scope(|scope| -> Result<()> {
+        let handle = scope.spawn(|| {
+            second_definitions.run(|| {
+                foreground(url, Job::Sync, None, move |url, progress| {
+                    settings.sync(&url, None, &progress)
+                })
+            })
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let ready = loop {
+            let synced: Vec<String> = runtime.block_on(
+                sqlx::query_scalar("SELECT source FROM ingestion.sources WHERE revision > 0")
+                    .fetch_all(&mut conn),
+            )?;
+            if !synced.is_empty() || Instant::now() >= deadline || handle.is_finished() {
+                break synced;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        drop(held);
+        handle.join().unwrap()?;
+        assert_eq!(ready, [AnimeTracker.id()]);
+        Ok(())
+    })?;
+    let current: i64 = runtime.block_on(
+        sqlx::query_scalar(
+            "SELECT count(*) FROM ingestion.sources AS s
+             INNER JOIN ingestion.projection_cursor AS p USING (source)
+             WHERE s.revision = p.revision AND p.key IS NULL",
+        )
+        .fetch_one(&mut conn),
+    )?;
+    assert_eq!(current, 2);
+    assert!(
+        runtime.block_on(
+            sqlx::query_scalar::<_, bool>("SELECT to_regnamespace('ingestion') IS NULL")
+                .fetch_one(&mut control)
+        )?
+    );
+    Ok(())
 }

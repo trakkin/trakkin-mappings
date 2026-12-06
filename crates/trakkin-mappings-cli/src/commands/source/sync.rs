@@ -1,19 +1,47 @@
 use std::{
+    collections::VecDeque,
     num::NonZeroUsize,
-    sync::mpsc::{self, Receiver, RecvTimeoutError},
+    sync::{
+        Mutex,
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
+use clap::Args;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Phase, Report, SyncOptions, parallel_map,
+    Phase, Report, SyncOptions,
+    coordination::{Coordinator, SourceLock},
+    parallel_map,
     registry::{CatalogueOwner, SourceDefinition, registered},
     storage::NativeIndexer,
 };
 
 use super::{PostgresStore, Progress, write_json};
+
+#[derive(Args, Clone)]
+pub(in crate::commands) struct Coordination {
+    #[arg(
+        long,
+        global = true,
+        env = "TRAKKIN_MAPPINGS_COORDINATION_DATABASE_URL",
+        hide_env_values = true,
+        value_name = "URL",
+        help = "PostgreSQL database shared by runners for upstream locks. Defaults to the runner database"
+    )]
+    coordination_database_url: Option<String>,
+}
+
+struct SourceSync<'a> {
+    index: usize,
+    source: &'a SourceDefinition,
+    owners: VecDeque<CatalogueOwner<'a>>,
+    runs: Vec<Value>,
+    retry: Option<Instant>,
+}
 
 struct SyncProgress {
     bar: ProgressBar,
@@ -21,75 +49,138 @@ struct SyncProgress {
     source: String,
 }
 
-pub(in crate::commands) fn run(
-    url: &str,
-    selected: Option<&SourceDefinition>,
-    domain: Option<&str>,
-    options: SyncOptions,
-    workers: NonZeroUsize,
-    tracker: &Progress,
-) -> Result<Value> {
-    let sources = selected.map_or(registered(), std::slice::from_ref);
-    let bars = MultiProgress::new();
-    let mut results = parallel_map(sources, workers.get(), |source| {
-        let namespace = source.namespace;
-        let result = catalogues(url, source, domain, options, &bars, tracker);
-        if let Err(error) = &result {
-            bars.suspend(|| eprintln!("Synchronizing {namespace} failed: {error:#}"));
+impl Coordination {
+    pub(in crate::commands) fn run(
+        &self,
+        url: &str,
+        selected: Option<&SourceDefinition>,
+        domain: Option<&str>,
+        options: SyncOptions,
+        workers: NonZeroUsize,
+        tracker: &Progress,
+    ) -> Result<Value> {
+        let sources = selected.map_or(registered(), std::slice::from_ref);
+        let jobs = sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| SourceSync::new(index, source, domain))
+            .collect::<Result<VecDeque<_>>>()?;
+        let coordination_url = self
+            .coordination_database_url
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or(url);
+        let coordinator = Coordinator::new(coordination_url)?;
+        let pending = Mutex::new(jobs);
+        let bars = MultiProgress::new();
+        let mut results = parallel_map(sources, workers.get(), |_| {
+            loop {
+                let mut job = pending
+                    .lock()
+                    .expect("sync queue")
+                    .pop_front()
+                    .expect("pending source");
+                let result = job.advance(url, &coordinator, options, &bars, tracker);
+                if matches!(result, Ok(false)) {
+                    pending.lock().expect("sync queue").push_back(job);
+                    continue;
+                }
+                let namespace = job.source.namespace;
+                if let Err(error) = &result {
+                    bars.suspend(|| eprintln!("Synchronizing {namespace} failed: {error:#}"));
+                }
+                return Ok((job.index, namespace, result.map(|_| job.report())));
+            }
+        })?;
+        if selected.is_some() {
+            return results.pop().expect("selected source").2;
         }
-        Ok((namespace, result))
-    })?;
-    if selected.is_some() {
-        return results.pop().expect("selected source").1;
-    }
-    let mut runs = Vec::new();
-    let mut failed = Vec::new();
-    for (namespace, result) in results {
-        match result {
-            Ok(run) => runs.push(run),
-            Err(error) => {
-                failed.push(namespace);
-                runs.push(json!({"source": namespace, "error": format!("{error:#}")}));
+        results.sort_by_key(|(index, ..)| *index);
+        let mut runs = Vec::new();
+        let mut failed = Vec::new();
+        for (_, namespace, result) in results {
+            match result {
+                Ok(run) => runs.push(run),
+                Err(error) => {
+                    failed.push(namespace);
+                    runs.push(json!({"source": namespace, "error": format!("{error:#}")}));
+                }
             }
         }
+        let report = json!({"sources": runs});
+        if !failed.is_empty() {
+            write_json(&report)?;
+            bail!("Synchronization failed for {}", failed.join(", "));
+        }
+        Ok(report)
     }
-    let report = json!({"sources": runs});
-    if !failed.is_empty() {
-        write_json(&report)?;
-        bail!("Synchronization failed for {}", failed.join(", "));
-    }
-    Ok(report)
 }
 
-fn catalogues(
-    url: &str,
-    source: &SourceDefinition,
-    domain: Option<&str>,
-    options: SyncOptions,
-    bars: &MultiProgress,
-    tracker: &Progress,
-) -> Result<Value> {
-    let owners = match domain {
-        Some(root) => vec![source.select(root)?],
-        None => source
-            .catalogues
-            .iter()
-            .map(|catalogue| source.select(catalogue.root))
-            .collect::<Result<_>>()?,
-    };
-    let mut runs = owners
-        .into_iter()
-        .map(|owner| synchronize(url, owner, options, bars, tracker))
-        .collect::<Result<Vec<_>>>()?;
-    if runs.len() == 1 {
-        return Ok(runs.remove(0));
+impl<'a> SourceSync<'a> {
+    fn new(index: usize, source: &'a SourceDefinition, domain: Option<&str>) -> Result<Self> {
+        let owners = match domain {
+            Some(root) => VecDeque::from([source.select(root)?]),
+            None => source
+                .catalogues
+                .iter()
+                .map(|catalogue| source.select(catalogue.root))
+                .collect::<Result<_>>()?,
+        };
+        Ok(Self {
+            index,
+            source,
+            owners,
+            runs: Vec::new(),
+            retry: None,
+        })
     }
-    Ok(json!({"source": source.namespace, "catalogues": runs}))
+
+    fn advance(
+        &mut self,
+        url: &str,
+        coordinator: &Coordinator<'_>,
+        options: SyncOptions,
+        bars: &MultiProgress,
+        tracker: &Progress,
+    ) -> Result<bool> {
+        if let Some(retry) = self.retry {
+            std::thread::sleep(retry.saturating_duration_since(Instant::now()));
+        }
+        while let Some(&owner) = self.owners.front() {
+            let Some(lock) = coordinator.try_acquire(self.source)? else {
+                tracker.source(self.source.namespace, "Waiting for upstream lock");
+                if self.retry.is_none() {
+                    bars.suspend(|| {
+                        eprintln!(
+                            "{} waiting for upstream lock {}",
+                            self.source.namespace,
+                            self.source.coordination_key()
+                        )
+                    });
+                }
+                self.retry = Some(Instant::now() + Duration::from_secs(2));
+                return Ok(false);
+            };
+            self.retry = None;
+            self.runs
+                .push(synchronize(url, owner, lock, options, bars, tracker)?);
+            self.owners.pop_front();
+        }
+        Ok(true)
+    }
+
+    fn report(mut self) -> Value {
+        if self.runs.len() == 1 {
+            return self.runs.pop().unwrap();
+        }
+        json!({"source": self.source.namespace, "catalogues": self.runs})
+    }
 }
 
 fn synchronize(
     url: &str,
     owner: CatalogueOwner<'_>,
+    lock: SourceLock<'_>,
     options: SyncOptions,
     bars: &MultiProgress,
     tracker: &Progress,
@@ -104,9 +195,9 @@ fn synchronize(
         let indexer = scope.spawn(trakkin_mappings_source::registry::inherit(|| {
             follow_search_index(url, namespace, finish)
         }));
-        let run = owner
-            .open()
-            .and_then(|mut upstream| {
+        let run = lock
+            .run(|| {
+                let mut upstream = owner.open()?;
                 trakkin_mappings_source::sync(
                     &mut *upstream,
                     &mut storage,

@@ -16,6 +16,8 @@ use tempfile::NamedTempFile;
 use tokio::{runtime::Runtime, time::Instant};
 use tokio_util::io::{StreamReader, SyncIoBridge};
 
+use crate::coordination::Permit;
+
 const JSON_BYTES: u64 = 32 * 1024 * 1024;
 const COMPRESSED_EXPORT_BYTES: u64 = 128 * 1024 * 1024;
 const EXPORT_BYTES: u64 = 1024 * 1024 * 1024;
@@ -62,6 +64,7 @@ pub struct AsyncHttp {
     pub client: Client,
     pub requests: crate::RequestCounter,
     pacing: Arc<Pacing>,
+    permit: Option<Permit>,
 }
 
 impl fmt::Display for BodyLimit {
@@ -354,6 +357,7 @@ impl AsyncHttp {
                 .user_agent(USER_AGENT)
                 .build()?,
             pacing: Arc::new(Pacing::new(interval)),
+            permit: Permit::current(),
         })
     }
 
@@ -401,6 +405,23 @@ impl AsyncHttp {
         accepted: &[u16],
         read: impl AsyncFn(Response) -> Result<T>,
     ) -> Result<T> {
+        let response = self.request(route, request, accepted, read);
+        match &self.permit {
+            Some(permit) => tokio::select! {
+                error = permit.lost() => Err(error),
+                result = response => result,
+            },
+            None => response.await,
+        }
+    }
+
+    async fn request<T>(
+        &self,
+        route: &str,
+        request: RequestBuilder,
+        accepted: &[u16],
+        read: impl AsyncFn(Response) -> Result<T>,
+    ) -> Result<T> {
         let mut budget = RetryBudget::new();
         for attempt in 0..MAX_REQUEST_ATTEMPTS {
             let delay = budget.delay()?;
@@ -408,6 +429,9 @@ impl AsyncHttp {
                 tokio::time::sleep(delay).await;
             }
             let slot = self.pacing.wait_for_slot(budget.deadline).await?;
+            if let Some(permit) = &self.permit {
+                permit.check().await?;
+            }
             self.requests.record(route);
             let result = request
                 .try_clone()

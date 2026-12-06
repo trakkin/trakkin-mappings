@@ -27,6 +27,7 @@ pub const ANIME: SourceDefinition = SourceDefinition {
         url: "https://myanimelist.net",
         note: "Data sourced through the Tenrai API.",
     }),
+    coordination_key: Some("api.tenrai.org"),
     domains: ANIME_CATALOGUE.domains,
     catalogues: &[ANIME_CATALOGUE],
     open: |catalogue| Media::Anime.open(catalogue),

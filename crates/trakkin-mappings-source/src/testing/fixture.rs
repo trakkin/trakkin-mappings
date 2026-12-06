@@ -25,6 +25,7 @@ pub const fn source(namespace: &'static str) -> SourceDefinition {
         namespace,
         icon_url: None,
         attribution: None,
+        coordination_key: None,
         domains: &["item", "part"],
         catalogues: CATALOGUES,
         open,

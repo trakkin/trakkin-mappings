@@ -31,6 +31,7 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
         url: "https://anidb.net",
         note: "Data sourced from the AniDB dump hosted by animap.id.",
     }),
+    coordination_key: None,
     domains: ANIME.domains,
     catalogues: &[ANIME],
     open: |_| Ok(Box::new(AniDB::with_endpoint(DUMP_URL)?)),

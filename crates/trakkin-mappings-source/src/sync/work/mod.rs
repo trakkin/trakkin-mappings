@@ -26,6 +26,7 @@ impl Execution<'_> {
         report: &mut Report,
         phase: Phase,
     ) -> Result<()> {
+        crate::coordination::check()?;
         self.requests.update(report, self.request_reason);
         if self
             .pending_checked

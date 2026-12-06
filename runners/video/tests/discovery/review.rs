@@ -40,37 +40,46 @@ fn with_suggestions(auto_publish: bool, test: impl AsyncFnOnce(ReviewServer, sql
 }
 
 #[test]
-fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_a_job_waits() {
+fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_sync_waits() {
     let db = Database::start();
     super::runtime().block_on(async {
         let pool = sqlx::PgPool::connect(db.url.as_str()).await.unwrap();
         let web = ReviewServer::start(db.url.as_str(), &pool, false).await;
-        let index = |source: &str| json!({"job": "index", "source": source, "csrf": "fixture"});
-        let request = index("net.myanimelist");
+        let request = json!({
+            "job": "sync",
+            "source": "net.myanimelist",
+            "csrf": "fixture"
+        });
         assert_eq!(web.submit_job(request.clone()).await.status(), 403);
         grant_admin(&pool).await;
         let invalid = json!({"job": "index", "csrf": "invalid"});
         assert_eq!(web.submit_job(invalid).await.status(), 403);
-        assert_eq!(web.submit_job(index("missing")).await.status(), 400);
+        let missing = json!({"job": "sync", "source": "missing", "csrf": "fixture"});
+        assert_eq!(web.submit_job(missing).await.status(), 400);
 
-        let mut lock = pool.begin().await.unwrap();
-        sqlx::query("LOCK TABLE ingestion.sources IN ACCESS EXCLUSIVE MODE")
-            .execute(&mut *lock)
-            .await
-            .unwrap();
+        let mut held = pool.acquire().await.unwrap();
+        sqlx::query(
+            "SELECT pg_advisory_lock(hashtextextended('trakkin-upstream:api.tenrai.org', 0))",
+        )
+        .execute(&mut *held)
+        .await
+        .unwrap();
         let response = web.submit_job(request.clone()).await;
         assert_eq!(response.status(), 202);
         let id = &response.json::<Value>().await.unwrap()["id"];
         web.wait_for_job(id, "running").await;
         assert_eq!(web.submit_job(request).await.status(), 409);
         assert_eq!(web.page("/session", &[]).await["runner"], "Video");
-        let next = web.submit_job(index("org.themoviedb")).await;
-        assert_eq!(next.status(), 202);
-        let next_id = &next.json::<Value>().await.unwrap()["id"];
-        web.wait_for_job(next_id, "queued").await;
-        lock.rollback().await.unwrap();
-        web.wait_for_job(id, "succeeded").await;
-        web.wait_for_job(next_id, "succeeded").await;
+        let index = web
+            .submit_job(json!({
+                "job": "index",
+                "source": "net.myanimelist",
+                "csrf": "fixture"
+            }))
+            .await;
+        assert_eq!(index.status(), 202);
+        let index_id = &index.json::<Value>().await.unwrap()["id"];
+        web.wait_for_job(index_id, "queued").await;
     });
 }
 

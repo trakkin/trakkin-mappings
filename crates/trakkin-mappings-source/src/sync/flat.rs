@@ -81,6 +81,7 @@ pub(super) fn sync_flat(
     provider.restore(&active.provider)?;
     persist(storage, &checkpoint, Some(&active), &Batch::default(), &[])?;
     loop {
+        crate::coordination::check()?;
         let mut sweeping = false;
         let mut refreshing = false;
         let mut consumed = None;
@@ -443,6 +444,7 @@ pub(super) fn sync_flat(
         )?;
         progress(Phase::Committed, &report);
     }
+    crate::coordination::check()?;
     report.complete = true;
     checkpoint.finish_feed(&mut report, started);
     checkpoint.watermark = Some(started);

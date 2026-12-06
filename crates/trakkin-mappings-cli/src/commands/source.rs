@@ -52,6 +52,8 @@ enum Action {
         about = "Sync one source or all installed sources. Interrupted syncs resume by default"
     )]
     Sync {
+        #[command(flatten)]
+        coordination: sync::Coordination,
         #[arg(value_parser = source_parser())]
         source: Option<&'static SourceDefinition>,
         #[arg(
@@ -163,6 +165,7 @@ impl Command {
                 return search(self.database_url, source.namespace, &query, &after, limit);
             }
             Action::Sync {
+                coordination,
                 source,
                 workers,
                 full,
@@ -178,7 +181,7 @@ impl Command {
                     Job::Sync,
                     source.map(|s| s.namespace),
                     move |url, progress| {
-                        sync::run(
+                        coordination.run(
                             &url,
                             source,
                             domain.as_deref(),

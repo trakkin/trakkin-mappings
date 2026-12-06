@@ -29,6 +29,7 @@ pub const DEFINITION: SourceDefinition = SourceDefinition {
         url: "https://thetvdb.com",
         note: "Metadata provided by TheTVDB.",
     }),
+    coordination_key: None,
     domains: Tvdb::DOMAINS,
     catalogues: &[Tvdb::MOVIES, Tvdb::TELEVISION],
     open: |catalogue| {

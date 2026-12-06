@@ -38,6 +38,7 @@ pub struct SourceDefinition {
     pub namespace: &'static str,
     pub icon_url: Option<&'static str>,
     pub attribution: Option<Attribution>,
+    pub coordination_key: Option<&'static str>,
     pub domains: &'static [&'static str],
     pub catalogues: &'static [Catalogue],
     pub open: fn(Catalogue) -> Result<Box<dyn Source>>,
@@ -59,6 +60,12 @@ impl Definitions {
         ensure!(
             sources.iter().all(|s| namespaces.insert(s.namespace)),
             "duplicate source namespace"
+        );
+        ensure!(
+            sources
+                .iter()
+                .all(|s| !s.coordination_key().trim().is_empty()),
+            "empty source coordination key"
         );
         Ok(Self { runner, sources })
     }
@@ -117,6 +124,10 @@ impl Catalogue {
 }
 
 impl SourceDefinition {
+    pub fn coordination_key(&self) -> &'static str {
+        self.coordination_key.unwrap_or(self.namespace)
+    }
+
     pub fn fingerprint(&self) -> String {
         let domains = self.domains.iter().collect::<BTreeSet<_>>();
         let semantics = (

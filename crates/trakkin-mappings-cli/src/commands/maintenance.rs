@@ -20,7 +20,7 @@ use super::{
     corpus::{self, Follow},
     database_url, discovery,
     io::write_json,
-    source::{self, sync},
+    source::{self, sync::Coordination},
 };
 use crate::worker::{self, Progress};
 
@@ -44,6 +44,8 @@ pub(super) struct Settings {
         help = "PostgreSQL URL; defaults to TRAKKIN_MAPPINGS_DATABASE_URL"
     )]
     pub(super) database_url: Option<String>,
+    #[command(flatten)]
+    coordination: Coordination,
     #[arg(
         long,
         env = "TRAKKIN_MAPPINGS_WORKERS",
@@ -114,7 +116,7 @@ impl Settings {
         selected: Option<&SourceDefinition>,
         progress: &Progress,
     ) -> Result<Value> {
-        let report = sync::run(
+        let report = self.coordination.run(
             url,
             selected,
             None,

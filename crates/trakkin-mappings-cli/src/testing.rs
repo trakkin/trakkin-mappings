@@ -100,6 +100,41 @@ impl Runner {
             assert_eq!(gone["record"]["deleted"], true);
         }
     }
+
+    pub fn check_coordination(&self) {
+        let database = Database::start();
+        let sync = |args: &[&str]| {
+            let output = self
+                .source()
+                .env("TRAKKIN_MAPPINGS_DATABASE_URL", database.url.as_str())
+                .env(
+                    "TRAKKIN_MAPPINGS_COORDINATION_DATABASE_URL",
+                    "postgres://localhost:invalid",
+                )
+                .arg("sync")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            output
+        };
+
+        for source in self.sources {
+            let output = sync(&[source.namespace]);
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(error.contains(source.coordination_key()), "{error}");
+        }
+        for args in [&[][..], &["--workers", "1"], &["--workers", "8"]] {
+            let output = sync(args);
+            let summary: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let runs = summary["sources"].as_array().unwrap();
+            assert_eq!(runs.len(), self.sources.len());
+            for (run, source) in runs.iter().zip(self.sources) {
+                assert_eq!(run["source"], source.namespace);
+                assert!(run["error"].is_string());
+            }
+        }
+    }
 }
 
 pub fn success(output: Output) -> Value {

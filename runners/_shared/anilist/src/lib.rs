@@ -33,6 +33,7 @@ pub const ANIME: SourceDefinition = SourceDefinition {
         url: "https://anilist.co",
         note: "Data provided by the AniList API.",
     }),
+    coordination_key: None,
     domains: CATALOGUE.domains,
     catalogues: &[CATALOGUE],
     open: |catalogue| Media::Anime.open(catalogue),
