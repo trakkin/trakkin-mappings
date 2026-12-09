@@ -26,7 +26,7 @@ use crate::{
     presentation::{self, Correspondence, Row, RowContent},
     record::parse_record,
     response::{WebError, WebResult},
-    search::{Table, TableSearch, digest_cursor, native_cursor, page_size},
+    search::{Table, TableSearch, digest_cursor, native_cursor, page_size, timed},
     state::{App, WebState},
 };
 
@@ -257,10 +257,15 @@ pub async fn queue(
     let next_cursor = if query.queue == Queue::Unmapped {
         let search = NativeSearch::plain(term).with_filters(filters);
         let cursor = native_cursor(&query.cursor)?;
-        let result = app
-            .index
-            .unmapped_search(Some(&revision), &search, cursor.as_ref(), limit)
-            .await?;
+        let result = timed(
+            query.queue.as_str(),
+            term,
+            &query.filter,
+            &query.cursor,
+            app.index
+                .unmapped_search(Some(&revision), &search, cursor.as_ref(), limit),
+        )
+        .await?;
         for doc in &result.records {
             page.rows.push(Row::native(
                 doc,
@@ -311,9 +316,12 @@ pub async fn queue(
             }
         };
         let after = digest_cursor(&query.cursor)?;
-        let results = app
-            .proposals
-            .list(
+        let results = timed(
+            query.queue.as_str(),
+            term,
+            &query.filter,
+            &query.cursor,
+            app.proposals.list(
                 revision.as_str(),
                 Filter {
                     query: term,
@@ -325,8 +333,9 @@ pub async fn queue(
                 },
                 &sources,
                 limit + 1,
-            )
-            .await?;
+            ),
+        )
+        .await?;
         let Some(mut proposals) = results else {
             page.statuses
                 .push("No discovery results are available for this revision.".into());

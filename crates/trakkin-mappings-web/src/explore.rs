@@ -24,7 +24,7 @@ use crate::{
     },
     record::parse_record,
     response::{WebError, WebResult, index_error},
-    search::{Table, TableSearch, digest_cursor, native_cursor, page_size},
+    search::{Table, TableSearch, digest_cursor, native_cursor, page_size, timed},
     state::{App, WebState},
 };
 
@@ -241,15 +241,25 @@ impl Search {
                 return Ok(results);
             };
             let after = digest_cursor(&self.cursor)?;
-            let browse = Browse {
-                expected: Some(self.revision.as_ref().unwrap_or(revision)),
-                after: after.as_ref(),
-                query: term,
-                filters,
-                public_sources: sources,
-                ..Default::default()
-            };
-            match app.index.browse(&browse, limit).await {
+            match timed(
+                self.context.as_str(),
+                term,
+                &self.filter,
+                &self.cursor,
+                app.index.browse(
+                    &Browse {
+                        expected: Some(self.revision.as_ref().unwrap_or(revision)),
+                        after: after.as_ref(),
+                        query: term,
+                        filters,
+                        public_sources: sources,
+                        ..Default::default()
+                    },
+                    limit,
+                ),
+            )
+            .await
+            {
                 Ok(page) => {
                     results.rows = page
                         .rows
@@ -271,7 +281,15 @@ impl Search {
         } else {
             let query = NativeSearch::plain(term).with_filters(filters);
             let after = native_cursor(&self.cursor)?;
-            match app.catalog.search_page(&query, after.as_ref(), limit).await {
+            match timed(
+                self.context.as_str(),
+                term,
+                &self.filter,
+                &self.cursor,
+                app.catalog.search_page(&query, after.as_ref(), limit),
+            )
+            .await
+            {
                 Ok(page) => {
                     results.total = page.total;
                     results.rows = page

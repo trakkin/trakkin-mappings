@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use trakkin_mappings_discovery::proposals;
 use trakkin_mappings_index::mapping_fields;
 use trakkin_mappings_language::Digest;
@@ -26,6 +28,28 @@ pub(crate) struct TableSearch<'a> {
 
 pub(crate) fn page_size(limit: Option<u32>) -> u32 {
     limit.unwrap_or(35).clamp(1, 100)
+}
+
+pub(crate) async fn timed<T>(
+    view: &str,
+    term: &str,
+    filter: &str,
+    cursor: &str,
+    query: impl Future<Output = T>,
+) -> T {
+    let start = Instant::now();
+    let result = query.await;
+    let elapsed = start.elapsed();
+    if elapsed >= Duration::from_secs(1) {
+        eprintln!(
+            "Slow search: view={view} elapsed_ms={} text={} filtered={} paged={}",
+            elapsed.as_millis(),
+            !term.is_empty(),
+            !filter.is_empty(),
+            !cursor.is_empty()
+        );
+    }
+    result
 }
 
 impl Table {
