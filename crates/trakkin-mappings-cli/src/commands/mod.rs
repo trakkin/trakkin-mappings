@@ -31,6 +31,8 @@ enum Operation {
     Source(source::Command),
     #[command(about = "Start the web application and background jobs")]
     Serve(serve::Command),
+    #[command(about = "Check that the local application is ready")]
+    Healthcheck,
 }
 
 pub(super) fn run() -> Result<()> {
@@ -47,6 +49,7 @@ pub(super) fn run() -> Result<()> {
             command.run()
         }
         Operation::Serve(command) => command.run(),
+        Operation::Healthcheck => Ok(trakkin_mappings_web::healthcheck()?),
     }
 }
 

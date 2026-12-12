@@ -1,0 +1,101 @@
+x-runner: &runner
+  restart: unless-stopped
+  networks: [default, tunnel]
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+name: trakkin-mappings
+
+services:
+  postgres:
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      PRINT_DB_PASSWORD: ${PRINT_DB_PASSWORD:?required}
+      VIDEO_DB_PASSWORD: ${VIDEO_DB_PASSWORD:?required}
+    configs:
+      - source: postgres-init
+        target: /docker-entrypoint-initdb.d/init.sql
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+
+  print:
+    <<: *runner
+    image: ${PRINT_IMAGE:-trakkin-mappings-print:local}
+    build:
+      context: .
+      args:
+        RUNNER: print
+    env_file:
+      - path: .env.print
+        required: false
+    environment:
+      PGPASSWORD: ${PRINT_DB_PASSWORD:?required}
+      TRAKKIN_MAPPINGS_DATABASE_URL: postgres://trakkin-mappings-print@postgres/trakkin-mappings-print
+      TRAKKIN_MAPPINGS_COORDINATION_DATABASE_URL: postgres://trakkin-mappings-print@postgres/_coordination
+      TRAKKIN_MAPPINGS_WEB_PUBLIC_URL: https://${MAPPINGS_HOST:?required}/print
+    volumes:
+      - print-cache:/config
+
+  video:
+    <<: *runner
+    image: ${VIDEO_IMAGE:-trakkin-mappings-video:local}
+    build:
+      context: .
+      args:
+        RUNNER: video
+    env_file:
+      - path: .env.video
+        required: false
+    environment:
+      PGPASSWORD: ${VIDEO_DB_PASSWORD:?required}
+      TRAKKIN_MAPPINGS_DATABASE_URL: postgres://trakkin-mappings-video@postgres/trakkin-mappings-video
+      TRAKKIN_MAPPINGS_COORDINATION_DATABASE_URL: postgres://trakkin-mappings-video@postgres/_coordination
+      TRAKKIN_MAPPINGS_WEB_PUBLIC_URL: https://${MAPPINGS_HOST:?required}/video
+    volumes:
+      - video-cache:/config
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    command: tunnel --no-autoupdate run --token-file /run/secrets/tunnel-token
+    restart: unless-stopped
+    environment:
+      TUNNEL_METRICS: 127.0.0.1:20241
+    secrets: [tunnel-token]
+    networks: [tunnel]
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "ready"]
+      start_period: 30s
+    cap_drop: [ALL]
+
+networks:
+  tunnel:
+
+volumes:
+  postgres-data:
+  print-cache:
+  video-cache:
+
+configs:
+  postgres-init:
+    content: |
+      \getenv print_password PRINT_DB_PASSWORD
+      \getenv video_password VIDEO_DB_PASSWORD
+
+      CREATE ROLE "trakkin-mappings-print" LOGIN PASSWORD :'print_password';
+      CREATE ROLE "trakkin-mappings-video" LOGIN PASSWORD :'video_password';
+
+      CREATE DATABASE "trakkin-mappings-print" OWNER "trakkin-mappings-print";
+      CREATE DATABASE "trakkin-mappings-video" OWNER "trakkin-mappings-video";
+      CREATE DATABASE _coordination;
+
+      REVOKE ALL ON DATABASE "trakkin-mappings-print", "trakkin-mappings-video", _coordination FROM PUBLIC;
+      GRANT CONNECT ON DATABASE _coordination TO "trakkin-mappings-print", "trakkin-mappings-video";
+
+secrets:
+  tunnel-token:
+    environment: TUNNEL_TOKEN

@@ -36,7 +36,7 @@ fn success(output: Output) -> Vec<u8> {
 #[test]
 fn standalone_cli_does_not_advertise_or_silently_skip_source_operations() {
     let help = String::from_utf8(success(run(&["--help"], ""))).unwrap();
-    for name in ["language", "corpus", "serve"] {
+    for name in ["language", "corpus", "serve", "healthcheck"] {
         assert!(help.contains(name));
     }
     assert!(!help.contains("  source "));

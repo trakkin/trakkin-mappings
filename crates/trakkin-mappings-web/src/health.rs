@@ -30,3 +30,7 @@ pub(crate) fn bind_address() -> io::Result<String> {
         _ => Err(io::Error::other("invalid web bind address")),
     }
 }
+
+pub fn healthcheck() -> io::Result<()> {
+    trakkin_web::healthcheck(bind_address()?)
+}

@@ -20,5 +20,6 @@ mod testing;
 
 pub use admin::jobs::Maintenance;
 pub use github::DiscoveryPublisher;
+pub use health::healthcheck;
 pub use openapi::openapi;
 pub use server::Server;
