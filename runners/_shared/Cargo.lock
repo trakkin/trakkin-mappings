@@ -2572,7 +2572,7 @@ dependencies = [
 [[package]]
 name = "trakkin-identifiers"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=8def95b0078a9677038cb810f4ea26d29d86afcb#8def95b0078a9677038cb810f4ea26d29d86afcb"
+source = "git+https://github.com/trakkin/trakkin.git?rev=12484c69248d52cc3623169fc2667f965b7c0ae4#12484c69248d52cc3623169fc2667f965b7c0ae4"
 dependencies = [
  "hex",
  "serde",
@@ -2583,7 +2583,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-language"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=8def95b0078a9677038cb810f4ea26d29d86afcb#8def95b0078a9677038cb810f4ea26d29d86afcb"
+source = "git+https://github.com/trakkin/trakkin.git?rev=12484c69248d52cc3623169fc2667f965b7c0ae4#12484c69248d52cc3623169fc2667f965b7c0ae4"
 dependencies = [
  "num-bigint",
  "num-rational",

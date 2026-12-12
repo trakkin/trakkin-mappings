@@ -2,6 +2,8 @@ mod admin;
 mod auth;
 mod author;
 mod explore;
+#[cfg(feature = "bundled")]
+mod frontend;
 mod github;
 mod health;
 mod openapi;

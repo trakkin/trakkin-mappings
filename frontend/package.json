@@ -11,7 +11,7 @@
     "build": "vite build",
     "clean": "rm -rf .svelte-kit build",
     "dev": "vite dev --host",
-    "start": "vite build && vite preview",
+    "start": "vite build --mode preview && vite preview --mode preview",
     "test": "svelte-kit sync && node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {

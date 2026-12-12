@@ -13,7 +13,7 @@ publish.workspace = true
 anyhow.workspace = true
 source-anilist.workspace = true
 source-myanimelist.workspace = true
-trakkin-mappings-cli.workspace = true
+trakkin-mappings-cli = { workspace = true, features = ["bundled"] }
 trakkin-mappings-source.workspace = true
 
 [dev-dependencies]
@@ -39,7 +39,7 @@ serde_json = "1.0.151"
 source-anilist = { path = "../_shared/anilist" }
 source-myanimelist = { path = "../_shared/myanimelist" }
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "8def95b0078a9677038cb810f4ea26d29d86afcb" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "12484c69248d52cc3623169fc2667f965b7c0ae4" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 
 [profile.dev]

@@ -2,10 +2,11 @@
 _.file = ".env"
 
 [tasks.build]
+depends = ["//frontend:build"]
 run = "cargo build --locked --workspace --all-features"
 
 [tasks.check]
-depends = [":check:format"]
+depends = [":check:format", "//frontend:build"]
 run = "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -D unsafe-code"
 
 [tasks."check:format"]
@@ -15,6 +16,7 @@ run = "cargo fmt --all --check"
 run = "cargo clean"
 
 [tasks.cli]
+depends = ["//frontend:build"]
 run = "cargo run --locked --release --"
 
 [tasks.fix]
@@ -27,6 +29,7 @@ run = "cargo fmt --all"
 run = "cargo fetch --locked"
 
 [tasks.test]
+depends = ["//frontend:build"]
 run = "cargo test --locked --workspace --all-targets --all-features"
 
 [tasks.update]

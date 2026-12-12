@@ -29,7 +29,7 @@ serde_json = "1.0.151"
 source-imdb = { path = "imdb" }
 thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
-trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "8def95b0078a9677038cb810f4ea26d29d86afcb" }
+trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "12484c69248d52cc3623169fc2667f965b7c0ae4" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 url = "2.5.8"
 

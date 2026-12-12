@@ -20,6 +20,7 @@ hex.workspace = true
 hkdf = "0.13.0"
 num-traits.workspace = true
 reqwest.workspace = true
+rust-embed = { version = "8.12.0", optional = true, features = ["debug-embed"] }
 rustls-pki-types = "1.15.1"
 serde.workspace = true
 serde_json.workspace = true
@@ -50,3 +51,7 @@ utoipa.workspace = true
 trakkin-fixtures.workspace = true
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
+
+[features]
+default = ["bundled"]
+bundled = ["dep:rust-embed", "trakkin-web/bundled"]

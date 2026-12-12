@@ -42,4 +42,5 @@ trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
 
 [features]
+bundled = ["trakkin-mappings-web/bundled"]
 testing = ["trakkin-mappings-source/testing"]

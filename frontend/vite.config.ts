@@ -6,47 +6,49 @@ import { defineConfig } from "vite";
 const target = process.env.TRAKKIN_MAPPINGS_API_PROXY_TARGET ?? "http://127.0.0.1:8888";
 const routes = ["/api", "/login", "/logout", "/auth", "/webhooks"];
 
-function publicBase(): "" | `/${string}` {
+function developmentBase(): "" | `/${string}` {
   const publicUrl = process.env.TRAKKIN_MAPPINGS_WEB_PUBLIC_URL;
   if (!publicUrl) return "";
   const path = new URL(publicUrl).pathname.slice(1).replace(/\/$/, "");
   return path ? `/${path}` : "";
 }
 
-const base = publicBase();
-const proxy = target ? Object.fromEntries(routes.map((path) => [base + path, target])) : undefined;
+export default defineConfig(({ command, mode }) => {
+  const base = command === "build" && mode !== "preview" ? "/__TRAKKIN_BASE__" : developmentBase();
+  const proxy = target ? Object.fromEntries(routes.map((path) => [base + path, target])) : undefined;
 
-export default defineConfig({
-  plugins: [
-    tailwindcss(),
-    sveltekit({
-      adapter: adapter({ fallback: "index.html" }),
-      paths: { base },
-      alias: {
-        $: "./src",
-      },
-      typescript: {
-        config: (config) => {
-          config.compilerOptions.paths["$/*"].push("./types/src/*");
-          config.include.push("../*.config.ts");
+  return {
+    plugins: [
+      tailwindcss(),
+      sveltekit({
+        adapter: adapter({ fallback: "index.html", pages: mode === "preview" ? ".svelte-kit/preview" : "build" }),
+        paths: { base },
+        alias: {
+          $: "./src",
         },
-      },
-      compilerOptions: {
-        runes: ({ filename }) => (filename.split(/[/\\]/).includes("node_modules") ? undefined : true),
-      },
-      csp: {
-        mode: "hash",
-        directives: {
-          "default-src": ["self"],
-          "script-src": ["self"],
-          "style-src": ["self", "unsafe-inline"],
-          "img-src": ["self", "https:", "data:"],
-          "object-src": ["none"],
+        typescript: {
+          config: (config) => {
+            config.compilerOptions.paths["$/*"].push("./types/src/*");
+            config.include.push("../*.config.ts");
+          },
         },
-      },
-    }),
-  ],
-  build: { assetsInlineLimit: 0, license: { fileName: "licenses.txt" } },
-  server: { proxy },
-  preview: { host: "0.0.0.0", port: 5173 },
+        compilerOptions: {
+          runes: ({ filename }) => (filename.split(/[/\\]/).includes("node_modules") ? undefined : true),
+        },
+        csp: {
+          mode: "hash",
+          directives: {
+            "default-src": ["self"],
+            "script-src": ["self"],
+            "style-src": ["self", "unsafe-inline"],
+            "img-src": ["self", "https:", "data:"],
+            "object-src": ["none"],
+          },
+        },
+      }),
+    ],
+    build: { assetsInlineLimit: 0, license: { fileName: "licenses.txt" } },
+    server: { proxy },
+    preview: { host: "0.0.0.0", port: 5173 },
+  };
 });

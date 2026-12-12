@@ -1,8 +1,9 @@
 [tasks.build]
+depends = ["//frontend:build"]
 run = "cargo build --locked --workspace --all-features"
 
 [tasks.check]
-depends = [":check:format"]
+depends = [":check:format", "//frontend:build"]
 run = "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -D unsafe-code"
 
 [tasks."check:format"]
@@ -12,8 +13,8 @@ run = "cargo fmt --all --check"
 run = "cargo clean"
 
 [tasks."export:api"]
-description = "Export the mappings OpenAPI document"
-run = "cargo run --locked --quiet -p trakkin-mappings-web --bin export_openapi -- ../target/openapi/mappings.openapi.json"
+description = "Export the mappings OpenAPI document without bundling the UI"
+run = "cargo run --locked --quiet --no-default-features -p trakkin-mappings-web --bin export_openapi -- ../target/openapi/mappings.openapi.json"
 
 [tasks.fix]
 run = "cargo clippy --fix --locked --workspace --all-targets --all-features --allow-dirty"
@@ -25,6 +26,7 @@ run = "cargo fmt --all"
 run = "cargo fetch --locked"
 
 [tasks.test]
+depends = ["//frontend:build"]
 run = "cargo test --locked --workspace --all-targets --all-features"
 
 [tasks.update]

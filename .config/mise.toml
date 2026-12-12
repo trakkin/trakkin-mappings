@@ -59,7 +59,8 @@ depends = ["//...:clean"]
 
 [tasks.cli]
 description = "Run the mappings CLI"
-run = "cargo run --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --"
+depends = ["//frontend:build"]
+run = "cargo run --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --all-features --"
 
 [tasks.dev]
 description = "Start the frontend development server against the mappings API"
