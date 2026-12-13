@@ -25,6 +25,7 @@ export default defineConfig(({ command, mode }) => {
         paths: { base },
         alias: {
           $: "./src",
+          $tests: "./tests",
         },
         typescript: {
           config: (config) => {

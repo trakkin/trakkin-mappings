@@ -106,7 +106,7 @@ description = "Generate the mappings client from OpenAPI"
 run = { task = "//frontend:generate:api" }
 
 [tasks.setup]
-description = "Install dependencies and Git hooks"
+description = "Install dependencies, browsers and Git hooks"
 depends = [":setup:hooks", "//...:setup"]
 
 [tasks."setup:hooks"]
@@ -115,7 +115,12 @@ run = "lefthook install"
 
 [tasks.test]
 description = "Run the full test suite"
-run = [{ task = "//crates:test" }, { task = "//runners/...:test" }, { task = "//frontend:test" }]
+run = [
+  { task = "//crates:test" },
+  { task = "//runners/...:test" },
+  { task = "//frontend:test:unit" },
+  { task = "//frontend:test:browser" },
+]
 
 [tasks.update]
 description = "Update project tools and dependencies"

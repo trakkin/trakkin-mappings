@@ -9,10 +9,13 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "clean": "rm -rf .svelte-kit build",
+    "clean": "rm -rf .svelte-kit build test-results",
     "dev": "vite dev --host",
+    "setup": "pnpm exec playwright install chromium firefox",
     "start": "vite build --mode preview && vite preview --mode preview",
-    "test": "svelte-kit sync && node --import tsx --test \"src/**/*.test.ts\""
+    "test": "pnpm test:unit && pnpm test:browser",
+    "test:browser": "svelte-kit sync && playwright test",
+    "test:unit": "svelte-kit sync && node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
@@ -24,6 +27,7 @@
     "@trakkin/tokens": "github:trakkin/trakkin-design#8485dc7600d55eeec5fb589a5ffdfcf3d821b86b&path:/packages/tokens"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@sveltejs/adapter-static": "3.0.11",
     "@sveltejs/kit": "2.70.4",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
