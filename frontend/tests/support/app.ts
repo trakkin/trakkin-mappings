@@ -11,6 +11,22 @@ export const test = base.extend({
   },
 });
 
+export async function signIn(page: Page) {
+  await page.goto("./login");
+  await expect(page.getByRole("heading", { name: "Contribute", exact: true })).toBeVisible();
+}
+
+export async function signOut(page: Page) {
+  const account = page.getByRole("button", { name: "Account", exact: true });
+  await expect(account).not.toContainText("Admin");
+  await account.click();
+  await expect(page.getByRole("menuitem", { name: /GitHub profile|eliasbenb/ })).toHaveAttribute(
+    "href",
+    "https://github.com/eliasbenb",
+  );
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+}
+
 export function results(page: Page) {
   return page.getByRole("link", { name: /^Inspect / });
 }
