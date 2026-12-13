@@ -7,13 +7,25 @@ use trakkin_mappings_corpus::{Corpus, Location};
 use trakkin_mappings_language::parse_record;
 
 use super::{Checkout, Preview, Upstream, build_preview, submissions};
-use crate::{author::DraftItem, github::Repository, response::WebError, state::App};
+use crate::{
+    author::{self, DraftItem},
+    github::Repository,
+    response::WebError,
+    state::App,
+};
 
 fn failure(error: WebError) -> anyhow::Error {
     anyhow::anyhow!("{}", error.into_message())
 }
 
 pub(crate) async fn submit(app: &App, account: i64, text: &str) -> Result<()> {
+    if !submissions::by_author(&app.pool, account, None, 1)
+        .await
+        .map_err(failure)?
+        .is_empty()
+    {
+        return Ok(());
+    }
     let preview = stage(app, account, text).await?;
     let status = submissions::submit(
         app,
@@ -62,10 +74,20 @@ pub(super) async fn stage(app: &App, account: i64, text: &str) -> Result<Preview
     .bind(format!("reader-{account}"))
     .execute(&app.pool)
     .await?;
-    sqlx::query("INSERT INTO mappings_web.draft (account, version, edits) VALUES ($1, 1, $2)")
-        .bind(account)
-        .bind(Json(&edits))
-        .execute(&app.pool)
-        .await?;
+    let staged = sqlx::query(
+        "INSERT INTO mappings_web.draft (account, version, edits)
+         VALUES ($1, 1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(account)
+    .bind(Json(&edits))
+    .execute(&app.pool)
+    .await?;
+    if staged.rows_affected() == 0 {
+        let (version, saved) = author::draft(app, account).await.map_err(failure)?;
+        ensure!(
+            version == 1 && serde_json::to_value(saved)? == serde_json::to_value(&edits)?,
+            "Account {account} already has a different draft"
+        );
+    }
     build_preview(app, &edits, None).await.map_err(failure)
 }

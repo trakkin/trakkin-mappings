@@ -15,8 +15,8 @@ mod review;
 mod search;
 mod server;
 mod state;
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 pub use admin::jobs::Maintenance;
 pub use github::DiscoveryPublisher;

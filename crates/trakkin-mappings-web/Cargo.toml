@@ -55,3 +55,4 @@ trakkin-mappings-source = { workspace = true, features = ["testing"] }
 [features]
 default = ["bundled"]
 bundled = ["dep:rust-embed", "trakkin-web/bundled"]
+testing = []

@@ -17,6 +17,11 @@ path = "src/lib.rs"
 name = "trakkin-mappings"
 path = "src/main.rs"
 
+[[example]]
+name = "demo"
+path = "demo/main.rs"
+required-features = ["bundled"]
+
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
@@ -36,10 +41,14 @@ trakkin-mappings-source.workspace = true
 trakkin-mappings-web.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
+reqwest.workspace = true
 tempfile.workspace = true
 trakkin-fixtures = { workspace = true, features = ["corpus"] }
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
+trakkin-mappings-web = { workspace = true, features = ["testing"] }
+url.workspace = true
 
 [features]
 bundled = ["trakkin-mappings-web/bundled"]

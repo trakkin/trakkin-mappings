@@ -123,7 +123,9 @@ VALUES (
             .execute(&pool)
             .await
             .unwrap();
-            let (api, fixture) = Fixture::start(upstream.repository.clone()).await.unwrap();
+            let (api, fixture) = Fixture::start(&pool, upstream.repository.clone())
+                .await
+                .unwrap();
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}/preview/review", listener.local_addr().unwrap());
             let public_url = PublicUrl::parse(&base).unwrap();

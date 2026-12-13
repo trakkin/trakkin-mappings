@@ -62,6 +62,21 @@ description = "Run the mappings CLI"
 depends = ["//frontend:build"]
 run = "cargo run --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --all-features --"
 
+[tasks.demo]
+description = "Start the mappings demo with local sources and a review queue"
+depends = ["//frontend:build"]
+run = "cargo run --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --features bundled --example demo --"
+
+[tasks."demo:check"]
+description = "Verify pull request tracking across demo restarts"
+depends = ["//frontend:build"]
+run = "cargo test --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --features bundled --example demo -- --ignored --nocapture"
+
+[tasks."demo:reset"]
+description = "Remove the stopped mappings demo and its data"
+depends = ["//frontend:build"]
+run = "cargo run --locked --manifest-path crates/Cargo.toml -p trakkin-mappings-cli --features bundled --example demo -- --remove"
+
 [tasks.dev]
 description = "Start the frontend development server against the mappings API"
 run = { task = "//frontend:dev" }

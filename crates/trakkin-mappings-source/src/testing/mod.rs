@@ -1,6 +1,7 @@
 mod conformance;
 mod fetch;
 pub mod fixture;
+pub mod generated;
 mod http;
 mod postgres;
 mod records;

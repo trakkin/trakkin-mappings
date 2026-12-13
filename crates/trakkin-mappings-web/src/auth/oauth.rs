@@ -145,7 +145,7 @@ impl OAuth {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn testing(origin: &str, public_url: &PublicUrl) -> Self {
         let sign_in = Credentials {
             id: "client-id".into(),

@@ -1,7 +1,7 @@
 pub(crate) mod http;
 pub(crate) mod inbox;
 mod submissions;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod webhook;
 

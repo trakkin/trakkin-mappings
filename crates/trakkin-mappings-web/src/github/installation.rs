@@ -67,7 +67,7 @@ impl Installation {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn testing() -> Self {
         Self {
             id: 123,

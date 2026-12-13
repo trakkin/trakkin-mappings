@@ -55,6 +55,7 @@ sqlx = { workspace = true, features = [
 tempfile.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["io-util"] }
+trakkin-fixtures = { workspace = true, optional = true }
 trakkin-mappings-language.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
@@ -65,7 +66,8 @@ zstd.workspace = true
 fs2.workspace = true
 postgresql_embedded.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+trakkin-fixtures.workspace = true
 
 [features]
 schema = ["dep:utoipa"]
-testing = ["dep:fs2", "dep:postgresql_embedded"]
+testing = ["dep:fs2", "dep:postgresql_embedded", "dep:trakkin-fixtures"]

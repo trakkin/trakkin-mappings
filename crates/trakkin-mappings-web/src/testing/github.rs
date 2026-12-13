@@ -12,9 +12,13 @@ use axum::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 
-use crate::github::{Api, Repository};
+use crate::github::{Api, PullStatus, Repository};
+
+const MAINTAINER_ID: i64 = 54410649;
+const MAINTAINER: &str = "eliasbenb";
 
 #[derive(Default)]
 pub(crate) struct Fixture {
@@ -41,8 +45,11 @@ struct Server {
 }
 
 impl Fixture {
-    pub(crate) async fn start(repository: Repository) -> Result<(Api, Arc<Mutex<Self>>)> {
-        let fixture = Arc::new(Mutex::new(Self::default()));
+    pub(crate) async fn start(
+        pool: &PgPool,
+        repository: Repository,
+    ) -> Result<(Api, Arc<Mutex<Self>>)> {
+        let fixture = Arc::new(Mutex::new(Self::restore(pool).await?));
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);
         let router = Router::new().fallback(request).with_state(Server {
@@ -51,6 +58,37 @@ impl Fixture {
         });
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         Ok((Api::new(&base, repository)?, fixture))
+    }
+
+    async fn restore(pool: &PgPool) -> Result<Self> {
+        let mut fixture = Self::default();
+        let saved: Vec<(i64, String, String, String, PullStatus)> = sqlx::query_as(
+            "SELECT pull_number, branch, commit_id, base_branch, status
+             FROM mappings_web.current_submission WHERE delivered",
+        )
+        .fetch_all(pool)
+        .await?;
+        for (number, branch, head, base, status) in saved {
+            let (state, review) = match status {
+                PullStatus::Closed => ("CLOSED", None),
+                PullStatus::Merged => ("MERGED", None),
+                PullStatus::Approved => ("OPEN", Some("APPROVED")),
+                PullStatus::ChangesRequested => ("OPEN", Some("CHANGES_REQUESTED")),
+                _ => ("OPEN", None),
+            };
+            fixture.refs.insert(branch.clone(), head.clone());
+            fixture.pulls.insert(
+                number,
+                Pull {
+                    branch,
+                    head,
+                    base,
+                    state,
+                    review,
+                },
+            );
+        }
+        Ok(fixture)
     }
 
     fn advance(&mut self, branch: &str, head: &str) {
@@ -117,6 +155,7 @@ async fn request(
         .unwrap_or(uri.path());
     let token = headers.get("authorization").and_then(|s| s.to_str().ok());
     let authorized = match path {
+        "/user" | "" => token == Some("Bearer local-fixture"),
         "/app" | "/app/installations/123/access_tokens" => token
             .is_some_and(|token| token.starts_with("Bearer eyJ") && token.split('.').count() == 3),
         _ => token == Some("Bearer installation-token"),
@@ -131,6 +170,8 @@ async fn request(
     };
     let mut fixture = server.fixture.lock().unwrap();
     let result = match (method, path) {
+        (Method::GET, "/user") => json!({"id": MAINTAINER_ID, "login": MAINTAINER}),
+        (Method::GET, "") => json!({"permissions": {"admin": true}}),
         (Method::GET, "/app") => json!({"slug": "mappings"}),
         (Method::POST, "/app/installations/123/access_tokens") => {
             assert_eq!(

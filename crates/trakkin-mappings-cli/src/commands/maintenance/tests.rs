@@ -5,8 +5,9 @@ use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use tokio::runtime::Builder;
 use trakkin_fixtures::{
+    Options, Scenario,
     Service::{AnimeTracker, TvTracker},
-    Universe, corpus,
+    corpus,
 };
 use trakkin_mappings_source::{
     Discovered, FetchRequest, Mode, ObservedRecord, Page, Source,
@@ -103,11 +104,12 @@ fn one_shot_maintenance_syncs_then_stages_proposals_without_rescheduling() -> Re
     let url = db.url.as_str();
     let dir = tempfile::tempdir()?;
     let root = dir.path().join("corpus");
-    let world = Universe {
-        pairs: 0,
-        tracked: 0,
-    };
-    corpus::generate(&root, &world)?;
+    let world = Options {
+        scenario: vec![Scenario::Empty],
+        ..Options::default()
+    }
+    .universe(None)?;
+    corpus::generate(&root, &world, false)?;
     let git = trakkin_mappings_corpus::GitRepository::open(&root)?;
     let before = git.head("refs/heads/main")?;
     let definitions = Definitions::new(Some("test"), &SOURCES)?;

@@ -1,4 +1,4 @@
-use std::{fs, time::Duration};
+use std::{fs, path::Path, time::Duration};
 
 use anyhow::Result;
 use fs2::FileExt;
@@ -9,16 +9,18 @@ use url::Url;
 pub struct Database {
     postgresql: PostgreSQL,
     pub url: Url,
-    _directory: TempDir,
+    _directory: Option<TempDir>,
 }
 
 impl Database {
     pub fn start() -> Self {
-        Self::open(tempfile::tempdir().unwrap()).unwrap()
+        let directory = tempfile::tempdir().unwrap();
+        let mut database = Self::open(directory.path()).unwrap();
+        database._directory = Some(directory);
+        database
     }
 
-    fn open(directory: TempDir) -> Result<Self> {
-        let root = directory.path();
+    pub fn open(root: &Path) -> Result<Self> {
         let mut builder = SettingsBuilder::new()
             .version("=18.7.0".parse()?)
             .data_dir(root.join("data"))
@@ -34,7 +36,13 @@ impl Database {
         if let Some(path) = &installation {
             builder = builder.installation_dir(path).trust_installation_dir(true);
         }
-        let settings = builder.build();
+        let mut settings = builder.build();
+        let password = root.join("password");
+        if password.try_exists()? {
+            settings.password = fs::read_to_string(password)?;
+        } else {
+            fs::write(password, &settings.password)?;
+        }
         let lock = if installation.is_none() {
             fs::create_dir_all(&settings.installation_dir)?;
             let lock = fs::OpenOptions::new()
@@ -51,13 +59,16 @@ impl Database {
         postgresql.setup()?;
         drop(lock);
         postgresql.start()?;
-        postgresql.create_database("test")?;
         let url = Url::parse(&postgresql.settings().url("test"))?;
-        Ok(Self {
+        let database = Self {
             postgresql,
             url,
-            _directory: directory,
-        })
+            _directory: None,
+        };
+        if !database.postgresql.database_exists("test")? {
+            database.postgresql.create_database("test")?;
+        }
+        Ok(database)
     }
 }
 

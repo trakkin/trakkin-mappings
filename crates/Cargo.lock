@@ -3154,9 +3154,10 @@ dependencies = [
 [[package]]
 name = "trakkin-fixtures"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=887092b474b8b86c8ba5aff91be636877bf34ae3#887092b474b8b86c8ba5aff91be636877bf34ae3"
+source = "git+https://github.com/trakkin/trakkin.git?rev=a2b53457002c8726dc62f35cf1e06e9cb6631e88#a2b53457002c8726dc62f35cf1e06e9cb6631e88"
 dependencies = [
  "anyhow",
+ "clap",
  "serde",
  "serde_json",
  "trakkin-mappings-corpus",
@@ -3166,7 +3167,7 @@ dependencies = [
 [[package]]
 name = "trakkin-identifiers"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=887092b474b8b86c8ba5aff91be636877bf34ae3#887092b474b8b86c8ba5aff91be636877bf34ae3"
+source = "git+https://github.com/trakkin/trakkin.git?rev=a2b53457002c8726dc62f35cf1e06e9cb6631e88#a2b53457002c8726dc62f35cf1e06e9cb6631e88"
 dependencies = [
  "hex",
  "serde",
@@ -3179,10 +3180,12 @@ name = "trakkin-mappings-cli"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "axum",
  "chrono",
  "clap",
  "indicatif",
  "mimalloc",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
@@ -3196,12 +3199,13 @@ dependencies = [
  "trakkin-mappings-maintenance",
  "trakkin-mappings-source",
  "trakkin-mappings-web",
+ "url",
 ]
 
 [[package]]
 name = "trakkin-mappings-corpus"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=887092b474b8b86c8ba5aff91be636877bf34ae3#887092b474b8b86c8ba5aff91be636877bf34ae3"
+source = "git+https://github.com/trakkin/trakkin.git?rev=a2b53457002c8726dc62f35cf1e06e9cb6631e88#a2b53457002c8726dc62f35cf1e06e9cb6631e88"
 dependencies = [
  "fs2",
  "imbl",
@@ -3255,7 +3259,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-language"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=887092b474b8b86c8ba5aff91be636877bf34ae3#887092b474b8b86c8ba5aff91be636877bf34ae3"
+source = "git+https://github.com/trakkin/trakkin.git?rev=a2b53457002c8726dc62f35cf1e06e9cb6631e88#a2b53457002c8726dc62f35cf1e06e9cb6631e88"
 dependencies = [
  "num-bigint",
  "num-rational",
@@ -3301,6 +3305,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "trakkin-fixtures",
  "trakkin-mappings-language",
  "unicode-normalization",
  "url",
@@ -3347,7 +3352,7 @@ dependencies = [
 [[package]]
 name = "trakkin-web"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=887092b474b8b86c8ba5aff91be636877bf34ae3#887092b474b8b86c8ba5aff91be636877bf34ae3"
+source = "git+https://github.com/trakkin/trakkin.git?rev=a2b53457002c8726dc62f35cf1e06e9cb6631e88#a2b53457002c8726dc62f35cf1e06e9cb6631e88"
 dependencies = [
  "axum",
  "base64 0.22.1",
