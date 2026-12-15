@@ -12,7 +12,7 @@ use crate::{admin, auth, author, explore, publication, review};
         auth::session,
         admin::admin,
         admin::jobs::jobs,
-        admin::jobs::submit,
+        admin::jobs::manage,
         explore::explore,
         explore::entity,
         explore::mapping,

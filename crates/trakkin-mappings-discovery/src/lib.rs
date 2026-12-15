@@ -28,7 +28,7 @@ pub use rules::{
     calibrate::{Calibration, Threshold},
     examples::{ExampleOutcome, Observed},
 };
-pub use run::{Options, Progress, Sink, Stage, calibrate, check_rules, evaluate, run};
+pub use run::{JobControl, Options, Progress, Sink, Stage, calibrate, check_rules, evaluate, run};
 pub use verify::{Verification, verify};
 
 use anyhow::Result;

@@ -40,11 +40,17 @@ pub(crate) struct Jobs {
 }
 
 #[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct NewJob {
-    csrf: String,
-    job: Job,
-    source: Option<String>,
+#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
+pub(crate) enum JobAction {
+    Run {
+        csrf: String,
+        job: Job,
+        source: Option<String>,
+    },
+    Cancel {
+        csrf: String,
+        id: i64,
+    },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -83,43 +89,55 @@ pub(crate) async fn jobs(
 
 #[utoipa::path(
     post, path = "/api/admin/jobs",
-    operation_id = "submitJob",
-    summary = "Queue a maintenance job",
-    request_body = NewJob,
+    operation_id = "manageJob",
+    summary = "Queue a maintenance job or request cancellation",
+    request_body = JobAction,
     responses(
-        (status = 202, description = "Job queued", body = AcceptedJob),
+        (status = 202, description = "Request accepted", body = AcceptedJob),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
-pub(crate) async fn submit(
+pub(crate) async fn manage(
     State(app): State<WebState>,
     headers: HeaderMap,
-    Json(NewJob { csrf, job, source }): Json<NewJob>,
+    Json(action): Json<JobAction>,
 ) -> WebResult<(StatusCode, Json<AcceptedJob>)> {
     let account = auth::authorized(&app, &headers, Permission::Administer).await?;
     let config = app.maintenance.ok_or_else(unavailable)?;
-    auth::check_csrf(&account, &csrf)?;
-    if source
-        .as_ref()
-        .is_some_and(|name| !job.accepts_source() || definition(name).is_none())
-    {
-        return Err(WebError::bad("Select an installed source for this job."));
-    }
-    if job != Job::Corpus && registered().is_empty() {
-        return Err(WebError::bad("No catalog sources are installed."));
-    }
-    if job == Job::Discovery && !config.discovery {
-        return Err(WebError::bad("Configure trusted discovery rules first."));
-    }
-    if (job == Job::Discovery || (job == Job::Corpus && !config.corpus))
-        && app.indexed().await?.is_none()
-    {
-        return Err(WebError::bad("Configure and index a corpus first."));
-    }
-    let id = Queue::new(app.pool.clone())
-        .submit(job, source.as_deref(), Origin::Admin)
-        .await?
-        .ok_or_else(|| WebError::conflict("This job is already queued or running."))?;
+    let queue = Queue::new(app.pool.clone());
+    let id = match action {
+        JobAction::Run { csrf, job, source } => {
+            auth::check_csrf(&account, &csrf)?;
+            if source
+                .as_ref()
+                .is_some_and(|name| !job.accepts_source() || definition(name).is_none())
+            {
+                return Err(WebError::bad("Select an installed source for this job."));
+            }
+            if job != Job::Corpus && registered().is_empty() {
+                return Err(WebError::bad("No catalog sources are installed."));
+            }
+            if job == Job::Discovery && !config.discovery {
+                return Err(WebError::bad("Configure trusted discovery rules first."));
+            }
+            if (job == Job::Discovery || (job == Job::Corpus && !config.corpus))
+                && app.indexed().await?.is_none()
+            {
+                return Err(WebError::bad("Configure and index a corpus first."));
+            }
+            queue
+                .submit(job, source.as_deref(), Origin::Admin)
+                .await?
+                .ok_or_else(|| WebError::conflict("This job is already queued or running."))?
+        }
+        JobAction::Cancel { csrf, id } => {
+            auth::check_csrf(&account, &csrf)?;
+            if !queue.cancel(id).await? {
+                return Err(WebError::conflict("This job can no longer be cancelled."));
+            }
+            id
+        }
+    };
     Ok((StatusCode::ACCEPTED, Json(AcceptedJob { id })))
 }
 

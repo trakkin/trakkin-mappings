@@ -147,6 +147,7 @@ impl<'a> SourceSync<'a> {
             std::thread::sleep(retry.saturating_duration_since(Instant::now()));
         }
         while let Some(&owner) = self.owners.front() {
+            tracker.check()?;
             let Some(lock) = coordinator.try_acquire(self.source)? else {
                 tracker.source(self.source.namespace, "Waiting for upstream lock");
                 if self.retry.is_none() {
@@ -196,7 +197,7 @@ fn synchronize(
             follow_search_index(url, namespace, finish)
         }));
         let run = lock
-            .run(|| {
+            .run(tracker.cancel.clone(), || {
                 let mut upstream = owner.open()?;
                 trakkin_mappings_source::sync(
                     &mut *upstream,

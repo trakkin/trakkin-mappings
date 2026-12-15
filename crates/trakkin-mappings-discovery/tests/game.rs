@@ -124,6 +124,7 @@ classes = ["game"]
         Ok(())
     })?;
     let options = Options {
+        job: None,
         rules: RuleSet::load(software.path())?.into(),
         connections: 2.try_into()?,
     };

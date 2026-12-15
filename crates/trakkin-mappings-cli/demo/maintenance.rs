@@ -58,7 +58,9 @@ impl Catalog {
 
     pub fn sync(&self, source: Option<&str>, progress: &Progress) -> Result<()> {
         let reports = generated::ingest(&self.url, &self.world, self.updated, source, |service| {
+            progress.check()?;
             progress.source(service.id(), "Synchronizing");
+            Ok(())
         })?;
         for (service, report) in reports {
             let message = format!("{} changed, {} unchanged", report.changed, report.unchanged);
@@ -108,6 +110,7 @@ impl Catalog {
         let mut rules = RuleSet::load(path)?;
         rules.as_of = "2026-01-01".parse()?;
         let options = discovery::Options {
+            job: progress.discovery_job(),
             rules: Arc::new(rules),
             connections: OBSERVATION_CONNECTIONS,
         };

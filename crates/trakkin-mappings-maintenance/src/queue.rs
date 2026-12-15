@@ -2,7 +2,7 @@ use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 
-use super::{Job, Origin, Overview, Run, schedule};
+use super::{Job, Origin, Overview, Run, Status, schedule};
 
 const JOBS_PER_PAGE: usize = 5;
 
@@ -134,6 +134,41 @@ impl Queue {
         .await?)
     }
 
+    pub async fn cancel(&self, id: i64) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE maintenance.run SET
+                 status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE 'cancelling' END,
+                 finished_at = CASE WHEN status = 'queued' THEN clock_timestamp() END
+             WHERE
+                 id = $1 AND (
+                     status = 'queued'
+                     OR (status = 'running' AND job IN ('sync', 'discovery'))
+                 )",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Ok(false);
+        }
+        schedule::advance(&mut tx, id, Status::Cancelled).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    pub async fn begin_finalization(&self, id: i64) -> Result<()> {
+        let result = sqlx::query(
+            "UPDATE maintenance.run SET status = 'finalizing'
+             WHERE id = $1 AND status = 'running' AND job = 'discovery'",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        ensure!(result.rows_affected() == 1, "Job cancelled");
+        Ok(())
+    }
+
     pub async fn claim(&self, worker: Worker) -> Result<Option<Lease>> {
         let corpus = worker == Worker::Corpus;
         let waiting: bool = sqlx::query_scalar(
@@ -230,10 +265,17 @@ impl Queue {
         }
         sqlx::query(
             "UPDATE maintenance.run SET
-                 status = CASE WHEN origin = 'cli' THEN 'failed' ELSE 'queued' END,
-                 finished_at = CASE WHEN origin = 'cli' THEN clock_timestamp() END,
+                 status = CASE
+                     WHEN status = 'cancelling' THEN 'cancelled'
+                     WHEN origin = 'cli' THEN 'failed' ELSE 'queued'
+                 END,
+                 finished_at = CASE
+                     WHEN status = 'cancelling' OR origin = 'cli' THEN clock_timestamp()
+                 END,
                  progress = 'Interrupted'
-             WHERE (job = 'corpus') = $1 AND status = 'running'",
+             WHERE
+                 (job = 'corpus') = $1
+                 AND status IN ('running', 'finalizing', 'cancelling')",
         )
         .bind(worker == Worker::Corpus)
         .execute(&mut conn)
@@ -257,30 +299,35 @@ impl Queue {
 }
 
 impl Lease {
-    pub async fn update(&mut self, progress: &str) -> Result<()> {
-        sqlx::query("UPDATE maintenance.run SET progress = $2 WHERE id = $1")
-            .bind(self.id)
-            .bind(progress)
-            .execute(&mut self.connection)
-            .await?;
-        Ok(())
+    pub async fn update(&mut self, progress: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "UPDATE maintenance.run SET progress = $2
+             WHERE id = $1 RETURNING status = 'cancelling'",
+        )
+        .bind(self.id)
+        .bind(progress)
+        .fetch_one(&mut self.connection)
+        .await?)
     }
 
-    pub async fn finish(mut self, success: bool, message: &str) -> Result<()> {
+    pub async fn finish(mut self, success: bool, message: &str) -> Result<Status> {
         let mut tx = self.connection.begin().await?;
-        sqlx::query(
+        let status: Status = sqlx::query_scalar(
             "UPDATE maintenance.run SET
-                 status = CASE WHEN $2 THEN 'succeeded' ELSE 'failed' END,
+                 status = CASE
+                     WHEN status = 'cancelling' THEN 'cancelled'
+                     WHEN $2 THEN 'succeeded' ELSE 'failed'
+                 END,
                  finished_at = clock_timestamp(), progress = $3
-             WHERE id = $1",
+             WHERE id = $1 RETURNING status",
         )
         .bind(self.id)
         .bind(success)
         .bind(message)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
-        schedule::advance(&mut tx, self.id, success).await?;
+        schedule::advance(&mut tx, self.id, status).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(status)
     }
 }

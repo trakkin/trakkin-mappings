@@ -227,6 +227,7 @@ pub(super) fn index(
     progress: &Progress,
 ) -> Result<()> {
     for source in source.map_or(registered(), std::slice::from_ref) {
+        progress.check()?;
         progress.set(format!("Indexing {}", source.namespace));
         if rebuild {
             trakkin_mappings_source::storage::rebuild_native(url, source.namespace)?;

@@ -26,6 +26,8 @@ pub enum Job {
 pub enum Status {
     Queued,
     Running,
+    Finalizing,
+    Cancelling,
     Cancelled,
     Succeeded,
     Failed,

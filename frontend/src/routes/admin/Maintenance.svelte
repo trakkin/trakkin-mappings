@@ -1,6 +1,6 @@
 <script lang="ts">
 import { getErrorMessage } from "$/lib/api/client";
-import { getJobs, submitJob, Job, type Jobs, type Run } from "$/lib/api/generated/client";
+import { getJobs, manageJob, Job, type JobAction, type Jobs, type Run } from "$/lib/api/generated/client";
 import { resolve } from "$app/paths";
 import {
   Activity,
@@ -63,6 +63,7 @@ let paging = $state(false);
 let pending = $state(false);
 let failure = $state("");
 let unavailable = $state("");
+let confirmation = $state<number>();
 let publishing = $state(false);
 let timer: ReturnType<typeof setTimeout>;
 let request: AbortController | undefined;
@@ -107,12 +108,13 @@ async function refresh(page = pageIndex) {
   }
 }
 
-async function submit(job: Job, source?: string | null) {
+async function submit(action: JobAction) {
   if (pending) return;
   pending = true;
   failure = "";
+  confirmation = undefined;
   try {
-    await submitJob({ csrf, job, source });
+    await manageJob(action);
     publishing = false;
   } catch (error) {
     failure = getErrorMessage(error);
@@ -126,7 +128,7 @@ function runTask(job: Job, source?: string | null) {
   if (job === "discovery" && jobs?.auto_publish) {
     failure = "";
     publishing = true;
-  } else void submit(job, source);
+  } else void submit({ action: "run", csrf, job, source });
 }
 
 function selected(job: Job) {
@@ -167,7 +169,7 @@ function title(run: Run) {
   {/if}
   {#if jobs}
     {#each active as run (run.id)}
-      {@const running = run.status === "running"}
+      {@const running = run.status === "running" || run.status === "finalizing"}
       <Panel
         element="section"
         aria-label={`Active job #${run.id}`}
@@ -185,6 +187,28 @@ function title(run: Run) {
               #{run.id} &middot; {run.origin} &middot; {run.started_at ?? run.queued_at}
             </p>
           </div>
+          {#if run.status === "queued" || (run.status === "running" && (run.job === "sync" || run.job === "discovery"))}
+            {#if confirmation === run.id}
+              <div class="control-group ml-auto flex-wrap">
+                <Button
+                  size="sm"
+                  onclick={() => (confirmation = undefined)}>Keep job</Button
+                >
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={pending}
+                  onclick={() => submit({ action: "cancel", id: run.id, csrf })}>Confirm cancellation</Button
+                >
+              </div>
+            {:else}
+              <Button
+                class="ml-auto"
+                size="sm"
+                onclick={() => (confirmation = run.id)}>Cancel</Button
+              >
+            {/if}
+          {/if}
         </div>
         {#if run.progress}
           <p
@@ -344,7 +368,7 @@ function title(run: Run) {
     variant="primary"
     busy={pending}
     error={failure}
-    onconfirm={() => submit("discovery")}
+    onconfirm={() => submit({ action: "run", csrf, job: "discovery", source: null })}
   >
     This runs discovery across the catalog and publishes eligible changes directly to the configured branch without a
     pull request. Suggestions that need manual review stay in Contribute.

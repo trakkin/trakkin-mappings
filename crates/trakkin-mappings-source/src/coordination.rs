@@ -66,14 +66,26 @@ impl<'a> Coordinator<'a> {
 }
 
 impl SourceLock<'_> {
-    pub fn run<T>(self, acquire: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub fn run<T>(
+        self,
+        cancel: CancellationToken,
+        acquire: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        ensure!(!cancel.is_cancelled(), "Sync cancelled");
         self.runtime.block_on(self.permit.check())?;
         let permit = self.permit.clone();
         let mut monitor = JoinSet::new();
+        let cancelled = cancel.clone();
         monitor.spawn_on(
             async move {
                 loop {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    tokio::select! {
+                        () = cancelled.cancelled() => {
+                            permit.lost.cancel();
+                            break;
+                        }
+                        () = tokio::time::sleep(Duration::from_secs(1)) => (),
+                    }
                     if permit.check().await.is_err() {
                         break;
                     }
@@ -82,6 +94,7 @@ impl SourceLock<'_> {
             self.runtime.handle(),
         );
         let result = ACTIVE.sync_scope(self.permit.clone(), acquire);
+        ensure!(!cancel.is_cancelled(), "Sync cancelled");
         self.runtime.block_on(self.permit.check())?;
         result
     }
@@ -144,12 +157,14 @@ mod tests {
         assert!(second.try_acquire(&left)?.is_none());
         assert!(second.try_acquire(&alias)?.is_none());
         let independent = second.try_acquire(&right)?.unwrap();
-        let result: Result<()> = lock.run(|| anyhow::bail!("upstream failed"));
+        let result: Result<()> = lock.run(CancellationToken::new(), || {
+            anyhow::bail!("upstream failed")
+        });
         assert_eq!(result.unwrap_err().to_string(), "upstream failed");
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             if let Some(lock) = second.try_acquire(&alias)? {
-                lock.run(|| Ok(()))?;
+                lock.run(CancellationToken::new(), || Ok(()))?;
                 break;
             }
             assert!(Instant::now() < deadline);
@@ -174,7 +189,7 @@ mod tests {
                 .fetch_one(&mut *lock.permit.connection.lock().await)
                 .await
         })?;
-        let result = lock.run(|| {
+        let result = lock.run(CancellationToken::new(), || {
             let http = Http::new(Duration::ZERO)?;
             coordinator.runtime.block_on(async {
                 let mut control = PgConnection::connect(url).await?;

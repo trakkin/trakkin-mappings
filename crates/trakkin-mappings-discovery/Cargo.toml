@@ -20,6 +20,7 @@ serde_json.workspace = true
 sift-query.workspace = true
 sqlx = { workspace = true, features = ["json", "macros", "migrate", "runtime-tokio", "sqlx-toml"] }
 tokio.workspace = true
+tokio-util.workspace = true
 toml.workspace = true
 trakkin-mappings-corpus.workspace = true
 trakkin-mappings-language.workspace = true

@@ -163,14 +163,14 @@ pub fn ingest(
     world: &Universe,
     updated: bool,
     selected: Option<&str>,
-    mut started: impl FnMut(Service),
+    mut started: impl FnMut(Service) -> Result<()>,
 ) -> Result<Vec<(Service, Report)>> {
     let mut reports = Vec::new();
     for service in [TvTracker, AnimeTracker, MediaServer] {
         if selected.is_some_and(|name| name != service.id()) {
             continue;
         }
-        started(service);
+        started(service)?;
         let mut feed = Feed {
             world,
             service,
@@ -201,7 +201,7 @@ fn pages_include_the_split_entry_and_resume_at_the_last_link_revision() -> Resul
     let world = trakkin_fixtures::Options::default().universe(None)?;
     let definitions = Definitions::new(None, &SOURCES)?;
     let changes = |updated| -> Result<Vec<_>> {
-        let reports = definitions.run(|| ingest(url, &world, updated, None, |_| {}))?;
+        let reports = definitions.run(|| ingest(url, &world, updated, None, |_| Ok(())))?;
         Ok(reports
             .into_iter()
             .filter(|(_, report)| report.changed > 0)

@@ -177,6 +177,7 @@ pub(crate) fn refine(
         context.connections,
         jobs.chunks(16),
         |reader, batch| {
+            context.check()?;
             let mut checker = Checker::new(reader).pinned(&catalog.pins);
             let mut outcomes = Vec::new();
             for job in batch {

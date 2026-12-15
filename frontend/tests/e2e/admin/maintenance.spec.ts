@@ -42,15 +42,55 @@ test("running discovery requires confirmation when auto-publish is enabled", asy
   await expect(confirmation).toHaveCount(0);
 });
 
-test("admins can follow a sync without blocking navigation", async ({ page }) => {
+test("admins can cancel discovery until finalization starts", async ({ page }) => {
+  await signIn(page);
+  let status = "running";
+  await page.route("**/api/admin/jobs*", async (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toMatchObject({ action: "cancel", id: 42 });
+      status = "cancelling";
+      return route.fulfill({ status: 202, json: { id: 42 } });
+    }
+    const run = {
+      job: "discovery",
+      id: 42,
+      origin: "admin",
+      status,
+      started_at: "2026-01-01 00:00:00",
+      progress: "Matching records: match (2/2) (00:04:03 elapsed)",
+    };
+    return route.fulfill({ json: { sources: [], overview: { timings: [], active: [run], recent: [] } } });
+  });
+  await page.goto("./admin");
+  const job = page.getByRole("region", { name: "Active job #42" });
+  await expect(job).toContainText("match (2/2) (00:04:03 elapsed)");
+  const cancel = job.getByRole("button", { name: "Cancel", exact: true });
+  await cancel.click();
+  await job.getByRole("button", { name: "Confirm cancellation" }).click();
+  await expect(job).toContainText("cancelling");
+  await expect(cancel).toHaveCount(0);
+  status = "finalizing";
+  await page.reload();
+  await expect(job).toContainText("finalizing");
+  await expect(job.getByRole("button")).toHaveCount(0);
+});
+
+test("admins can follow and cancel a sync without blocking navigation", async ({ page }) => {
   await signIn(page);
   const session = await (await page.request.get("./api/session")).json();
   let status = "";
   await page.route("**/api/admin/jobs*", async (route) => {
     const request = route.request();
     if (request.method() === "POST") {
-      expect(request.postDataJSON()).toEqual({ csrf: session.account.csrf, job: "sync", source: "example.left" });
-      status = "running";
+      const submitted = request.postDataJSON();
+      expect(submitted.csrf).toBe(session.account.csrf);
+      if (submitted.action === "run") {
+        expect(submitted).toMatchObject({ job: "sync", source: "example.left" });
+        status = "running";
+      } else {
+        expect(submitted).toMatchObject({ action: "cancel", id: 42 });
+        status = "cancelled";
+      }
       return route.fulfill({ status: 202, json: { id: 42 } });
     }
     const run = {
@@ -60,7 +100,7 @@ test("admins can follow a sync without blocking navigation", async ({ page }) =>
       origin: "admin",
       status,
       queued_at: "2026-01-01 00:00:00",
-      finished_at: status === "failed" ? "2026-01-01 00:00:12" : null,
+      finished_at: status === "cancelled" ? "2026-01-01 00:00:12" : null,
       progress: "Waiting for upstream lock",
     };
     return route.fulfill({
@@ -71,7 +111,7 @@ test("admins can follow a sync without blocking navigation", async ({ page }) =>
         overview: {
           timings: [{ job: "sync" }, { job: "corpus" }],
           active: status === "running" ? [run] : [],
-          recent: status === "failed" ? [run] : [],
+          recent: status === "cancelled" ? [run] : [],
           has_more: false,
         },
       },
@@ -86,7 +126,8 @@ test("admins can follow a sync without blocking navigation", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Run now · Update corpus" })).toBeEnabled();
   await page.reload();
   await expect(page.getByText("Waiting for upstream lock")).toBeVisible();
-  status = "failed";
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm cancellation" }).click();
   await expect(sync).toBeEnabled();
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 });

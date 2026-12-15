@@ -3,6 +3,7 @@ use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc, time::Instan
 use anyhow::{Context as _, Result, ensure};
 use futures_util::future::BoxFuture;
 use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
+use tokio_util::sync::CancellationToken;
 use trakkin_mappings_corpus::{Commit, Corpus, PatchLimits, Snapshot};
 use trakkin_mappings_language::Identifier;
 
@@ -44,6 +45,13 @@ pub enum Sink<'a> {
 pub struct Options {
     pub rules: Arc<RuleSet>,
     pub connections: NonZeroUsize,
+    pub job: Option<JobControl>,
+}
+
+#[derive(Clone)]
+pub struct JobControl {
+    pub cancel: CancellationToken,
+    pub begin_finalization: Arc<dyn Fn(PgPool) -> BoxFuture<'static, Result<()>> + Send + Sync>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -78,6 +86,16 @@ impl Sink<'_> {
             Self::Commit(_) | Self::Publish(..) => "commit",
             Self::Propose => "propose",
         }
+    }
+}
+
+impl Options {
+    async fn begin_finalization(&self, pool: &PgPool) -> Result<()> {
+        if let Some(job) = &self.job {
+            ensure!(!job.cancel.is_cancelled(), "Job cancelled");
+            (job.begin_finalization)(pool.clone()).await?;
+        }
+        Ok(())
     }
 }
 
@@ -143,12 +161,28 @@ pub async fn run(
     };
     let commit = corpus.is_some();
     let progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(progress);
+    let cancel = options
+        .job
+        .as_ref()
+        .map(|job| job.cancel.clone())
+        .unwrap_or_default();
+    ensure!(!cancel.is_cancelled(), "Job cancelled");
     trakkin_mappings_source::storage::install(pool).await?;
     install(pool).await?;
-    let mut conn = lock_publication(pool).await?;
+    let (mut conn, pid) = lock_publication(pool).await?;
     let run = history::begin(&mut conn, sink, &options.rules).await?;
-    progress(Progress::stage(Stage::Loading));
-    let (catalog, runs) = find(&mut conn, &snapshot, &options.rules, &*progress).await?;
+    let matching = async {
+        progress(Progress::stage(Stage::Loading));
+        find(&mut conn, &snapshot, &options.rules, &*progress).await
+    };
+    let (catalog, runs) = tokio::select! {
+        biased;
+        () = cancel.cancelled() => {
+            sqlx::query("SELECT pg_cancel_backend($1)").bind(pid).execute(pool).await?;
+            anyhow::bail!("Job cancelled");
+        }
+        result = matching => result?,
+    };
     let engine = Engine::for_pins(&catalog.pins);
     let url = url.to_owned();
     let rules = options.rules.clone();
@@ -161,12 +195,14 @@ pub async fn run(
             catalog: &catalog,
             snapshot: &snapshot,
             progress: &*progress,
+            cancel: &cancel,
         };
         let discovered = discover(&context, &rules, runs)?;
         Ok::<_, anyhow::Error>((catalog, snapshot, discovered))
     })
     .await??;
     let (selection, rules, alignment) = discovered;
+    options.begin_finalization(pool).await?;
     notify(Progress::stage(Stage::Staging));
     let mut tx = conn.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -224,6 +260,7 @@ fn discover(context: &Context, ruleset: &RuleSet, runs: Vec<RuleRun>) -> Result<
     let mut alignment = BTreeMap::new();
     let mut unavailable = Unavailable::default();
     for rule in &ruleset.rules {
+        context.check()?;
         match rule.strategy {
             Strategy::Pairs { .. } => {
                 let run = runs.next().expect("every pairs rule was queried");
@@ -321,14 +358,14 @@ pub async fn evaluate(
     Ok(evaluation)
 }
 
-async fn lock_publication(pool: &PgPool) -> Result<PgConnection> {
+async fn lock_publication(pool: &PgPool) -> Result<(PgConnection, i32)> {
     let mut conn = pool.acquire().await?.detach();
-    let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+    let pid = sqlx::query_scalar("SELECT pg_backend_pid() WHERE pg_try_advisory_lock($1)")
         .bind(PUBLICATION_LOCK)
-        .fetch_one(&mut conn)
-        .await?;
-    ensure!(acquired, "Discovery or another publisher is active");
-    Ok(conn)
+        .fetch_optional(&mut conn)
+        .await?
+        .context("Discovery or another publisher is active")?;
+    Ok((conn, pid))
 }
 
 fn namespaces(snapshot: &Snapshot) -> Vec<&str> {

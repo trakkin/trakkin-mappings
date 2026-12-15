@@ -17,6 +17,8 @@ CREATE TABLE maintenance.run (
         status IN (
             'queued',
             'running',
+            'finalizing',
+            'cancelling',
             'cancelled',
             'succeeded',
             'failed'

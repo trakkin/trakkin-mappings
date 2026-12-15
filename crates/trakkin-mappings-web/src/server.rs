@@ -42,7 +42,7 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/admin", get(admin::admin))
         .route(
             "/api/admin/jobs",
-            get(admin::jobs::jobs).post(admin::jobs::submit),
+            get(admin::jobs::jobs).post(admin::jobs::manage),
         )
         .route("/api/contribute", get(review::queue).post(review::decide))
         .route("/api/compose", get(author::compose).post(author::edit))

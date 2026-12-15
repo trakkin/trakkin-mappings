@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::testing::Repository;
 use trakkin_mappings_discovery::proposals::{Filter, Store};
@@ -46,16 +48,18 @@ fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_sync_waits() 
         let pool = sqlx::PgPool::connect(db.url.as_str()).await.unwrap();
         let web = ReviewServer::start(db.url.as_str(), &pool, false).await;
         let request = json!({
+            "action": "run",
             "job": "sync",
             "source": "net.myanimelist",
             "csrf": "fixture"
         });
-        assert_eq!(web.submit_job(request.clone()).await.status(), 403);
+        assert_eq!(web.manage_job(request.clone()).await.status(), 403);
         grant_admin(&pool).await;
-        let invalid = json!({"job": "index", "csrf": "invalid"});
-        assert_eq!(web.submit_job(invalid).await.status(), 403);
-        let missing = json!({"job": "sync", "source": "missing", "csrf": "fixture"});
-        assert_eq!(web.submit_job(missing).await.status(), 400);
+        let invalid = json!({"action": "run", "job": "index", "csrf": "invalid"});
+        assert_eq!(web.manage_job(invalid).await.status(), 403);
+        let missing =
+            json!({"action": "run", "job": "sync", "source": "missing", "csrf": "fixture"});
+        assert_eq!(web.manage_job(missing).await.status(), 400);
 
         let mut held = pool.acquire().await.unwrap();
         sqlx::query(
@@ -64,14 +68,15 @@ fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_sync_waits() 
         .execute(&mut *held)
         .await
         .unwrap();
-        let response = web.submit_job(request.clone()).await;
+        let response = web.manage_job(request.clone()).await;
         assert_eq!(response.status(), 202);
         let id = &response.json::<Value>().await.unwrap()["id"];
         web.wait_for_job(id, "running").await;
-        assert_eq!(web.submit_job(request).await.status(), 409);
+        assert_eq!(web.manage_job(request).await.status(), 409);
         assert_eq!(web.page("/session", &[]).await["runner"], "Video");
         let index = web
-            .submit_job(json!({
+            .manage_job(json!({
+                "action": "run",
                 "job": "index",
                 "source": "net.myanimelist",
                 "csrf": "fixture"
@@ -80,6 +85,52 @@ fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_sync_waits() 
         assert_eq!(index.status(), 202);
         let index_id = &index.json::<Value>().await.unwrap()["id"];
         web.wait_for_job(index_id, "queued").await;
+        web.cancel_job(id).await;
+        web.wait_for_job(index_id, "succeeded").await;
+    });
+}
+
+#[test]
+fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
+    with_suggestions(false, async |web, pool| {
+        grant_admin(&pool).await;
+        let previous = web.page("/contribute", &[]).await;
+        assert!(!previous["selectable"].as_array().unwrap().is_empty());
+        let mut lock = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE ingestion.item IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await
+            .unwrap();
+
+        let run = json!({"action": "run", "job": "discovery", "csrf": "fixture"});
+        let response = web.manage_job(run.clone()).await;
+        assert_eq!(response.status(), 202);
+        let id = &response.json::<Value>().await.unwrap()["id"];
+        let waiting = async || {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(
+                     SELECT 1 FROM pg_locks
+                     WHERE relation = 'ingestion.item'::regclass AND NOT granted
+                 )",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        tokio::time::timeout(Duration::from_secs(12), async {
+            while !waiting().await {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap();
+        web.cancel_job(id).await;
+        assert!(!waiting().await);
+        lock.rollback().await.unwrap();
+        let current = web.page("/contribute", &[]).await;
+        assert_eq!(current["selectable"], previous["selectable"]);
+        let retry = web.manage_job(run).await.json::<Value>().await.unwrap();
+        web.wait_for_job(&retry["id"], "succeeded").await;
     });
 }
 

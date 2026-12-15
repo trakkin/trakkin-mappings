@@ -3,7 +3,7 @@ use trakkin_mappings_corpus::{
     Corpus,
     testing::{Repository, git},
 };
-use trakkin_mappings_discovery::{Options, Report, RuleSet, Sink, run};
+use trakkin_mappings_discovery::{JobControl, Options, Report, RuleSet, Sink, Stage, run};
 use trakkin_mappings_source::{
     storage::{Batch, Commit, PostgresStore, Update, index_native},
     testing::{Database, publish_source},
@@ -22,6 +22,7 @@ fn automatic_publication_settles_staged_suggestions_only_after_push() {
     let base = initialize_collection(&fixture);
     publish_catalogs(url);
     let options = Options {
+        job: None,
         rules: RuleSet::load(&rules().join("discovery")).unwrap().into(),
         connections: 1.try_into().unwrap(),
     };
@@ -41,6 +42,30 @@ fn automatic_publication_settles_staged_suggestions_only_after_push() {
             .unwrap()
     };
     assert_eq!(staged.add, 8);
+    assert_eq!(queued(), 8);
+
+    let control = JobControl {
+        cancel: Default::default(),
+        begin_finalization: std::sync::Arc::new(|_| panic!("cancelled job reached finalization")),
+    };
+    let cancel = control.cancel.clone();
+    let cancelled = runtime.block_on(run(
+        &pool,
+        url,
+        snapshot.clone(),
+        Sink::Publish(&corpus, &|_, _| panic!("cancelled job pushed changes")),
+        &Options {
+            job: Some(control),
+            ..options.clone()
+        },
+        move |step| {
+            if step.stage == Stage::Verifying {
+                cancel.cancel();
+            }
+        },
+    ));
+    assert_eq!(cancelled.err().unwrap().to_string(), "Job cancelled");
+    assert_eq!(git(path, &["rev-parse", "main"]).trim(), base);
     assert_eq!(queued(), 8);
 
     let rejected = discover(Sink::Publish(&corpus, &|_, _| {

@@ -4,11 +4,16 @@ use std::{
     time::Instant,
 };
 
+use anyhow::{Result, ensure};
 use indicatif::FormattedDuration;
+use tokio_util::sync::CancellationToken;
 use trakkin_mappings_discovery as discovery;
+use trakkin_mappings_maintenance::Queue;
 
 #[derive(Clone, Default)]
 pub struct Progress {
+    id: Option<i64>,
+    pub(crate) cancel: CancellationToken,
     messages: Arc<Mutex<BTreeMap<String, Message>>>,
 }
 
@@ -18,6 +23,28 @@ struct Message {
 }
 
 impl Progress {
+    pub(super) fn new(id: i64) -> Self {
+        Self {
+            id: Some(id),
+            ..Self::default()
+        }
+    }
+
+    pub fn check(&self) -> Result<()> {
+        ensure!(!self.cancel.is_cancelled(), "Job cancelled");
+        Ok(())
+    }
+
+    pub fn discovery_job(&self) -> Option<discovery::JobControl> {
+        let id = self.id?;
+        Some(discovery::JobControl {
+            cancel: self.cancel.clone(),
+            begin_finalization: Arc::new(move |pool| {
+                Box::pin(async move { Queue::new(pool).begin_finalization(id).await })
+            }),
+        })
+    }
+
     pub fn discovery(&self, step: &discovery::Progress) {
         self.update("", step.to_string(), step.rule.is_some().then(Instant::now));
     }

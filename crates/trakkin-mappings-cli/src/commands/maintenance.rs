@@ -174,6 +174,8 @@ pub(super) fn foreground<T: Send + 'static>(
             let queue = worker::connect(url).await?;
             let lease = queue.foreground(job, source).await?;
             let url = url.to_owned();
-            worker::perform(lease, move |progress| work(url, progress)).await
+            worker::perform(lease, move |progress| work(url, progress))
+                .await?
+                .context("Job cancelled")
         })
 }

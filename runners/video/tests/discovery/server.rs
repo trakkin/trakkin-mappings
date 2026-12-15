@@ -116,8 +116,16 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
         .await
     }
 
-    pub(super) async fn submit_job(&self, body: Value) -> reqwest::Response {
+    pub(super) async fn manage_job(&self, body: Value) -> reqwest::Response {
         self.post("/admin/jobs", body).await
+    }
+
+    pub(super) async fn cancel_job(&self, id: &Value) {
+        let response = self
+            .manage_job(json!({"action": "cancel", "id": id, "csrf": "fixture"}))
+            .await;
+        assert_eq!(response.status(), 202);
+        self.wait_for_job(id, "cancelled").await;
     }
 
     async fn post(&self, path: &str, body: Value) -> reqwest::Response {

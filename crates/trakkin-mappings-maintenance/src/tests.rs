@@ -95,7 +95,7 @@ fn an_interrupted_job_resumes_under_a_single_owner_and_keeps_its_id() -> Result<
                 .is_none()
         );
         let mut held = queue.claim(Worker::Catalog).await?.unwrap();
-        held.update("Waiting for lock").await?;
+        assert!(!held.update("Waiting for lock").await?);
         assert!(queue.claim(Worker::Catalog).await?.is_none());
         assert!(queue.foreground(Job::Discovery, None).await.is_err());
         queue.submit(Job::Corpus, None, Origin::Admin).await?;
@@ -108,11 +108,36 @@ fn an_interrupted_job_resumes_under_a_single_owner_and_keeps_its_id() -> Result<
         );
         assert_eq!(overview.recent[0].status, Status::Succeeded);
         drop(held);
-        let resumed = queue.claim(Worker::Catalog).await?.unwrap();
+        let mut resumed = queue.claim(Worker::Catalog).await?.unwrap();
         assert_eq!(resumed.id, id);
-        resumed.finish(false, "Offline").await?;
+        assert!(queue.cancel(id).await?);
+        assert!(resumed.update("Stopping").await?);
+        assert_eq!(resumed.finish(false, "").await?, Status::Cancelled);
+        assert!(!queue.cancel(id).await?);
         let retry = queue.submit(Job::Sync, None, Origin::Admin).await?.unwrap();
         assert_ne!(id, retry);
+        assert!(queue.cancel(retry).await?);
+        assert!(queue.claim(Worker::Catalog).await?.is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn discovery_cancellation_and_finalization_are_mutually_exclusive() -> Result<()> {
+    with_queue(async |queue| {
+        let lease = queue.foreground(Job::Discovery, None).await?;
+        assert!(queue.cancel(lease.id).await?);
+        assert!(queue.begin_finalization(lease.id).await.is_err());
+        assert_eq!(lease.finish(false, "").await?, Status::Cancelled);
+
+        let lease = queue.foreground(Job::Discovery, None).await?;
+        queue.begin_finalization(lease.id).await?;
+        assert!(!queue.cancel(lease.id).await?);
+        assert_eq!(
+            queue.overview(0, None).await?.active[0].status,
+            Status::Finalizing
+        );
+        assert_eq!(lease.finish(true, "").await?, Status::Succeeded);
         Ok(())
     })
 }

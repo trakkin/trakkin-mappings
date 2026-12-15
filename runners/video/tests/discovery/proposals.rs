@@ -28,6 +28,7 @@ pub(super) fn verify(
     let snapshot = review.refresh().unwrap();
     let propose = |connections: usize| {
         let options = Options {
+            job: None,
             connections: connections.try_into().unwrap(),
             rules: std::sync::Arc::new(RuleSet::load(&rules().join("discovery")).unwrap()),
         };

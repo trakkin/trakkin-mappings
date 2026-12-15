@@ -8,7 +8,7 @@ use croner::{
 };
 use sqlx::PgConnection;
 
-use super::{Job, Origin, Queue};
+use super::{Job, Origin, Queue, Status};
 
 #[derive(Clone)]
 pub struct Schedule(Box<Cron>);
@@ -99,7 +99,7 @@ impl Queue {
     }
 }
 
-pub(super) async fn advance(conn: &mut PgConnection, id: i64, success: bool) -> Result<()> {
+pub(super) async fn advance(conn: &mut PgConnection, id: i64, status: Status) -> Result<()> {
     let current: Option<(Job, String)> = sqlx::query_as(
         "SELECT s.job, s.expression FROM maintenance.schedule AS s
          INNER JOIN
@@ -116,21 +116,21 @@ pub(super) async fn advance(conn: &mut PgConnection, id: i64, success: bool) -> 
     .fetch_optional(&mut *conn)
     .await?;
     if let Some((job, expression)) = current {
-        if success {
+        if status == Status::Failed {
+            sqlx::query(
+                "UPDATE maintenance.schedule SET retry_at = now() + interval '5 minutes'
+                 WHERE job = $1",
+            )
+            .bind(job)
+            .execute(&mut *conn)
+            .await?;
+        } else {
             let next = expression.parse::<Schedule>()?.next(Utc::now())?;
             sqlx::query(
                 "UPDATE maintenance.schedule SET next_run_at = $2, retry_at = NULL WHERE job = $1",
             )
             .bind(job)
             .bind(next)
-            .execute(&mut *conn)
-            .await?;
-        } else {
-            sqlx::query(
-                "UPDATE maintenance.schedule SET retry_at = now() + interval '5 minutes'
-                 WHERE job = $1",
-            )
-            .bind(job)
             .execute(&mut *conn)
             .await?;
         }

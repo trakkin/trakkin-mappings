@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use sqlx::postgres::PgPoolOptions;
 use tokio::time;
-use trakkin_mappings_maintenance::{Job, Lease, Queue, Worker};
+use trakkin_mappings_maintenance::{Job, Lease, Queue, Status, Worker};
 use trakkin_mappings_source::registry;
 
 pub async fn connect(url: &str) -> Result<Queue> {
@@ -43,7 +43,8 @@ async fn work(
                 })
                 .await
                 {
-                    Ok(()) => (),
+                    Ok(Some(())) => (),
+                    Ok(None) => eprintln!("Job {id} cancelled"),
                     Err(error) => eprintln!("Job {id} failed: {error:#}"),
                 }
                 continue;
@@ -58,9 +59,10 @@ async fn work(
 pub(crate) async fn perform<T: Send + 'static>(
     mut lease: Lease,
     work: impl FnOnce(Progress) -> Result<T> + Send + 'static,
-) -> Result<T> {
+) -> Result<Option<T>> {
     eprintln!("Starting {:?} job {}", lease.job, lease.id);
-    let progress = Progress::default();
+    let progress = Progress::new(lease.id);
+    let _guard = progress.cancel.clone().drop_guard();
     let tracker = progress.clone();
     let mut task = registry::blocking(move || work(tracker));
     let mut interval = time::interval(Duration::from_secs(1));
@@ -68,18 +70,27 @@ pub(crate) async fn perform<T: Send + 'static>(
         tokio::select! {
             result = &mut task => break result.context("Maintenance worker stopped").and_then(|result| result),
             _ = interval.tick() => {
-                if let Err(error) = lease.update(&progress.message()).await {
-                    let _ = task.await;
-                    return Err(error);
+                let message = progress.message();
+                match lease.update(&message).await {
+                    Ok(true) => progress.cancel.cancel(),
+                    Ok(false) => (),
+                    Err(error) => {
+                        progress.cancel.cancel();
+                        let _ = task.await;
+                        return Err(error);
+                    }
                 }
             }
         }
     };
-    let message = if result.is_err() {
+    let message = if result.is_err() && !progress.cancel.is_cancelled() {
         format!("See runner logs for job {}", lease.id)
     } else {
         progress.message()
     };
-    lease.finish(result.is_ok(), &message).await?;
-    result
+    let status = lease.finish(result.is_ok(), &message).await?;
+    if status == Status::Cancelled {
+        return Ok(None);
+    }
+    result.map(Some)
 }

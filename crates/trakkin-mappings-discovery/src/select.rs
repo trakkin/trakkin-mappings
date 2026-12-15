@@ -4,7 +4,8 @@ use std::{
     sync::Arc,
 };
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
+use tokio_util::sync::CancellationToken;
 use trakkin_mappings_corpus::Snapshot;
 use trakkin_mappings_language::{Digest, Interval, Meaning, NativeRef, Polarity, Relation};
 use trakkin_mappings_source::{
@@ -31,6 +32,7 @@ pub(crate) struct Context<'a> {
     pub catalog: &'a Catalog,
     pub snapshot: &'a Snapshot,
     pub progress: &'a (dyn Fn(Progress) + Sync),
+    pub cancel: &'a CancellationToken,
 }
 
 pub(crate) struct Discovered {
@@ -83,6 +85,11 @@ struct Bundle {
 }
 
 impl Context<'_> {
+    pub fn check(&self) -> Result<()> {
+        ensure!(!self.cancel.is_cancelled(), "Job cancelled");
+        Ok(())
+    }
+
     pub fn report(&self, stage: Stage, done: usize, total: Option<usize>) {
         (self.progress)(Progress {
             stage,
@@ -219,6 +226,7 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
         context.connections,
         batches,
         |reader, batch| {
+            context.check()?;
             let size = batch.len();
             let resolved = batch
                 .into_iter()

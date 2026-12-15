@@ -194,6 +194,7 @@ impl Command {
             }
             Action::Commit { corpus } => {
                 let options = Options {
+                    job: None,
                     rules: rules()?,
                     connections: self.connections,
                 };
@@ -217,7 +218,11 @@ pub(super) async fn propose(
     progress: worker::Progress,
     publisher: Option<&DiscoveryPublisher>,
 ) -> Result<Report> {
-    let options = Options { rules, connections };
+    let options = Options {
+        job: progress.discovery_job(),
+        rules,
+        connections,
+    };
     let progress = Reporter::track(Some(progress));
     if let Some(publisher) = publisher {
         return publisher.publish(&options, progress).await;

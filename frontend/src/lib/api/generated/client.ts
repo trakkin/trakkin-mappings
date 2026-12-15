@@ -519,6 +519,19 @@ export const Job = {
   discovery: "discovery",
 } as const;
 
+export type JobAction =
+  | {
+      action: "run";
+      csrf: string;
+      job: Job;
+      source?: string | null;
+    }
+  | {
+      action: "cancel";
+      csrf: string;
+      id: number;
+    };
+
 export type Origin = (typeof Origin)[keyof typeof Origin];
 
 export const Origin = {
@@ -533,6 +546,8 @@ export type Status = (typeof Status)[keyof typeof Status];
 export const Status = {
   queued: "queued",
   running: "running",
+  finalizing: "finalizing",
+  cancelling: "cancelling",
   cancelled: "cancelled",
   succeeded: "succeeded",
   failed: "failed",
@@ -645,12 +660,6 @@ export interface MappingPositions {
   next: string | null;
   rows: MappingPosition[];
   views: MappingPositionView[];
-}
-
-export interface NewJob {
-  csrf: string;
-  job: Job;
-  source?: string | null;
 }
 
 export interface Problem {
@@ -899,15 +908,15 @@ export const getJobs = async (
   });
 };
 
-export const getSubmitJobUrl = () => {
+export const getManageJobUrl = () => {
   return `/api/admin/jobs`;
 };
 
 /**
- * @summary Queue a maintenance job
+ * @summary Queue a maintenance job or request cancellation
  */
-export const submitJob = async (
-  newJob: NewJob,
+export const manageJob = async (
+  jobAction: JobAction,
   options?: Parameters<typeof generatedFetch>[1],
 ): Promise<AcceptedJob> => {
   const getHeaders = (h?: NonNullable<RequestInit["headers"]>): Record<string, string | readonly string[]> => {
@@ -924,11 +933,11 @@ export const submitJob = async (
     }
     return headers;
   };
-  return generatedFetch<AcceptedJob>(getSubmitJobUrl(), {
+  return generatedFetch<AcceptedJob>(getManageJobUrl(), {
     ...options,
     method: "POST",
     headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(newJob),
+    body: JSON.stringify(jobAction),
   });
 };
 
