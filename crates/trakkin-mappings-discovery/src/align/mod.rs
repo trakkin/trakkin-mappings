@@ -8,14 +8,19 @@ use std::{
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use trakkin_mappings_language::{Argument, Identifier, NativeRef, Relation};
+use serde_json::json;
+use trakkin_mappings_language::{
+    Argument, EvaluationBudget, Identifier, NativeRef, Relation, domain_digest, evaluate,
+    parse_record,
+};
 use trakkin_mappings_source::{
-    projection::{Checker, Shape, target_descriptor},
+    projection::{Checker, Finding, Shape, target_descriptor},
     storage::{Input, with_observation_batches},
 };
 
 use crate::{
     Stage,
+    cache::{Entry, Kind},
     catalog::{Catalog, Item},
     claim::{self, Claim},
     extent::{Extent, admits},
@@ -141,6 +146,25 @@ impl Job {
             catalog.rows[self.container].reference
         )
     }
+
+    fn key(&self, catalog: &Catalog) -> String {
+        let reference = |index: usize| catalog.rows[index].reference.as_str();
+        let work = match &self.work {
+            Work::Run { run, pooled } => json!({
+                "run": reference(*run),
+                "pooled": pooled.iter().map(|&i| reference(i)).collect::<Vec<_>>(),
+            }),
+            Work::Segments { left } => json!({ "segments": reference(*left) }),
+        };
+        let description = json!({
+            "work": work,
+            "container": reference(self.container),
+            "target": self.target.as_str(),
+            "tolerance": self.tolerance,
+            "related": self.related,
+        });
+        domain_digest("trakkin:alignment:v1", description.to_string().as_bytes()).to_string()
+    }
 }
 
 pub(crate) fn refine(
@@ -171,6 +195,7 @@ pub(crate) fn refine(
     };
     let mut placed = BTreeSet::new();
     let mut found = Vec::new();
+    let mut pending = Vec::new();
     let mut done = 0;
     with_observation_batches(
         context.url,
@@ -178,19 +203,46 @@ pub(crate) fn refine(
         jobs.chunks(16),
         |reader, batch| {
             context.check()?;
+            let keys = batch.iter().map(|job| job.key(catalog)).collect::<Vec<_>>();
+            let mut cached = context
+                .cache
+                .lookup::<Placement>(Kind::Alignment, keys.iter().cloned())?;
             let mut checker = Checker::new(reader).pinned(&catalog.pins);
             let mut outcomes = Vec::new();
-            for job in batch {
-                let mut placement = place(&mut checker, catalog, job);
-                if !catalog.pins.admits_all(&job.inputs(&checker, catalog)) {
-                    placement = Placement::changed(job.roots(catalog));
-                }
+            let mut fresh = Vec::new();
+            for (job, key) in batch.iter().zip(keys) {
+                let (placement, checked) = match cached.remove(&key) {
+                    Some(placement) => (placement, false),
+                    None => {
+                        let mut placement = place(&mut checker, catalog, job);
+                        let inputs = job.inputs(&checker, catalog);
+                        if !catalog.pins.admits_all(&inputs) {
+                            placement = Placement::changed(job.roots(catalog));
+                        }
+                        if placement.unavailable.is_empty()
+                            && placement.outcome != Outcome::Unavailable
+                        {
+                            fresh.push(Entry {
+                                kind: Kind::Alignment,
+                                key,
+                                inputs,
+                                value: serde_json::to_value(&placement)?,
+                            });
+                        }
+                        (placement, true)
+                    }
+                };
                 let emitted = emit(catalog, rule, &origins[job.origin], job, &placement);
+                if checked {
+                    for claim in &emitted {
+                        fresh.extend(verified(&mut checker, catalog, claim)?);
+                    }
+                }
                 outcomes.push((placement, emitted));
             }
-            Ok((batch, outcomes))
+            Ok((batch, outcomes, fresh))
         },
-        |(batch, outcomes)| {
+        |(batch, outcomes, mut fresh)| {
             for (job, (placement, emitted)) in batch.iter().zip(outcomes) {
                 refined
                     .alignment
@@ -205,11 +257,14 @@ pub(crate) fn refine(
                 }
                 found.extend(emitted);
             }
+            pending.append(&mut fresh);
+            context.cache.store(&mut pending, false)?;
             done += batch.len();
             context.report(Stage::Aligning, done, Some(total));
             Ok(())
         },
     )?;
+    context.cache.store(&mut pending, true)?;
     claims.extend(
         origins
             .into_iter()
@@ -378,6 +433,29 @@ fn coarser(row: &Item, target: &Identifier) -> Vec<Identifier> {
         })
         .cloned()
         .collect()
+}
+
+fn verified(
+    checker: &mut Checker<'_, '_>,
+    catalog: &Catalog,
+    claim: &Claim,
+) -> Result<Option<Entry>> {
+    let Ok(record) = parse_record(&claim.text(catalog), Default::default()) else {
+        return Ok(None);
+    };
+    let Ok(meaning) = evaluate(&record, &mut EvaluationBudget::default()) else {
+        return Ok(None);
+    };
+    let findings = checker.check(&record);
+    Ok(match checker.inputs(&record) {
+        Some(inputs) if !findings.iter().any(Finding::unavailable) => Some(Entry {
+            kind: Kind::Verification,
+            key: meaning.fingerprint().to_string(),
+            inputs,
+            value: serde_json::to_value(&findings)?,
+        }),
+        _ => None,
+    })
 }
 
 fn emit(
@@ -590,6 +668,7 @@ mod tests {
         let placement = Placement {
             outcome: Outcome::Aligned,
             segments: vec![Segment {
+                member: Some(0),
                 left: None,
                 right: "b://series/1 :: episode(order=\"official\", season=\"1\", episode=1..2)"
                     .into(),

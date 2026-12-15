@@ -94,6 +94,7 @@ pub(super) fn place_segments(
             let counterpart = counterparts.get(&key)?;
             let (translations, identities) = translate(units, counterpart, default);
             segments.push(Segment {
+                member: None,
                 left: Some(window(&other.root, target, units, false)?),
                 right: window(&timeline.root, target, counterpart, false)?,
                 units: units.len() as u64,
@@ -147,6 +148,7 @@ pub(super) fn place_segments(
             continue;
         };
         segments.push(Segment {
+            member: None,
             left: Some(left_text),
             right,
             units: units.len() as u64,

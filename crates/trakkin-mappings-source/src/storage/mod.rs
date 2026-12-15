@@ -67,7 +67,7 @@ pub struct Commit<'a, State = Value> {
     pub run_id: &'a str,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
 pub struct Input {
     pub source: String,
     pub key: String,

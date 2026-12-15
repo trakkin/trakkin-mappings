@@ -15,13 +15,14 @@ use trakkin_mappings_source::{
 
 use crate::{
     Accepted, Progress, Stage,
+    cache::{Cache, Entry, Kind},
     catalog::Catalog,
     claim::{self, Claim},
     extent::Extent,
     patch::Unavailable,
     rules::Tier,
     statement::owned,
-    verify::{Excluded, Mapping, Verification},
+    verify::{Excluded, Freshness, Mapping, Verification},
 };
 
 const BATCH: usize = 64;
@@ -29,6 +30,7 @@ const BATCH: usize = 64;
 pub(crate) struct Context<'a> {
     pub url: &'a str,
     pub connections: NonZeroUsize,
+    pub cache: &'a Cache,
     pub catalog: &'a Catalog,
     pub snapshot: &'a Snapshot,
     pub progress: &'a (dyn Fn(Progress) + Sync),
@@ -221,6 +223,7 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
     });
     let pins = &catalog.pins;
     let mut verified = 0;
+    let mut pending = Vec::new();
     with_observation_batches(
         context.url,
         context.connections,
@@ -237,19 +240,36 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
                     )
                 })
                 .collect::<Vec<_>>();
-            let mut checker = Checker::new(reader).pinned(pins);
-            checker.prefetch(
+            let mappings = || {
                 resolved
                     .iter()
                     .filter_map(|(_, mapping)| mapping.as_ref().ok())
+            };
+            let mut cached = context.cache.lookup::<Vec<Finding>>(
+                Kind::Verification,
+                mappings().map(|mapping| mapping.fingerprint.to_string()),
+            )?;
+            let mut checker = Checker::new(reader).pinned(pins);
+            checker.prefetch(
+                mappings()
+                    .filter(|mapping| !cached.contains_key(&mapping.fingerprint.to_string()))
                     .map(|mapping| &mapping.record),
             )?;
             let checked = resolved
                 .into_iter()
                 .map(|(bundle, mapping)| {
                     let checked = mapping.map(|mapping| {
+                        if let Some(findings) = cached.remove(&mapping.fingerprint.to_string()) {
+                            return (mapping, findings, Freshness::Cached);
+                        }
                         let findings = checker.check(&mapping.record);
-                        (mapping, findings)
+                        let freshness = match checker.inputs(&mapping.record) {
+                            Some(inputs) if !findings.iter().any(Finding::unavailable) => {
+                                Freshness::Fresh(inputs)
+                            }
+                            _ => Freshness::Uncacheable,
+                        };
+                        (mapping, findings, freshness)
                     });
                     (bundle, checked)
                 })
@@ -260,14 +280,29 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
             for (bundle, result) in results {
                 let member = match result {
                     Err(excluded) => Err(excluded),
-                    Ok((mapping, findings)) => {
-                        if checked.insert(mapping.fingerprint.clone()) {
-                            selection.verified.record(&mapping.id, &findings);
+                    Ok((mapping, findings, freshness)) => {
+                        let first = checked.insert(mapping.fingerprint.clone());
+                        if first {
+                            selection.verified.record(
+                                &mapping.id,
+                                &findings,
+                                freshness == Freshness::Cached,
+                            );
                             for finding in findings.iter().filter(|finding| finding.unavailable()) {
                                 selection
                                     .unavailable
                                     .structure(finding.reference.clone(), finding.target.clone());
                             }
+                        }
+                        if let Freshness::Fresh(inputs) = freshness
+                            && first
+                        {
+                            pending.push(Entry {
+                                kind: Kind::Verification,
+                                key: mapping.fingerprint.to_string(),
+                                inputs,
+                                value: serde_json::to_value(&findings)?,
+                            });
                         }
                         if findings.iter().all(Finding::informational) {
                             Ok(mapping)
@@ -278,12 +313,14 @@ pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Select
                 };
                 admission.offer(&mut selection, catalog, bundle, member);
             }
+            context.cache.store(&mut pending, false)?;
             verified += size;
             context.report(Stage::Verifying, verified, Some(total));
             Ok(())
         },
     )?;
     admission.flush(&mut selection, catalog);
+    context.cache.store(&mut pending, true)?;
     Ok(selection)
 }
 

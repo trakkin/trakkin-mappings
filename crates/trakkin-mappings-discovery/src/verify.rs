@@ -11,7 +11,7 @@ use trakkin_mappings_language::{
 };
 use trakkin_mappings_source::{
     projection::{Checker, Finding, FindingKind},
-    storage::with_observation_batches,
+    storage::{Input, with_observation_batches},
 };
 
 use crate::{catalog::Catalog, claim::Claim, statement::owned};
@@ -19,6 +19,7 @@ use crate::{catalog::Catalog, claim::Claim, statement::owned};
 #[derive(Clone, Default, serde::Deserialize, Serialize)]
 pub struct Verification {
     pub checked: usize,
+    pub cached: usize,
     pub with_findings: usize,
     pub errors: usize,
     pub findings: BTreeMap<FindingKind, usize>,
@@ -39,9 +40,17 @@ pub(crate) enum Excluded {
     Conflict,
 }
 
+#[derive(Eq, PartialEq)]
+pub(crate) enum Freshness {
+    Cached,
+    Fresh(Vec<Input>),
+    Uncacheable,
+}
+
 impl Verification {
-    pub(crate) fn record(&mut self, id: &Digest, findings: &[Finding]) {
+    pub(crate) fn record(&mut self, id: &Digest, findings: &[Finding], cached: bool) {
         self.checked += 1;
+        self.cached += usize::from(cached);
         if findings.is_empty() {
             return;
         }
@@ -82,7 +91,7 @@ pub fn verify(
         },
         |checked| {
             for (id, findings) in checked {
-                report.record(id, &findings);
+                report.record(id, &findings, false);
             }
             Ok(())
         },

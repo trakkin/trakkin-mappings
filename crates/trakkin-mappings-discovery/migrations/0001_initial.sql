@@ -60,3 +60,15 @@ CREATE TABLE discovery.proposal_history (
     previous JSONB NOT NULL,
     PRIMARY KEY (id, retired_by)
 );
+
+CREATE TABLE discovery.cache (
+    kind TEXT NOT NULL,
+    key TEXT COLLATE "C" NOT NULL,
+    engine TEXT COLLATE "C" NOT NULL,
+    inputs JSONB NOT NULL,
+    value JSONB NOT NULL,
+    used_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (kind, key)
+);
+
+CREATE INDEX cache_age ON discovery.cache (used_at);

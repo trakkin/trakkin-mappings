@@ -4,7 +4,7 @@ use trakkin_mappings_language::{Digest, domain_digest};
 use trakkin_mappings_source::{registry::definition, storage::Pins};
 
 // Bump this when discovery would propose something different from the same rules and records.
-// Open suggestions from the old behavior are then thrown away.
+// Open suggestions and cached evidence from the old behavior are then thrown away.
 pub(crate) const DISCOVERY_REVISION: i32 = 1;
 
 pub(crate) struct Engine {

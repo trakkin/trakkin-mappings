@@ -92,6 +92,16 @@ impl<'a, 'snapshot> Checker<'a, 'snapshot> {
         self
     }
 
+    pub fn inputs(&self, record: &Record) -> Option<Vec<Input>> {
+        let mut inputs = Vec::new();
+        for selection in record.statement().selections() {
+            inputs.extend(self.selection_inputs(selection)?);
+        }
+        inputs.sort_unstable();
+        inputs.dedup();
+        Some(inputs)
+    }
+
     fn selection_inputs(&self, selection: &Selection) -> Option<Vec<Input>> {
         let target = selection.selector.as_ref().map(|selector| &selector.target);
         self.structure_inputs(&selection.root, target)

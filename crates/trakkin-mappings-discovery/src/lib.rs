@@ -1,4 +1,5 @@
 mod align;
+mod cache;
 mod catalog;
 mod claim;
 mod evaluate;

@@ -230,6 +230,10 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     );
     assert!(pending["deferred"].as_u64().unwrap() > 0);
     execute("UPDATE ingestion.acquisitions SET pending=false WHERE root='tv:4'");
+    assert_eq!(
+        pending["verified"]["cached"],
+        pending["verified"]["checked"]
+    );
     let indexed = cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     assert_eq!(indexed["revision"], applied["commit"]);
     let evaluation = cli(&["discovery", "evaluate"]);

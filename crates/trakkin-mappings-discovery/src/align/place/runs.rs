@@ -151,6 +151,7 @@ pub(super) fn place_runs(
                     open,
                 );
                 segments.push(Segment {
+                    member: Some(member),
                     left: None,
                     right,
                     units: run.units.len() as u64,

@@ -9,6 +9,7 @@ use trakkin_mappings_language::Identifier;
 
 use crate::{
     align::{self, Alignment},
+    cache::Cache,
     catalog::Catalog,
     extent::Extent,
     history, install, pairs,
@@ -184,6 +185,7 @@ pub async fn run(
         result = matching => result?,
     };
     let engine = Engine::for_pins(&catalog.pins);
+    let cache = Cache::open(pool, catalog.pins.clone(), engine.fingerprint.clone()).await?;
     let url = url.to_owned();
     let rules = options.rules.clone();
     let connections = options.connections;
@@ -192,6 +194,7 @@ pub async fn run(
         let context = Context {
             url: &url,
             connections,
+            cache: &cache,
             catalog: &catalog,
             snapshot: &snapshot,
             progress: &*progress,

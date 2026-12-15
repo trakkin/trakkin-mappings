@@ -387,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn pins_reject_later_changes_to_a_record_or_its_members() {
+    fn verification_inputs_cover_members_and_pins_reject_later_changes() {
         use crate::projection::Checker;
         let database = Database::start();
         let url = database.url.as_str();
@@ -419,6 +419,44 @@ mod tests {
             Default::default(),
         )
         .unwrap();
+        let inputs = || {
+            with_observations(url, |reader| {
+                let mut checker = Checker::new(reader);
+                checker.prefetch([&record])?;
+                assert!(checker.check(&record).is_empty());
+                Ok(checker
+                    .inputs(&record)
+                    .unwrap()
+                    .into_iter()
+                    .map(|input| (input.key, input.revision))
+                    .collect::<Vec<_>>())
+            })
+            .unwrap()
+        };
+        let before = inputs();
+        assert_eq!(
+            before
+                .iter()
+                .map(|(key, _)| key.as_str())
+                .collect::<Vec<_>>(),
+            ["item:1", "part:2"]
+        );
+
+        commit(
+            &mut writer,
+            vec![("part:2", season("2025-01-15"), json!({"parent":"item:1"}))],
+        );
+        let after = inputs();
+        assert_ne!(after[1], before[1]);
+        assert_eq!(after[0], before[0]);
+
+        commit(
+            &mut writer,
+            vec![("item:1", show("Show"), json!({"annotated": true}))],
+        );
+        let annotated = inputs();
+        assert_eq!(annotated[1], after[1]);
+        assert_ne!(annotated[0], after[0]);
 
         commit(&mut writer, vec![("item:1", show("Renamed"), json!({}))]);
         index_native(url, source).unwrap();

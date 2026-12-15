@@ -50,7 +50,9 @@ pub(super) fn verify(
 
     let parallel = propose(4);
     assert_eq!(parallel.items, report.items);
+    assert_eq!(parallel.verified.cached, parallel.verified.checked);
     assert_eq!(parallel.add, report.add);
     assert_eq!(original_queue, versions(url));
     assert_eq!(report.digest, parallel.digest);
+    assert_eq!(report.verified.cached, report.verified.checked);
 }

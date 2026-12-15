@@ -3,6 +3,7 @@ mod runs;
 mod segments;
 mod spread;
 
+use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{Identifier, NativeRef};
 use trakkin_mappings_source::projection::{
     Checker, Structure, TargetDescriptor, Unit, target_descriptor,
@@ -12,7 +13,9 @@ use self::{runs::place_runs, segments::place_segments};
 use super::{Job, Outcome, Work};
 use crate::catalog::{Catalog, Item};
 
+#[derive(Deserialize, Serialize)]
 pub(super) struct Segment {
+    pub(super) member: Option<usize>,
     pub(super) left: Option<String>,
     pub(super) right: String,
     pub(super) units: u64,
@@ -35,12 +38,13 @@ pub(super) struct Level {
     pub(super) coarse: Vec<Structure>,
 }
 
-#[derive(Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
 pub(super) struct Translation {
     pub(super) left: String,
     pub(super) right: String,
 }
 
+#[derive(Deserialize, Serialize)]
 pub(super) struct Placement {
     pub(super) outcome: Outcome,
     pub(super) segments: Vec<Segment>,
