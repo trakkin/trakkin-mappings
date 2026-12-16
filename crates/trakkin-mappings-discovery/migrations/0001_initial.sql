@@ -72,3 +72,19 @@ CREATE TABLE discovery.cache (
 );
 
 CREATE INDEX cache_age ON discovery.cache (used_at);
+
+CREATE TABLE discovery.identifier_checkpoint (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    identity TEXT NOT NULL,
+    revisions JSONB NOT NULL
+);
+
+CREATE TABLE discovery.identifier_pair (
+    bucket TEXT COLLATE "C" NOT NULL,
+    left_ref TEXT COLLATE "C" NOT NULL,
+    right_ref TEXT COLLATE "C" NOT NULL,
+    fields TEXT [] NOT NULL
+);
+
+CREATE INDEX identifier_bucket ON discovery.identifier_pair (bucket);
+CREATE INDEX identifier_left ON discovery.identifier_pair (left_ref);

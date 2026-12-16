@@ -235,6 +235,7 @@ CREATE TABLE ingestion.verification (
 
 CREATE TABLE ingestion.projection_cursor (
     source text PRIMARY KEY REFERENCES ingestion.sources (source),
+    generation uuid NOT NULL DEFAULT gen_random_uuid(),
     fingerprint text NOT NULL,
     revision bigint NOT NULL DEFAULT 0,
     key text,
@@ -402,6 +403,16 @@ CREATE TABLE ingestion.item_link (
 );
 
 CREATE INDEX item_link_reference ON ingestion.item_link (reference);
+
+CREATE TABLE ingestion.removed_identifier (
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    reference text COLLATE "C" NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    PRIMARY KEY (source, reference)
+);
+
+CREATE INDEX removed_identifier_revision
+ON ingestion.removed_identifier (source, revision);
 
 CREATE TABLE ingestion.item_relation (
     source text NOT NULL,

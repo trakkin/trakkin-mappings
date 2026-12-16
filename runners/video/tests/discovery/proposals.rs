@@ -45,10 +45,13 @@ pub(super) fn verify(
 
     let report = propose(1);
     let original_queue = versions(url);
+    assert!(report.identifiers_rebuilt);
     assert!(report.commit.is_none());
     assert_eq!(report.add, original_queue.len());
 
     let parallel = propose(4);
+    assert!(!parallel.identifiers_rebuilt);
+    assert_eq!(parallel.identifier_pairs_refreshed, Some(0));
     assert_eq!(parallel.items, report.items);
     assert_eq!(parallel.verified.cached, parallel.verified.checked);
     assert_eq!(parallel.add, report.add);

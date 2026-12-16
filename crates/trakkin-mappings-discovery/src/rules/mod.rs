@@ -73,6 +73,7 @@ pub struct Example {
 }
 
 pub struct RuleSet {
+    pub rebuild: bool,
     pub as_of: chrono::NaiveDate,
     pub date_match_tags: Vec<Identifier>,
     pub rules: Vec<Arc<Rule>>,
@@ -253,6 +254,7 @@ impl RuleSet {
             None => Vec::new(),
         };
         Ok(Self {
+            rebuild: false,
             as_of: chrono::Utc::now().date_naive(),
             date_match_tags: registry.date_match_tags,
             rules,

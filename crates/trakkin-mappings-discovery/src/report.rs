@@ -37,6 +37,10 @@ pub struct Report {
     pub commit: Option<String>,
     pub digest: Digest,
     pub items: usize,
+    #[serde(default)]
+    pub identifier_pairs_refreshed: Option<u64>,
+    #[serde(default)]
+    pub identifiers_rebuilt: bool,
     pub add: usize,
     pub replace: usize,
     pub withdraw: usize,
@@ -120,6 +124,8 @@ impl Report {
                 published.join("\n").as_bytes(),
             ),
             items: catalog.rows.len(),
+            identifier_pairs_refreshed: None,
+            identifiers_rebuilt: false,
             add: count(|edit| matches!(edit, Edit::Add { .. })),
             replace: count(|edit| matches!(edit, Edit::Replace { .. })),
             withdraw: count(|edit| matches!(edit, Edit::Remove { .. })),

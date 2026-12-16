@@ -87,6 +87,10 @@ impl PostgresStore {
                 )?;
             }
             tx.execute(
+                "DELETE FROM ingestion.removed_identifier WHERE source=$1 AND revision<=$2",
+                &[source, &next],
+            )?;
+            tx.execute(
                 "UPDATE ingestion.sources SET history_floor=$2 WHERE source=$1",
                 &[source, &next],
             )?;

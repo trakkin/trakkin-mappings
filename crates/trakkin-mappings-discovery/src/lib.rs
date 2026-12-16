@@ -5,6 +5,7 @@ mod claim;
 mod evaluate;
 mod extent;
 mod history;
+mod identifiers;
 mod pairs;
 mod patch;
 pub mod proposals;

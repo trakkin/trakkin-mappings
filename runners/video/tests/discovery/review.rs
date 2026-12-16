@@ -97,7 +97,7 @@ fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
         let previous = web.page("/contribute", &[]).await;
         assert!(!previous["selectable"].as_array().unwrap().is_empty());
         let mut lock = pool.begin().await.unwrap();
-        sqlx::query("LOCK TABLE ingestion.item IN ACCESS EXCLUSIVE MODE")
+        sqlx::query("LOCK TABLE discovery.identifier_pair IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *lock)
             .await
             .unwrap();
@@ -110,7 +110,7 @@ fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
             sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(
                      SELECT 1 FROM pg_locks
-                     WHERE relation = 'ingestion.item'::regclass AND NOT granted
+                     WHERE relation = 'discovery.identifier_pair'::regclass AND NOT granted
                  )",
             )
             .fetch_one(&pool)

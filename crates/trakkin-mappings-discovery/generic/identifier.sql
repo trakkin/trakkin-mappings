@@ -1,4 +1,5 @@
 SELECT
+    link.reference AS bucket,
     item.reference AS left_ref,
     link.reference AS right_ref,
     ARRAY[link.field] AS fields,
@@ -12,6 +13,7 @@ WHERE item.media_class = cited.media_class
 UNION ALL
 
 SELECT
+    left_link.reference AS bucket,
     a.reference AS left_ref,
     b.reference AS right_ref,
     ARRAY[split_part(left_link.reference, '://', 1)] AS fields,

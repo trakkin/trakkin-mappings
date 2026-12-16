@@ -57,6 +57,7 @@ pub struct JobControl {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Stage {
+    Refreshing,
     Loading,
     Matching,
     Aligning,
@@ -136,6 +137,7 @@ impl fmt::Display for Progress {
 impl fmt::Display for Stage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Refreshing => "Refreshing identifiers",
             Self::Loading => "Loading source records",
             Self::Matching => "Matching records",
             Self::Aligning => "Aligning structures",
@@ -173,10 +175,26 @@ pub async fn run(
     let (mut conn, pid) = lock_publication(pool).await?;
     let run = history::begin(&mut conn, sink, &options.rules).await?;
     let matching = async {
+        let identifiers = crate::identifiers::refresh(
+            &mut conn,
+            &namespaces(&snapshot),
+            &classes(&snapshot),
+            &options.rules,
+            &*progress,
+        )
+        .await?;
         progress(Progress::stage(Stage::Loading));
-        find(&mut conn, &snapshot, &options.rules, &*progress).await
+        let (catalog, runs) = find(
+            &mut conn,
+            &snapshot,
+            &options.rules,
+            identifiers.as_ref(),
+            &*progress,
+        )
+        .await?;
+        Ok::<_, anyhow::Error>((identifiers, catalog, runs))
     };
-    let (catalog, runs) = tokio::select! {
+    let (identifiers, catalog, runs) = tokio::select! {
         biased;
         () = cancel.cancelled() => {
             sqlx::query("SELECT pg_cancel_backend($1)").bind(pid).execute(pool).await?;
@@ -237,6 +255,10 @@ pub async fn run(
         patch: &patch,
     };
     let mut report = Report::new(outcome, &options.rules, &snapshot, &catalog);
+    if let Some(checkpoint) = identifiers {
+        report.identifier_pairs_refreshed = Some(checkpoint.refreshed);
+        report.identifiers_rebuilt = checkpoint.rebuilt;
+    }
     report.record(decisions.changes);
     if let Some(corpus) = corpus {
         let candidate =
@@ -306,7 +328,7 @@ pub async fn check_rules(
     progress: impl Fn(Progress) + Send + Sync,
 ) -> Result<RuleCheck> {
     let mut conn = pool.acquire().await?;
-    let (catalog, runs) = find(&mut conn, snapshot, ruleset, &progress).await?;
+    let (catalog, runs) = find(&mut conn, snapshot, ruleset, None, &progress).await?;
     Ok(RuleCheck {
         items: catalog.rows.len(),
         rules: runs
@@ -337,7 +359,7 @@ pub async fn calibrate(
     let catalog =
         Catalog::load(&mut tx, &namespaces(snapshot), &classes(snapshot), &|_| {}).await?;
     engine::prepare(&mut tx, ruleset, &catalog).await?;
-    let rows = engine::fetch(&mut tx, rule, &catalog)
+    let rows = engine::fetch(&mut tx, rule, &catalog, false)
         .await?
         .into_iter()
         .map(|(pair, features)| (pair, features.unwrap_or_default()))
@@ -394,13 +416,18 @@ async fn find(
     conn: &mut PgConnection,
     snapshot: &Snapshot,
     ruleset: &RuleSet,
+    identifiers: Option<&crate::identifiers::Checkpoint>,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<(Catalog, Vec<RuleRun>)> {
     let mut tx = snapshot_transaction(conn).await?;
     let sources = namespaces(snapshot);
     let classes = classes(snapshot);
     let catalog = Catalog::load(&mut tx, &sources, &classes, progress).await?;
-    let runs = engine::run_rules(&mut tx, ruleset, &catalog, progress).await?;
+    let cached = match identifiers {
+        Some(checkpoint) => checkpoint.valid(&mut tx, &catalog).await?,
+        None => false,
+    };
+    let runs = engine::run_rules(&mut tx, ruleset, &catalog, cached, progress).await?;
     tx.commit().await?;
     Ok((catalog, runs))
 }

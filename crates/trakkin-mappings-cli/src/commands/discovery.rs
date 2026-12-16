@@ -51,6 +51,12 @@ pub struct Command {
         help = "Evaluation date (YYYY-MM-DD); defaults to today's UTC date"
     )]
     as_of: Option<chrono::NaiveDate>,
+    #[arg(
+        long,
+        global = true,
+        help = "Rebuild identifier links from all projected records instead of refreshing changed ones"
+    )]
+    full: bool,
     #[command(subcommand)]
     action: Action,
 }
@@ -120,6 +126,7 @@ impl Command {
                 "Select trusted discovery software using --rules or TRAKKIN_MAPPINGS_RULES",
             )?;
             let mut set = RuleSet::load(path)?;
+            set.rebuild = self.full;
             if let Some(date) = self.as_of {
                 set.as_of = date;
             }

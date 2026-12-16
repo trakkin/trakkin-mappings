@@ -12,9 +12,9 @@ use trakkin_mappings_language::{Argument, Identifier, NativeRef};
 use super::{Rule, RuleSet, Score, Tier, score};
 use crate::{Progress, Stage, catalog::Catalog};
 
-const MAX_ROWS: usize = 5_000_000;
+pub(crate) const MAX_ROWS: usize = 5_000_000;
 const RULE_WORK_MEMORY: &str = "64MB";
-const SCOPE: &str = include_str!("scope.cte");
+pub(crate) const SCOPE: &str = include_str!("scope.cte");
 
 #[derive(Clone)]
 pub struct Pair {
@@ -37,6 +37,7 @@ pub(crate) async fn run_rules(
     conn: &mut PgConnection,
     ruleset: &RuleSet,
     catalog: &Catalog,
+    cached_identifiers: bool,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<Vec<RuleRun>> {
     prepare(conn, ruleset, catalog).await?;
@@ -54,7 +55,7 @@ pub(crate) async fn run_rules(
             done: runs.len(),
             total: Some(total),
         });
-        runs.push(run_rule(conn, rule.clone(), catalog).await?);
+        runs.push(run_rule(conn, rule.clone(), catalog, cached_identifiers).await?);
     }
     set_local(conn, "statement_timeout", "0").await?;
     Ok(runs)
@@ -75,7 +76,7 @@ pub(crate) async fn prepare(
     set_scope(conn, &catalog.pins, &catalog.classes).await
 }
 
-async fn set_scope(
+pub(crate) async fn set_scope(
     conn: &mut PgConnection,
     pins: &trakkin_mappings_source::storage::Pins,
     classes: &[String],
@@ -97,7 +98,7 @@ async fn set_scope(
     Ok(())
 }
 
-async fn set_timeout(conn: &mut PgConnection, rule: &Rule) -> Result<()> {
+pub(crate) async fn set_timeout(conn: &mut PgConnection, rule: &Rule) -> Result<()> {
     set_local(
         conn,
         "statement_timeout",
@@ -106,7 +107,7 @@ async fn set_timeout(conn: &mut PgConnection, rule: &Rule) -> Result<()> {
     .await
 }
 
-async fn set_local(conn: &mut PgConnection, name: &str, value: &str) -> Result<()> {
+pub(crate) async fn set_local(conn: &mut PgConnection, name: &str, value: &str) -> Result<()> {
     sqlx::query("SELECT set_config($1, $2, true) AS setting")
         .bind(name)
         .bind(value)
@@ -115,9 +116,14 @@ async fn set_local(conn: &mut PgConnection, name: &str, value: &str) -> Result<(
     Ok(())
 }
 
-async fn run_rule(conn: &mut PgConnection, rule: Arc<Rule>, catalog: &Catalog) -> Result<RuleRun> {
+async fn run_rule(
+    conn: &mut PgConnection,
+    rule: Arc<Rule>,
+    catalog: &Catalog,
+    cached_identifiers: bool,
+) -> Result<RuleRun> {
     let started = Instant::now();
-    let rows = fetch(conn, &rule, catalog).await?;
+    let rows = fetch(conn, &rule, catalog, cached_identifiers).await?;
     let pairs = match &rule.score {
         Some(score) => {
             let rows = rows
@@ -139,6 +145,7 @@ pub(crate) async fn fetch(
     conn: &mut PgConnection,
     rule: &Rule,
     catalog: &Catalog,
+    cached_identifiers: bool,
 ) -> Result<Vec<Fetched>> {
     set_timeout(conn, rule).await?;
     let (tier, features) = if rule.score.is_some() {
@@ -151,7 +158,11 @@ pub(crate) async fn fetch(
     } else {
         "DISTINCT ON (a, b)"
     };
-    let sql = rule.query().expect("only queried rules are fetched");
+    let sql = if cached_identifiers && crate::identifiers::builtin(rule) {
+        crate::identifiers::CACHED
+    } else {
+        rule.query().expect("only queried rules are fetched")
+    };
     let query = format!(
         "WITH {SCOPE}, rule AS ({sql})
          SELECT {distinct} a, b, fields, tier, features

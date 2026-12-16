@@ -98,6 +98,7 @@ mod tests {
             reason: None,
         };
         let ruleset = RuleSet {
+            rebuild: false,
             as_of: chrono::NaiveDate::default(),
             date_match_tags: Vec::new(),
             rules: runs.iter().map(|run| run.rule.clone()).collect(),

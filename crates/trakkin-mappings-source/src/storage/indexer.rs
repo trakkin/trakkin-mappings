@@ -129,7 +129,11 @@ fn project_through(
     let changed = cursor.get::<&str, _>(2) != fingerprint;
     let rebuilding = changed || cursor.get::<bool, _>(3);
     let (after_revision, after_key): (i64, Option<String>) = if changed {
-        transaction.execute("UPDATE ingestion.projection_cursor SET fingerprint=$2,revision=0,key=NULL,rebuilding=true WHERE source=$1",&[&source,&fingerprint])?;
+        transaction.execute(
+            "DELETE FROM ingestion.removed_identifier WHERE source=$1",
+            &[&source],
+        )?;
+        transaction.execute("UPDATE ingestion.projection_cursor SET fingerprint=$2,revision=0,key=NULL,rebuilding=true,generation=gen_random_uuid() WHERE source=$1",&[&source,&fingerprint])?;
         (0, None)
     } else {
         (cursor.get(0), cursor.get(1))
@@ -297,6 +301,19 @@ fn store_items(
         }
     }
     if !stale.is_empty() {
+        transaction.execute(
+            "WITH old AS (
+                 SELECT key, reference FROM ingestion.item WHERE source=$1 AND key=ANY($2)
+                 UNION ALL
+                 SELECT key, reference FROM ingestion.item_link WHERE source=$1 AND key=ANY($2)
+             )
+             INSERT INTO ingestion.removed_identifier (source, reference, revision)
+             SELECT $1, old.reference, max(p.revision)
+             FROM old JOIN ingestion.native_projection p ON p.source=$1 AND p.key=old.key
+             GROUP BY old.reference
+             ON CONFLICT (source, reference) DO UPDATE SET revision=excluded.revision",
+            &[&source, &stale],
+        )?;
         transaction.execute(
             "DELETE FROM ingestion.item WHERE source=$1 AND key=ANY($2)",
             &[&source, &stale],
