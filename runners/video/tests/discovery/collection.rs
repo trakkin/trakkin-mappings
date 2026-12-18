@@ -574,6 +574,9 @@ WHERE report IS NOT NULL
     let retained = proposals::versions(url);
     let again = strict_commit();
     assert_eq!(after["digest"], again["digest"]);
+    assert_eq!(again["incremental"], true);
+    assert_eq!(again["items"], 0);
+    assert_eq!(again["changes"], json!([]));
     assert_eq!(retained, proposals::versions(url));
     assert!(
         !after["changes"]

@@ -371,7 +371,16 @@ pub(crate) async fn store(
     run: &str,
     staged: &[serde_json::Value],
 ) -> Result<()> {
-    replace(conn, base, run, staged).await?;
+    let affected: Option<Vec<String>> =
+        sqlx::query_scalar("SELECT affected FROM discovery.run WHERE id = $1")
+            .bind(run)
+            .fetch_one(&mut *conn)
+            .await?;
+    if affected.as_ref().is_none_or(|roots| !roots.is_empty()) {
+        replace(conn, base, run, staged, affected.as_deref()).await?;
+    } else {
+        anyhow::ensure!(staged.is_empty(), "Proposals outside discovery workset");
+    }
     sqlx::query(
         "INSERT INTO discovery.queue (base, run) VALUES ($1, $2)
          ON CONFLICT (singleton) DO UPDATE SET base = excluded.base, run = excluded.run",
@@ -388,6 +397,7 @@ async fn replace(
     base: &str,
     run: &str,
     staged: &[serde_json::Value],
+    affected: Option<&[String]>,
 ) -> Result<()> {
     sqlx::query(
         "CREATE TEMPORARY TABLE next_proposals (
@@ -447,7 +457,9 @@ async fn replace(
     sqlx::query(
         "WITH retired AS (
              DELETE FROM discovery.proposal p
-             WHERE NOT EXISTS (
+             WHERE (
+                 $2::text[] IS NULL OR p.root = ANY($2)
+                 OR p.counterpart = ANY($2)) AND NOT EXISTS (
                  SELECT 1
                  FROM next_proposals n
                  WHERE n.id = p.id AND n.version = p.version
@@ -458,6 +470,7 @@ async fn replace(
          SELECT id, $1 AS retired_by, TO_JSONB(retired) AS previous FROM retired",
     )
     .bind(run)
+    .bind(affected)
     .execute(&mut *conn)
     .await?;
     sqlx::query(
@@ -466,8 +479,10 @@ async fn replace(
     )
     .execute(&mut *conn)
     .await?;
-    sqlx::query("ANALYZE discovery.proposal")
-        .execute(conn)
-        .await?;
+    if affected.is_none() {
+        sqlx::query("ANALYZE discovery.proposal")
+            .execute(conn)
+            .await?;
+    }
     Ok(())
 }

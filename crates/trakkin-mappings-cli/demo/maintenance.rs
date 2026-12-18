@@ -131,8 +131,8 @@ impl Catalog {
             report.add, report.replace, report.withdraw
         ));
         eprintln!(
-            "{} indexed, {} records, {} additions",
-            status.assertion_count, report.items, report.add
+            "{} indexed, {} records, {} additions, incremental: {}",
+            status.assertion_count, report.items, report.add, report.incremental
         );
         Ok(())
     }

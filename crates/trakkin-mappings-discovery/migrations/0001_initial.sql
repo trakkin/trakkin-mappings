@@ -11,6 +11,7 @@ CREATE TABLE discovery.run (
     discovery_revision INTEGER NOT NULL,
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     finished_at TIMESTAMPTZ,
+    affected TEXT [],
     report JSONB,
     projections JSONB GENERATED ALWAYS AS (report -> 'projections') STORED
 );
@@ -72,6 +73,38 @@ CREATE TABLE discovery.cache (
 );
 
 CREATE INDEX cache_age ON discovery.cache (used_at);
+
+CREATE TABLE discovery.selection_checkpoint (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    identity TEXT NOT NULL,
+    revisions JSONB NOT NULL,
+    recheck TEXT [] NOT NULL,
+    as_of DATE NOT NULL,
+    run TEXT NOT NULL REFERENCES discovery.run (id)
+);
+
+CREATE TABLE discovery.selected (
+    id TEXT COLLATE "C" PRIMARY KEY,
+    bundle TEXT NOT NULL,
+    bucket TEXT GENERATED ALWAYS AS (substr(id, 8, 3)) STORED,
+    label TEXT NOT NULL,
+    roots TEXT [] NOT NULL,
+    tier TEXT NOT NULL,
+    statement TEXT NOT NULL
+);
+
+CREATE INDEX selected_roots ON discovery.selected USING gin (roots);
+CREATE INDEX selected_bundle ON discovery.selected (bundle);
+CREATE INDEX selected_bucket ON discovery.selected (bucket);
+CREATE INDEX selected_samples ON discovery.selected (label, id);
+
+CREATE TABLE discovery.selection_summary (
+    bucket TEXT NOT NULL,
+    label TEXT NOT NULL,
+    total BIGINT NOT NULL,
+    digest TEXT NOT NULL,
+    PRIMARY KEY (bucket, label)
+);
 
 CREATE TABLE discovery.identifier_checkpoint (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),

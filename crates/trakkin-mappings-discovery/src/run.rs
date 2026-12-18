@@ -189,6 +189,7 @@ pub async fn run(
             &snapshot,
             &options.rules,
             identifiers.as_ref(),
+            Some(sink),
             &*progress,
         )
         .await?;
@@ -222,18 +223,28 @@ pub async fn run(
         Ok::<_, anyhow::Error>((catalog, snapshot, discovered))
     })
     .await??;
-    let (selection, rules, alignment) = discovered;
+    let (mut selection, rules, alignment) = discovered;
     options.begin_finalization(pool).await?;
     notify(Progress::stage(Stage::Staging));
     let mut tx = conn.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
         .await?;
-    let fresh = crate::catalog::pins(&mut tx, &namespaces(&snapshot)).await?;
-    ensure!(
-        fresh == catalog.pins,
-        "Projection advanced during selection; recompute discovery"
-    );
+    let selection_digest = if let Some(work) = &catalog.workset {
+        work.validate(&mut tx, &snapshot, &namespaces(&snapshot), &options.rules)
+            .await?;
+        Some(work.reconcile(&mut tx, &run, &mut selection).await?)
+    } else {
+        let fresh = crate::catalog::pins(&mut tx, &namespaces(&snapshot)).await?;
+        ensure!(
+            fresh == catalog.pins,
+            "Projection advanced during selection; recompute discovery"
+        );
+        sqlx::query("DELETE FROM discovery.selection_checkpoint")
+            .execute(&mut *tx)
+            .await?;
+        None
+    };
     let decisions = patch::decisions(
         &mut tx,
         &selection.mappings,
@@ -243,6 +254,16 @@ pub async fn run(
         commit,
     )
     .await?;
+    if let Some(work) = &catalog.workset {
+        work.checkpoint(
+            &mut tx,
+            &run,
+            &options.rules,
+            &selection,
+            &decisions.recheck,
+        )
+        .await?;
+    }
     let rows = proposals::stage(&mut tx, &decisions.proposals, catalog.pins.revisions()).await?;
     tx.commit().await?;
     let patch = decisions.patch;
@@ -252,6 +273,7 @@ pub async fn run(
         rules,
         alignment,
         selection: &selection,
+        selection_digest,
         patch: &patch,
     };
     let mut report = Report::new(outcome, &options.rules, &snapshot, &catalog);
@@ -328,7 +350,7 @@ pub async fn check_rules(
     progress: impl Fn(Progress) + Send + Sync,
 ) -> Result<RuleCheck> {
     let mut conn = pool.acquire().await?;
-    let (catalog, runs) = find(&mut conn, snapshot, ruleset, None, &progress).await?;
+    let (catalog, runs) = find(&mut conn, snapshot, ruleset, None, None, &progress).await?;
     Ok(RuleCheck {
         items: catalog.rows.len(),
         rules: runs
@@ -356,8 +378,14 @@ pub async fn calibrate(
         .with_context(|| format!("rule {name} is not scored"))?;
     let mut conn = pool.acquire().await?;
     let mut tx = snapshot_transaction(&mut conn).await?;
-    let catalog =
-        Catalog::load(&mut tx, &namespaces(snapshot), &classes(snapshot), &|_| {}).await?;
+    let catalog = Catalog::load(
+        &mut tx,
+        &namespaces(snapshot),
+        &classes(snapshot),
+        None,
+        &|_| {},
+    )
+    .await?;
     engine::prepare(&mut tx, ruleset, &catalog).await?;
     let rows = engine::fetch(&mut tx, rule, &catalog, false)
         .await?
@@ -417,12 +445,19 @@ async fn find(
     snapshot: &Snapshot,
     ruleset: &RuleSet,
     identifiers: Option<&crate::identifiers::Checkpoint>,
+    sink: Option<Sink<'_>>,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<(Catalog, Vec<RuleRun>)> {
     let mut tx = snapshot_transaction(conn).await?;
     let sources = namespaces(snapshot);
     let classes = classes(snapshot);
-    let catalog = Catalog::load(&mut tx, &sources, &classes, progress).await?;
+    let work = if let Some(sink) = sink {
+        crate::workset::Workset::prepare(&mut tx, snapshot, &sources, &classes, ruleset, sink)
+            .await?
+    } else {
+        None
+    };
+    let catalog = Catalog::load(&mut tx, &sources, &classes, work, progress).await?;
     let cached = match identifiers {
         Some(checkpoint) => checkpoint.valid(&mut tx, &catalog).await?,
         None => false,

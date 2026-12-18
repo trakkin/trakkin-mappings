@@ -87,6 +87,10 @@ impl PostgresStore {
                 )?;
             }
             tx.execute(
+                "DELETE FROM ingestion.retired_item WHERE source=$1 AND revision<=$2",
+                &[source, &next],
+            )?;
+            tx.execute(
                 "DELETE FROM ingestion.removed_identifier WHERE source=$1 AND revision<=$2",
                 &[source, &next],
             )?;

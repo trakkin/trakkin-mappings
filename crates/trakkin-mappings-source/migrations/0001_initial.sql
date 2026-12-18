@@ -351,6 +351,7 @@ CREATE TABLE ingestion.item (
 
 CREATE INDEX item_revision ON ingestion.item (source, revision);
 CREATE INDEX item_reference ON ingestion.item (reference);
+CREATE INDEX item_parent ON ingestion.item (parent) WHERE parent IS NOT NULL;
 CREATE INDEX item_first_date ON ingestion.item (media_class, first_date);
 
 CREATE TABLE ingestion.item_title (
@@ -425,6 +426,27 @@ CREATE TABLE ingestion.item_relation (
     FOREIGN KEY (source, key)
     REFERENCES ingestion.item (source, key) ON DELETE CASCADE
 );
+CREATE INDEX sequence_neighbors ON ingestion.item_relation (reference)
+WHERE kind IN ('sequel', 'prequel');
+
+CREATE TABLE ingestion.retired_item (
+    source text NOT NULL REFERENCES ingestion.sources (source),
+    key text NOT NULL,
+    revision bigint NOT NULL,
+    reference text COLLATE "C" NOT NULL,
+    media_class text NOT NULL,
+    shape text NOT NULL,
+    parent text,
+    first_date date,
+    titles text [] NOT NULL,
+    relatives text [] NOT NULL,
+    PRIMARY KEY (source, revision, key)
+);
+
+CREATE INDEX retired_item_reference ON ingestion.retired_item (
+    source, reference, revision
+);
+
 CREATE VIEW ingestion.current_native AS
 SELECT projection.*, current.hash
 FROM ingestion.native_projection projection

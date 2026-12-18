@@ -37,6 +37,7 @@ pub struct Report {
     pub commit: Option<String>,
     pub digest: Digest,
     pub items: usize,
+    pub incremental: bool,
     #[serde(default)]
     pub identifier_pairs_refreshed: Option<u64>,
     #[serde(default)]
@@ -58,6 +59,7 @@ pub(crate) struct Outcome<'a> {
     pub rules: BTreeMap<String, RuleStats>,
     pub alignment: BTreeMap<String, Alignment>,
     pub selection: &'a Selection,
+    pub selection_digest: Option<Digest>,
     pub patch: &'a Patch,
 }
 
@@ -99,16 +101,23 @@ impl Report {
             rules,
             alignment,
             selection,
+            selection_digest,
             patch,
         } = outcome;
         let count =
             |wanted: fn(&Edit) -> bool| patch.edits.iter().filter(|edit| wanted(edit)).count();
-        let mut published = selection
-            .mappings
-            .iter()
-            .map(|mapping| format!("{} {:?}", mapping.id, mapping.tier))
-            .collect::<Vec<_>>();
-        published.sort_unstable();
+        let digest = selection_digest.unwrap_or_else(|| {
+            let mut published = selection
+                .mappings
+                .iter()
+                .map(|mapping| format!("{} {:?}", mapping.id, mapping.tier))
+                .collect::<Vec<_>>();
+            published.sort_unstable();
+            domain_digest(
+                "trakkin:discovery-selection:v1",
+                published.join("\n").as_bytes(),
+            )
+        });
         Self {
             as_of: ruleset.as_of.to_string(),
             engine: engine.fingerprint,
@@ -119,11 +128,9 @@ impl Report {
             ruleset: ruleset.digest(),
             base: snapshot.commit().to_string(),
             commit: None,
-            digest: domain_digest(
-                "trakkin:discovery-selection:v1",
-                published.join("\n").as_bytes(),
-            ),
+            digest,
             items: catalog.rows.len(),
+            incremental: catalog.roots().is_some(),
             identifier_pairs_refreshed: None,
             identifiers_rebuilt: false,
             add: count(|edit| matches!(edit, Edit::Add { .. })),

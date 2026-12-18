@@ -18,6 +18,7 @@ mod statement;
 #[cfg(test)]
 mod testing;
 mod verify;
+mod workset;
 
 pub use align::{Alignment, Outcome};
 pub use evaluate::Evaluation;

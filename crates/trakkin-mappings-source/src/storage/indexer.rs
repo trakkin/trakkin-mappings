@@ -133,6 +133,10 @@ fn project_through(
             "DELETE FROM ingestion.removed_identifier WHERE source=$1",
             &[&source],
         )?;
+        transaction.execute(
+            "DELETE FROM ingestion.retired_item WHERE source=$1",
+            &[&source],
+        )?;
         transaction.execute("UPDATE ingestion.projection_cursor SET fingerprint=$2,revision=0,key=NULL,rebuilding=true,generation=gen_random_uuid() WHERE source=$1",&[&source,&fingerprint])?;
         (0, None)
     } else {
@@ -301,6 +305,17 @@ fn store_items(
         }
     }
     if !stale.is_empty() {
+        transaction.execute(
+            "INSERT INTO ingestion.retired_item (
+                source, revision, key, reference, parent, media_class, first_date, shape, titles, relatives
+             )
+             SELECT i.source, p.revision, i.key, i.reference, i.parent, i.media_class, i.first_date, i.shape,
+                    ARRAY(SELECT t.normalized FROM ingestion.item_title t WHERE t.source=i.source AND t.key=i.key),
+                    ARRAY(SELECT r.reference FROM ingestion.item_relation r WHERE r.source=i.source AND r.key=i.key AND r.kind IN ('sequel','prequel'))
+             FROM ingestion.item i JOIN ingestion.native_projection p USING(source,key)
+             WHERE i.source=$1 AND i.key=ANY($2)",
+            &[&source, &stale],
+        )?;
         transaction.execute(
             "WITH old AS (
                  SELECT key, reference FROM ingestion.item WHERE source=$1 AND key=ANY($2)

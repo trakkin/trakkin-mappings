@@ -40,6 +40,7 @@ pub(crate) struct Catalog {
     pub pins: Pins,
     pub classes: Vec<String>,
     pub deferred: Vec<NativeRef>,
+    pub workset: Option<crate::workset::Workset>,
 }
 
 impl Item {
@@ -100,6 +101,7 @@ impl Catalog {
             order,
             pins: Pins::default(),
             deferred: Vec::new(),
+            workset: None,
             classes: Vec::new(),
         }
     }
@@ -133,18 +135,36 @@ impl Catalog {
             .map(|position| self.order[position] as usize)
     }
 
+    pub fn roots(&self) -> Option<&[String]> {
+        self.workset.as_ref()?.roots.as_deref()
+    }
+
     pub async fn load(
         conn: &mut PgConnection,
         sources: &[&str],
         classes: &[String],
+        workset: Option<crate::workset::Workset>,
         progress: &(dyn Fn(Progress) + Sync),
     ) -> Result<Self> {
-        let pins = pins(conn, sources).await?;
+        let pins = match &workset {
+            Some(work) => work.pins.clone(),
+            None => pins(conn, sources).await?,
+        };
+        let region = workset.as_ref().and_then(|work| work.roots.as_deref());
         let mut rows = Vec::new();
         let mut deferred = Vec::new();
         for &source in sources {
             let through = pins.revision(source).expect("pinned source");
-            load_source(conn, source, through, classes, &mut rows, &mut deferred).await?;
+            load_source(
+                conn,
+                source,
+                through,
+                classes,
+                region,
+                &mut rows,
+                &mut deferred,
+            )
+            .await?;
             progress(Progress {
                 stage: Stage::Loading,
                 rule: None,
@@ -155,6 +175,7 @@ impl Catalog {
         Ok(Self {
             pins,
             classes: classes.to_vec(),
+            workset,
             deferred,
             ..Self::new(rows)
         })
@@ -200,6 +221,7 @@ async fn load_source(
     source: &str,
     through: i64,
     classes: &[String],
+    region: Option<&[String]>,
     rows: &mut Vec<Item>,
     deferred: &mut Vec<NativeRef>,
 ) -> Result<()> {
@@ -218,11 +240,13 @@ async fn load_source(
          WHERE
              source = $1
              AND (cardinality($3::text[]) = 0 OR media_class = any($3))
+             AND ($4::text[] IS NULL OR reference = any($4))
          ORDER BY key",
     )
     .bind(source)
     .bind(through)
     .bind(classes)
+    .bind(region)
     .persistent(false)
     .fetch(&mut *conn);
     while let Some(row) = items.try_next().await? {
@@ -263,11 +287,13 @@ async fn load_source(
          WHERE
              target.source = $1
              AND item.revision <= $2
-             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))",
+             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
+             AND ($4::text[] IS NULL OR item.reference = any($4))",
     )
     .bind(source)
     .bind(through)
     .bind(classes)
+    .bind(region)
     .persistent(false)
     .fetch(&mut *conn);
     while let Some(row) = targets.try_next().await? {
@@ -296,11 +322,13 @@ async fn load_source(
              AND item.revision <= $2
              AND relation.kind IN ('sequel', 'prequel')
              AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
+             AND ($4::text[] IS NULL OR item.reference = any($4))
          ORDER BY relation.key, relation.position",
     )
     .bind(source)
     .bind(through)
     .bind(classes)
+    .bind(region)
     .persistent(false)
     .fetch(&mut *conn);
     while let Some(row) = relations.try_next().await? {
@@ -320,11 +348,13 @@ async fn load_source(
              AND item.revision <= $2
              AND item.shape = 'run'
              AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
+             AND ($4::text[] IS NULL OR item.reference = any($4))
          ORDER BY title.key, title.position",
     )
     .bind(source)
     .bind(through)
     .bind(classes)
+    .bind(region)
     .persistent(false)
     .fetch(&mut *conn);
     while let Some(row) = titles.try_next().await? {

@@ -12,7 +12,8 @@ use crate::{
 
 const QUERY: &str = include_str!("../generic/identifier.sql");
 pub(crate) const CACHED: &str =
-    "SELECT left_ref, right_ref, fields, 'commit' AS tier FROM discovery.identifier_pair";
+    "SELECT left_ref, right_ref, fields, 'commit' AS tier FROM discovery.identifier_pair
+     WHERE $1::text[] IS NULL OR (left_ref = ANY($1) AND right_ref = ANY($1))";
 
 pub(crate) struct Checkpoint {
     identity: String,
@@ -190,10 +191,11 @@ async fn refresh_buckets(
     let insert = format!(
         "WITH {}, all_links AS NOT MATERIALIZED (SELECT * FROM scoped_link)
              INSERT INTO discovery.identifier_pair (bucket, left_ref, right_ref, fields)
-             SELECT bucket, left_ref, right_ref, fields FROM ({query}) evidence LIMIT $1",
+             SELECT bucket, left_ref, right_ref, fields FROM ({query}) evidence LIMIT $2",
         engine::SCOPE
     );
     Ok(sqlx::query(sqlx::AssertSqlSafe(insert))
+        .bind(None::<&[String]>)
         .bind(engine::MAX_ROWS as i64 + 1)
         .execute(conn)
         .await?

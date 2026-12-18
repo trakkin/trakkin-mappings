@@ -5,9 +5,11 @@ scoped_source AS (
 scoped_item AS NOT MATERIALIZED (
     SELECT i.* FROM ingestion.item AS i
     INNER JOIN scoped_source AS s ON i.source = s.source AND i.revision <= s.revision
-    WHERE
-        current_setting('trakkin.classes')::jsonb = '[]'::jsonb
-        OR current_setting('trakkin.classes')::jsonb ? i.media_class
+    WHERE ($1::text[] IS NULL OR i.reference = ANY($1))
+        AND (
+            current_setting('trakkin.classes')::jsonb = '[]'::jsonb
+            OR current_setting('trakkin.classes')::jsonb ? i.media_class
+        )
 ),
 scoped_link AS NOT MATERIALIZED (
     SELECT l.* FROM ingestion.item_link AS l

@@ -52,9 +52,11 @@ pub(super) fn verify(
     let parallel = propose(4);
     assert!(!parallel.identifiers_rebuilt);
     assert_eq!(parallel.identifier_pairs_refreshed, Some(0));
-    assert_eq!(parallel.items, report.items);
-    assert_eq!(parallel.verified.cached, parallel.verified.checked);
-    assert_eq!(parallel.add, report.add);
+    assert!(parallel.incremental);
+    assert_eq!(parallel.items, 0);
+    assert_eq!(parallel.verified.checked, 0);
+    assert_eq!(parallel.add, 0);
+    assert!(parallel.changes.is_empty());
     assert_eq!(original_queue, versions(url));
     assert_eq!(report.digest, parallel.digest);
     assert_eq!(report.verified.cached, report.verified.checked);

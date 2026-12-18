@@ -54,7 +54,7 @@ pub struct Command {
     #[arg(
         long,
         global = true,
-        help = "Rebuild identifier links from all projected records instead of refreshing changed ones"
+        help = "Rebuild discovery from all projected records instead of reusing unaffected groups"
     )]
     full: bool,
     #[command(subcommand)]

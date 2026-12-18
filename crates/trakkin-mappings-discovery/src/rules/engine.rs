@@ -183,6 +183,7 @@ pub(crate) async fn fetch(
     let mut interned = HashMap::<Vec<String>, Arc<[Argument]>>::new();
     let mut pairs = Vec::new();
     let mut rows = sqlx::query(sqlx::AssertSqlSafe(query))
+        .bind(catalog.roots())
         .persistent(false)
         .fetch(&mut *conn);
     while let Some(row) = rows

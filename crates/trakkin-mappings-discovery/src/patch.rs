@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use trakkin_mappings_corpus::{Edit, Patch, Snapshot};
+use trakkin_mappings_corpus::{Assertion, Edit, Patch, Snapshot};
 use trakkin_mappings_language::{Digest, Identifier, NativeRef, Selection};
 
 use crate::{
@@ -55,6 +55,7 @@ pub(crate) struct Decisions<'a> {
     pub patch: Patch,
     pub proposals: Vec<&'a Discovered>,
     pub changes: Vec<Change>,
+    pub recheck: Vec<String>,
 }
 
 impl Unavailable {
@@ -169,7 +170,7 @@ pub(crate) async fn decisions<'a>(
     );
     let mut prior = BTreeSet::new();
     let mut roots = BTreeSet::new();
-    for (id, existing) in snapshot.assertions(None, usize::MAX) {
+    let mut include = |(id, existing): (_, Assertion)| {
         if owned(&existing.record) && prior.insert(id) {
             roots.extend(
                 existing
@@ -179,6 +180,16 @@ pub(crate) async fn decisions<'a>(
                     .map(|s| s.root.clone()),
             );
         }
+    };
+    if let Some(references) = catalog.roots() {
+        for reference in references {
+            let root = reference.parse()?;
+            snapshot
+                .by_reference(&root, None, usize::MAX)
+                .for_each(&mut include);
+        }
+    } else {
+        snapshot.assertions(None, usize::MAX).for_each(include);
     }
     for mapping in mappings {
         roots.extend(endpoints(mapping).cloned());
@@ -230,6 +241,7 @@ pub(crate) async fn decisions<'a>(
     let mut patch = Patch::default();
     let mut proposals = Vec::new();
     let mut changes = Vec::new();
+    let mut recheck = BTreeSet::new();
     for id in prior
         .iter()
         .chain(candidates.keys())
@@ -281,6 +293,20 @@ pub(crate) async fn decisions<'a>(
             }
             _ => {}
         }
+        if action == Action::Defer {
+            if let Some(existing) = &current {
+                recheck.extend(
+                    existing
+                        .record
+                        .statement()
+                        .selections()
+                        .map(|s| s.root.to_string()),
+                );
+            }
+            if let Some(mapping) = candidate {
+                recheck.extend(endpoints(mapping).map(ToString::to_string));
+            }
+        }
         if action != Action::Retain {
             changes.push(Change {
                 id: id.clone(),
@@ -294,6 +320,7 @@ pub(crate) async fn decisions<'a>(
         patch,
         proposals,
         changes,
+        recheck: recheck.into_iter().collect(),
     })
 }
 
