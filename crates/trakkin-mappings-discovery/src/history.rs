@@ -64,6 +64,45 @@ pub(crate) async fn begin(
     .await?)
 }
 
+pub(crate) async fn save_candidate(
+    conn: &mut PgConnection,
+    report: &Report,
+    rows: &[serde_json::Value],
+) -> Result<()> {
+    sqlx::query("UPDATE discovery.run SET candidate = $2, report = $3 WHERE id = $1")
+        .bind(&report.run)
+        .bind(Json(rows))
+        .bind(Json(report))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn recover(
+    conn: &mut PgConnection,
+    head: &str,
+    tree: &str,
+) -> Result<Option<(Report, Vec<serde_json::Value>)>> {
+    let pending: Option<(Json<Report>, Json<Vec<serde_json::Value>>)> = sqlx::query_as(
+        "SELECT report, candidate FROM discovery.run
+         WHERE finished_at IS NULL AND candidate IS NOT NULL
+         ORDER BY started_at DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((Json(report), Json(rows))) = pending else {
+        return Ok(None);
+    };
+    if report.revision() != head || report.candidate_tree.as_deref() != Some(tree) {
+        sqlx::query("UPDATE discovery.run SET candidate = NULL WHERE id = $1")
+            .bind(&report.run)
+            .execute(conn)
+            .await?;
+        return Ok(None);
+    }
+    Ok(Some((report, rows)))
+}
+
 pub(crate) async fn finish(
     conn: &mut PgConnection,
     report: &Report,
@@ -73,7 +112,7 @@ pub(crate) async fn finish(
     crate::proposals::store(&mut tx, report.revision(), &report.run, rows).await?;
     let updated = sqlx::query(
         "UPDATE discovery.run
-                 SET finished_at = now(), report = $2
+                 SET finished_at = now(), report = $2, candidate = NULL
                  WHERE id = $1 AND finished_at IS NULL",
     )
     .bind(&report.run)

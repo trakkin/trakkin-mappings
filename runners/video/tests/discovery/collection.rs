@@ -1,13 +1,13 @@
-use std::fs;
+use std::{fs, path::Path};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use trakkin_mappings_cli::testing::success;
 use trakkin_mappings_corpus::{
     Corpus, DISCOVERED, Edit, Patch, PatchLimits,
     testing::{Repository, git},
 };
 use trakkin_mappings_discovery::{
-    Tier,
+    Stage, Tier,
     proposals::{Filter, Store},
 };
 use trakkin_mappings_source::{
@@ -18,7 +18,10 @@ use trakkin_mappings_source::{
     testing::{Database, filter_query},
 };
 
-use super::{initialize_collection, proposals, publish_catalogs, rules, server::ReviewServer};
+use super::{
+    initialize_collection, proposals, publication::interrupt_publication, publish_catalogs, rules,
+    server::ReviewServer,
+};
 use crate::RUNNER;
 
 #[test]
@@ -164,10 +167,44 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
         );
     });
     let execute = |sql: &'static str| runtime.block_on(sqlx::raw_sql(sql).execute(&pool)).unwrap();
+    execute(
+        "ALTER TABLE discovery.run ADD CONSTRAINT before_git CHECK(candidate IS NULL) NOT VALID",
+    );
+    let interrupted = |config: &Path| {
+        let output = RUNNER
+            .command()
+            .current_dir(config)
+            .env("TRAKKIN_MAPPINGS_RULES", "discovery")
+            .args([
+                "discovery",
+                "commit",
+                "--corpus",
+                directory.to_str().unwrap(),
+                "--database-url",
+                url,
+            ])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+    };
+    interrupted(rules());
+    assert_eq!(git(directory, &["rev-parse", "HEAD"]).trim(), base);
+    execute(
+        "ALTER TABLE discovery.run DROP CONSTRAINT before_git, ADD CONSTRAINT after_git CHECK (finished_at IS NULL) NOT VALID",
+    );
+    interrupted(rules());
+    let published = git(directory, &["rev-parse", "HEAD"]).trim().to_owned();
+    assert_ne!(published, base);
+    execute("ALTER TABLE discovery.run DROP CONSTRAINT after_git");
     let applied = commit();
+    assert_eq!(applied["commit"], published);
     assert_eq!(
-        applied["commit"],
-        git(directory, &["rev-parse", "HEAD"]).trim()
+        applied["candidate_tree"],
+        git(directory, &["rev-parse", "HEAD^{tree}"]).trim()
+    );
+    assert_eq!(
+        applied["base_tree"],
+        git(directory, &["rev-parse", "HEAD~^{tree}"]).trim()
     );
     assert_eq!(applied["add"], 8);
     assert!(git(directory, &["status", "--porcelain"]).is_empty());
@@ -184,8 +221,16 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert_eq!(runs.as_array().unwrap().len(), 2);
     assert_eq!(runs[0]["sink"], "commit");
     assert_eq!(runs[0]["commit"], applied["commit"]);
-    assert_eq!(runs[1]["sink"], "propose");
+    assert_eq!(runs[1]["sink"], "commit");
+    assert!(runs[1]["finished_at"].is_null());
+    execute("ALTER TABLE discovery.run ADD CONSTRAINT no_op CHECK (finished_at IS NULL) NOT VALID");
+    interrupted(rules());
+    let interrupted_run = cli(&["discovery", "runs", "--limit", "1"])[0]["id"].clone();
+    execute("ALTER TABLE discovery.run DROP CONSTRAINT no_op");
     let rerun = commit();
+    assert_eq!(rerun["run"], interrupted_run);
+    assert_eq!(rerun["candidate_tree"], applied["candidate_tree"]);
+    assert_eq!(rerun["base_tree"], rerun["candidate_tree"]);
     assert_eq!(rerun["add"], 0);
     assert_eq!(rerun["replace"], 0);
     assert_eq!(rerun["withdraw"], 0);
@@ -393,7 +438,83 @@ verdict = "uncertain"
                 .unwrap(),
         )
     };
+    let proposal_set = || proposals::versions(url);
+    let mut recovered = Vec::new();
+    for stage in [Stage::Publishing, Stage::Finalizing, Stage::Published] {
+        let clone = tempfile::tempdir().unwrap();
+        let path = clone.path();
+        git(
+            path,
+            &["clone", "--no-local", directory.to_str().unwrap(), "."],
+        );
+        git(path, &["config", "user.name", "Discovery Test"]);
+        git(path, &["config", "user.email", "test@example.invalid"]);
+        let base = git(path, &["rev-parse", "HEAD"]);
+        interrupt_publication(path, strict.path(), url, stage);
+        let head = git(path, &["rev-parse", "HEAD"]);
+        assert_eq!(head == base, stage == Stage::Publishing);
+        let latest = cli(&["discovery", "runs", "--limit", "1"]);
+        assert_eq!(
+            latest[0]["finished_at"].is_string(),
+            stage == Stage::Published
+        );
+        for attempt in 0..2 {
+            let replay = success(
+                RUNNER
+                    .command()
+                    .current_dir(strict.path())
+                    .env("TRAKKIN_MAPPINGS_RULES", "discovery")
+                    .args([
+                        "discovery",
+                        "commit",
+                        "--corpus",
+                        path.to_str().unwrap(),
+                        "--database-url",
+                        url,
+                    ])
+                    .output()
+                    .unwrap(),
+            );
+            if attempt == 0 && stage == Stage::Finalizing {
+                assert_eq!(replay["run"], latest[0]["id"]);
+            }
+            if attempt == 1 || stage == Stage::Published {
+                assert!(replay["commit"].is_null());
+            }
+        }
+        let revision = git(path, &["rev-parse", "HEAD"]);
+        let reports = runtime
+            .block_on(
+                sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
+                    r#"
+SELECT report FROM discovery.run
+WHERE finished_at IS NOT NULL AND report ->> 'commit' = $1
+"#,
+                )
+                .bind(revision.trim())
+                .fetch_all(&pool),
+            )
+            .unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(git(path, &["rev-parse", "HEAD~"]), base);
+        assert!(git(path, &["status", "--porcelain"]).is_empty());
+        recovered.push((reports[0].0.clone(), proposal_set()));
+    }
     let demoted = strict_commit();
+    for (report, proposals) in recovered {
+        for key in [
+            "changes",
+            "candidate_tree",
+            "pins",
+            "projections",
+            "withdraw",
+            "ruleset",
+            "engine",
+        ] {
+            assert_eq!(report[key], demoted[key], "{key}");
+        }
+        assert_eq!(proposals, proposal_set());
+    }
     let demotions = demoted["changes"]
         .as_array()
         .unwrap()
@@ -476,20 +597,7 @@ WHERE report IS NOT NULL
     assert_stale();
     set_projection(current);
     execute("UPDATE ingestion.projection_cursor SET rebuilding=TRUE");
-    let refused = RUNNER
-        .command()
-        .env("TRAKKIN_MAPPINGS_RULES", "discovery")
-        .args([
-            "discovery",
-            "commit",
-            "--corpus",
-            directory.to_str().unwrap(),
-            "--database-url",
-            url,
-        ])
-        .output()
-        .unwrap();
-    assert!(!refused.status.success());
+    interrupted(rules());
     assert_stale();
     execute("UPDATE ingestion.projection_cursor SET rebuilding=FALSE");
     let repeated = strict_commit();
@@ -559,6 +667,12 @@ WHERE report IS NOT NULL
             "feat(corpus): adopt reviewed suggestion",
         )
         .unwrap();
+    execute(
+        "ALTER TABLE discovery.run ADD CONSTRAINT unfinished CHECK (finished_at IS NULL) NOT VALID",
+    );
+    interrupted(strict.path());
+    let abandoned = cli(&["discovery", "runs", "--limit", "1"])[0]["id"].clone();
+    execute("ALTER TABLE discovery.run DROP CONSTRAINT unfinished");
     git(
         directory,
         &[
@@ -569,15 +683,17 @@ WHERE report IS NOT NULL
         ],
     );
     let after = strict_commit();
+    assert_ne!(after["run"], abandoned);
     assert_eq!(after["base"], git(directory, &["rev-parse", "HEAD"]).trim());
     assert!(after["commit"].is_null());
-    let retained = proposals::versions(url);
+    let retained = proposal_set();
     let again = strict_commit();
+    assert_eq!(after["candidate_tree"], again["candidate_tree"]);
     assert_eq!(after["digest"], again["digest"]);
     assert_eq!(again["incremental"], true);
     assert_eq!(again["items"], 0);
     assert_eq!(again["changes"], json!([]));
-    assert_eq!(retained, proposals::versions(url));
+    assert_eq!(retained, proposal_set());
     assert!(
         !after["changes"]
             .as_array()

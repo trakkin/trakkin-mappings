@@ -173,6 +173,19 @@ pub async fn run(
     trakkin_mappings_source::storage::install(pool).await?;
     install(pool).await?;
     let (mut conn, pid) = lock_publication(pool).await?;
+    if let Some(corpus) = corpus
+        && let Some((report, rows)) = history::recover(
+            &mut conn,
+            snapshot.commit().as_str(),
+            &corpus.verify_head(snapshot.commit())?,
+        )
+        .await?
+    {
+        options.begin_finalization(pool).await?;
+        progress(Progress::stage(Stage::Finalizing));
+        history::finish(&mut conn, &report, &rows).await?;
+        return Ok(report);
+    }
     let run = history::begin(&mut conn, sink, &options.rules).await?;
     let matching = async {
         let identifiers = crate::identifiers::refresh(
@@ -286,8 +299,16 @@ pub async fn run(
         let candidate =
             corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
         report.commit = candidate.commit().map(ToString::to_string);
+        report.base_tree = Some(corpus.verify_head(snapshot.commit())?);
+        let tree = corpus.tree_id(candidate.commit().unwrap_or(snapshot.commit()))?;
+        report.candidate_tree = Some(tree.clone());
+        history::save_candidate(&mut conn, &report, &rows).await?;
         notify(Progress::stage(Stage::Publishing));
         let published = candidate.publish()?;
+        ensure!(
+            corpus.verify_head(published.as_ref().unwrap_or(snapshot.commit()))? == tree,
+            "Published tree differs from discovery candidate"
+        );
         if let (Sink::Publish(_, push), Some(commit)) = (sink, published) {
             push(snapshot.commit().clone(), commit).await?;
         }

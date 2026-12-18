@@ -11,6 +11,7 @@ CREATE TABLE discovery.run (
     discovery_revision INTEGER NOT NULL,
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     finished_at TIMESTAMPTZ,
+    candidate JSONB,
     affected TEXT [],
     report JSONB,
     projections JSONB GENERATED ALWAYS AS (report -> 'projections') STORED

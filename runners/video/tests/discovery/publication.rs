@@ -1,6 +1,13 @@
+use std::{
+    fs,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
+
 use serde_json::json;
 use trakkin_mappings_corpus::{
-    Corpus,
+    Corpus, GitRepository,
     testing::{Repository, git},
 };
 use trakkin_mappings_discovery::{JobControl, Options, Report, RuleSet, Sink, Stage, run};
@@ -11,6 +18,77 @@ use trakkin_mappings_source::{
 
 use super::{initialize_collection, publish_catalogs, rules};
 use crate::RUNNER;
+
+#[test]
+#[ignore = "subprocess of discovery_writes_stable_local_edges_and_respects_rejections"]
+fn publication_boundary() {
+    let path = std::env::current_dir().unwrap();
+    let url = std::env::var("DISPOSABLE_DATABASE").unwrap();
+    let pause = std::env::var("PUBLICATION_STAGE").unwrap();
+    let options = Options {
+        job: None,
+        rules: RuleSet::load(
+            &Path::new(&std::env::var_os("PUBLICATION_RULES").unwrap()).join("discovery"),
+        )
+        .unwrap()
+        .into(),
+        connections: 1.try_into().unwrap(),
+    };
+    trakkin_mappings_source::registry::install(RUNNER.sources);
+    let mut corpus =
+        Corpus::local_inferred(GitRepository::open(&path).unwrap(), "refs/heads/main").unwrap();
+    let snapshot = corpus.refresh().unwrap();
+    super::runtime().block_on(async {
+        let pool = sqlx::PgPool::connect(&url).await.unwrap();
+        run(
+            &pool,
+            &url,
+            snapshot,
+            Sink::Commit(&corpus),
+            &options,
+            move |progress| {
+                if progress.stage.to_string() == pause {
+                    fs::write(path.join(".git/paused"), &pause).unwrap();
+                    std::thread::sleep(Duration::from_secs(30));
+                    panic!("parent did not terminate the worker");
+                }
+            },
+        )
+        .await
+        .unwrap();
+    });
+}
+
+pub(super) fn interrupt_publication(directory: &Path, config: &Path, database: &str, stage: Stage) {
+    let mut worker = Command::new(std::env::current_exe().unwrap())
+        .current_dir(directory)
+        .env("DISPOSABLE_DATABASE", database)
+        .env("PUBLICATION_RULES", config)
+        .env("PUBLICATION_STAGE", stage.to_string())
+        .args([
+            "--ignored",
+            "--exact",
+            "discovery::publication::publication_boundary",
+            "--nocapture",
+        ])
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !directory.join(".git/paused").exists() {
+        assert!(
+            worker.try_wait().unwrap().is_none(),
+            "worker exited before {stage}"
+        );
+        if Instant::now() >= deadline {
+            worker.kill().unwrap();
+            worker.wait().unwrap();
+            panic!("worker did not reach {stage}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    worker.kill().unwrap();
+    assert!(!worker.wait().unwrap().success());
+}
 
 #[test]
 fn automatic_publication_settles_staged_suggestions_only_after_push() {
