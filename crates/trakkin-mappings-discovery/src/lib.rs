@@ -2,6 +2,7 @@ mod align;
 mod cache;
 mod catalog;
 mod claim;
+mod consistency;
 mod evaluate;
 mod extent;
 mod history;

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use trakkin_mappings_language::{NativeRef, domain_digest};
 
-use crate::select::{Discovered, endpoints};
+use crate::{consistency::endpoints, select::Discovered};
 
 pub(crate) async fn stage(
     conn: &mut PgConnection,

@@ -7,8 +7,7 @@ use trakkin_mappings_language::{Digest, NativeRef};
 use trakkin_mappings_source::storage::Pins;
 
 use crate::{
-    RuleSet, Sink, Strategy, catalog, identifiers,
-    select::{Selection, endpoints},
+    RuleSet, Sink, Strategy, catalog, consistency::endpoints, identifiers, select::Selection,
     semantics::Engine,
 };
 

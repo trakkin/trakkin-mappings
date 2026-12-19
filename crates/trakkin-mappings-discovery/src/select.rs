@@ -198,12 +198,6 @@ impl Occupancy {
     }
 }
 
-pub(crate) fn endpoints(mapping: &Discovered) -> impl Iterator<Item = &NativeRef> {
-    [&mapping.left, &mapping.right]
-        .into_iter()
-        .chain(&mapping.endpoints)
-}
-
 pub(crate) fn select(context: &Context, mut claims: Vec<Claim>) -> Result<Selection> {
     let catalog = context.catalog;
     let mut selection = Selection::default();

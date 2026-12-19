@@ -31,6 +31,8 @@ pub struct Report {
     pub changes: Vec<Change>,
     pub as_of: String,
     pub deferred: usize,
+    #[serde(default)]
+    pub blocked: usize,
     pub run: String,
     pub ruleset: Digest,
     pub base: String,
@@ -126,6 +128,7 @@ impl Report {
             projections: engine.projections,
             changes: Vec::new(),
             deferred: 0,
+            blocked: 0,
             run,
             ruleset: ruleset.digest(),
             base: snapshot.commit().to_string(),
@@ -161,10 +164,9 @@ impl Report {
     }
 
     pub(crate) fn record(&mut self, changes: Vec<Change>) {
-        self.deferred = changes
-            .iter()
-            .filter(|change| change.action == Action::Defer)
-            .count();
+        let count = |action| changes.iter().filter(|c| c.action == action).count();
+        self.deferred = count(Action::Defer);
+        self.blocked = count(Action::Block);
         self.changes = changes;
     }
 }

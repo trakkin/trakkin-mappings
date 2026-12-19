@@ -9,7 +9,7 @@ use trakkin_mappings_language::{Digest, Identifier, NativeRef, Selection};
 use crate::{
     catalog::Catalog,
     rules::Tier,
-    select::{Discovered, Occupancy, endpoints},
+    select::{Discovered, Occupancy},
     statement::owned,
 };
 
@@ -27,6 +27,7 @@ pub enum Action {
     Defer,
     Retire,
     Protect,
+    Block,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
@@ -40,6 +41,8 @@ pub enum Proof {
     Pending,
     Invalid,
     Newer,
+    Inconsistent,
+    Limit,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -91,6 +94,7 @@ fn decide(existing: bool, generated: bool, tier: Option<Tier>, proof: Proof) -> 
     }
     match (existing, tier, proof) {
         (true, None, Proof::Deleted) => Action::Retire,
+        (_, _, Proof::Inconsistent | Proof::Limit) => Action::Block,
         (_, _, proof) if proof != Proof::Live => Action::Defer,
         (true, Some(Tier::Commit), _) => Action::Retain,
         (false, Some(Tier::Commit), _) => Action::Add,
@@ -192,7 +196,7 @@ pub(crate) async fn decisions<'a>(
         snapshot.assertions(None, usize::MAX).for_each(include);
     }
     for mapping in mappings {
-        roots.extend(endpoints(mapping).cloned());
+        roots.extend(crate::consistency::endpoints(mapping).cloned());
     }
     let evidence = endpoint_evidence(conn, roots, catalog.pins.revisions()).await?;
     let endpoint = |root: &NativeRef| evidence.get(root).copied().unwrap_or(Proof::Missing);
@@ -222,7 +226,12 @@ pub(crate) async fn decisions<'a>(
     }
     let mut groups = BTreeMap::new();
     for mapping in mappings {
-        let mut proof = endpoints(mapping).map(endpoint).max().unwrap();
+        let mut proof = [&mapping.left, &mapping.right]
+            .into_iter()
+            .chain(&mapping.endpoints)
+            .map(endpoint)
+            .max()
+            .unwrap();
         if held || unavailable.len() > 0 {
             let record =
                 trakkin_mappings_language::parse_record(&mapping.text, Default::default())?;
@@ -238,6 +247,7 @@ pub(crate) async fn decisions<'a>(
         let group = groups.entry(mapping.group).or_insert(Proof::Live);
         *group = proof.max(*group);
     }
+    crate::consistency::guard(snapshot, mappings, &mut groups)?;
     let mut patch = Patch::default();
     let mut proposals = Vec::new();
     let mut changes = Vec::new();
@@ -293,7 +303,7 @@ pub(crate) async fn decisions<'a>(
             }
             _ => {}
         }
-        if action == Action::Defer {
+        if matches!(action, Action::Block | Action::Defer) {
             if let Some(existing) = &current {
                 recheck.extend(
                     existing
@@ -304,7 +314,7 @@ pub(crate) async fn decisions<'a>(
                 );
             }
             if let Some(mapping) = candidate {
-                recheck.extend(endpoints(mapping).map(ToString::to_string));
+                recheck.extend(crate::consistency::endpoints(mapping).map(ToString::to_string));
             }
         }
         if action != Action::Retain {
@@ -335,6 +345,10 @@ mod tests {
             Action::Demote
         );
         assert_eq!(decide(true, true, None, Proof::Live), Action::Defer);
+        assert_eq!(
+            decide(false, false, Some(Tier::Commit), Proof::Inconsistent),
+            Action::Block
+        );
         assert_eq!(decide(true, true, None, Proof::Invalid), Action::Defer);
         assert_eq!(decide(true, true, None, Proof::Deleted), Action::Retire);
         assert_eq!(decide(true, false, None, Proof::Deleted), Action::Protect);

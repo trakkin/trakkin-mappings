@@ -15,6 +15,7 @@ pub struct RunSummary {
     pub add: Option<i64>,
     pub replace: Option<i64>,
     pub withdraw: Option<i64>,
+    pub blocked: Option<i64>,
 }
 
 pub async fn history(pool: &PgPool, limit: u32) -> Result<Vec<RunSummary>> {
@@ -28,7 +29,8 @@ pub async fn history(pool: &PgPool, limit: u32) -> Result<Vec<RunSummary>> {
              report ->> 'commit' AS commit,
              (report ->> 'add')::bigint AS add,
              (report ->> 'replace')::bigint AS replace,
-             (report ->> 'withdraw')::bigint AS withdraw
+             (report ->> 'withdraw')::bigint AS withdraw,
+             (report ->> 'blocked')::bigint AS blocked
          FROM discovery.run
          ORDER BY started_at DESC
          LIMIT $1",
