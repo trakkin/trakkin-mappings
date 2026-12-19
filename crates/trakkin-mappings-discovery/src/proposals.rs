@@ -1,5 +1,6 @@
 mod evidence;
 
+pub use evidence::review_scope;
 pub(crate) use evidence::stage;
 
 use std::collections::BTreeMap;
@@ -15,6 +16,17 @@ use trakkin_mappings_source::storage::filters::{
 use crate::{Tier, semantics::DISCOVERY_REVISION};
 
 const PAGE: u32 = 101;
+
+const UNCHANGED_SCOPE: &str = "
+    OR (proposal.scope_hashes IS NOT NULL AND EXISTS (
+        SELECT 1 FROM corpus.state s
+        JOIN corpus.revision base ON base.generation=s.generation AND base.commit_id=queue.base
+        WHERE s.visible=queue.revision AND NOT EXISTS (
+            SELECT 1 FROM corpus.reference_change changed
+            WHERE changed.generation=s.generation AND changed.ordinal>base.ordinal
+              AND changed.reference_hash=ANY(proposal.scope_hashes)
+        )
+    ))";
 
 // Separate the record and parent keys so PostgreSQL can hash pending acquisitions once per page.
 const CURRENT: &str = "
@@ -165,7 +177,7 @@ WITH versions AS (
 
 SELECT
     jsonb_build_object(
-        'proposal', v.proposal,
+        'proposal', v.proposal - 'scope_hashes',
         'introduced_at', run.finished_at,
         'ruleset', run.ruleset,
         'retired_by', v.retired_by
@@ -190,10 +202,15 @@ LIMIT $2
         sources: &[String],
         limit: u32,
     ) -> Result<Option<Vec<Proposal>>> {
-        let installed: bool =
-            sqlx::query_scalar("SELECT to_regclass('discovery.queue') IS NOT NULL AS installed")
-                .fetch_one(&self.pool)
-                .await?;
+        let (installed, scoped): (bool, bool) = sqlx::query_as(
+            r#"
+SELECT
+    to_regclass('discovery.queue') IS NOT NULL AS installed,
+    to_regclass('corpus.reference_change') IS NOT NULL AS scoped
+"#,
+        )
+        .fetch_one(&self.pool)
+        .await?;
         if !installed {
             return Ok(None);
         }
@@ -223,13 +240,15 @@ LIMIT $2
             .map_err(anyhow::Error::msg)?;
         let rows = page
             .fetch(&mut tx, scope, |query, path| {
-                query
-                    .push(
-                        "SELECT proposal.*,
+                query.push(
+                    "SELECT proposal.*,
                         ARRAY[proposal.root, proposal.counterpart] AS endpoint_references,
-                        (queue.base = queue.revision",
-                    )
-                    .push(CURRENT);
+                        ((queue.base = queue.revision",
+                );
+                if scoped {
+                    query.push(UNCHANGED_SCOPE);
+                }
+                query.push(")").push(CURRENT);
                 filter.push_selection(query, sources, reference.as_ref());
                 path.push_window(query);
                 query
@@ -411,7 +430,7 @@ async fn replace(
             "INSERT INTO next_proposals (
                  base, run, id, meaning, root, counterpart, root_source,
                  counterpart_source, root_digest, counterpart_digest, statement, rule,
-                 priority, tier, confidence, dependencies, version
+                 priority, tier, confidence, scope_hashes, dependencies, version
              )
              SELECT
                  $1 AS base,
@@ -426,7 +445,7 @@ async fn replace(
                  row.counterpart_digest,
                  row.statement,
                  row.rule,
-                 row.priority, row.tier, row.confidence,
+                 row.priority, row.tier, row.confidence, row.scope_hashes,
                  row.dependencies, row.version
              FROM
                  jsonb_to_recordset($3) AS row (
@@ -441,6 +460,7 @@ async fn replace(
                      confidence bigint,
                      root_digest text,
                      counterpart_digest text,
+                     scope_hashes text[],
                      dependencies jsonb,
                      version text
                  )",
@@ -474,8 +494,11 @@ async fn replace(
     .execute(&mut *conn)
     .await?;
     sqlx::query(
-        "INSERT INTO discovery.proposal SELECT * FROM next_proposals
-         ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO discovery.proposal AS p
+         SELECT n.* FROM next_proposals n
+         LEFT JOIN discovery.proposal old ON old.id = n.id
+         WHERE old.id IS NULL OR n.scope_hashes IS DISTINCT FROM old.scope_hashes
+         ON CONFLICT (id) DO UPDATE SET scope_hashes = excluded.scope_hashes",
     )
     .execute(&mut *conn)
     .await?;

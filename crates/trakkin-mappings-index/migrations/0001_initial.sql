@@ -17,6 +17,20 @@ CREATE TABLE corpus.state (
     CHECK ((agreement_title IS NULL) = (agreement_url IS NULL))
 );
 
+CREATE TABLE corpus.revision (
+    generation BIGINT NOT NULL,
+    commit_id TEXT NOT NULL,
+    ordinal BIGINT GENERATED ALWAYS AS IDENTITY,
+    PRIMARY KEY (generation, commit_id)
+);
+
+CREATE TABLE corpus.reference_change (
+    generation BIGINT NOT NULL,
+    reference_hash TEXT NOT NULL,
+    ordinal BIGINT NOT NULL,
+    PRIMARY KEY (generation, reference_hash)
+);
+
 CREATE TABLE corpus.rebuild (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     generation BIGINT NOT NULL DEFAULT nextval('corpus.generation'),

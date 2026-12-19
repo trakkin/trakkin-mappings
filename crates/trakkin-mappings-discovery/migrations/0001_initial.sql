@@ -42,6 +42,7 @@ CREATE TABLE discovery.proposal (
     priority BIGINT NOT NULL,
     tier TEXT NOT NULL CHECK (tier IN ('commit', 'propose')),
     confidence BIGINT CHECK (confidence BETWEEN 0 AND 100),
+    scope_hashes TEXT [],
     dependencies JSONB NOT NULL CHECK (jsonb_typeof(dependencies) = 'array')
 );
 

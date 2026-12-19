@@ -8,7 +8,7 @@ use trakkin_mappings_source::{
     testing::{Database, publish},
 };
 
-use super::{initialize_collection, publish_catalogs, server::ReviewServer};
+use super::{SHARD, initialize_collection, publish_catalogs, server::ReviewServer};
 use crate::RUNNER;
 
 async fn grant_admin(pool: &sqlx::PgPool) {
@@ -231,7 +231,7 @@ fn auto_publish_hides_previously_staged_eligible_suggestions() {
 }
 
 #[test]
-fn review_queue_follows_the_corpus_and_retires_changed_evidence() {
+fn review_queue_survives_unrelated_commits_and_retires_changed_evidence() {
     trakkin_mappings_source::registry::install(RUNNER.sources);
     let database = Database::start();
     let url = database.url.as_str();
@@ -266,29 +266,45 @@ fn review_queue_follows_the_corpus_and_retires_changed_evidence() {
     cli(&["discovery", "propose"]);
     let previous = proposals(&initial);
     assert!(!previous.is_empty());
+    let assert_unchanged = |revision: &str| {
+        let current = proposals(revision);
+        assert_eq!(current.len(), previous.len());
+        for old in &previous {
+            assert!(
+                current
+                    .iter()
+                    .any(|new| new.id == old.id && new.version == old.version && new.current)
+            );
+        }
+    };
+
     cli(&["discovery", "propose"]);
-    let current = proposals(&initial);
-    assert_eq!(current.len(), previous.len());
-    for old in &previous {
-        assert!(
-            current
-                .iter()
-                .any(|new| new.id == old.id && new.version == old.version && new.current)
-        );
-    }
+    assert_unchanged(&initial);
+
+    fixture.write(SHARD, "a://one => b://one\na://two => b://two\n");
+    let unrelated = fixture.commit().to_string();
+    index();
+    assert_unchanged(&unrelated);
 
     fixture.write(
         "mappings/com.thetvdb+org.themoviedb/ab/c.trk",
         "# Curator correction\ncom.thetvdb://movie/9 !<=> org.themoviedb://movie/8\n",
     );
-    let corrected = fixture.commit().to_string();
+    let related = fixture.commit().to_string();
     index();
-    assert!(proposals(&corrected).iter().all(|p| !p.current));
+    let changed = proposals(&related);
+    assert!(changed.iter().any(|p| !p.current));
+    assert!(changed.iter().any(|p| p.current));
+    assert!(
+        changed
+            .iter()
+            .all(|p| p.current != p.statement.contains("movie/9"))
+    );
     cli(&["discovery", "propose"]);
     assert!(
-        proposals(&corrected)
+        proposals(&related)
             .iter()
-            .all(|p| p.current && !p.statement.contains("movie/9"))
+            .all(|p| !p.statement.contains("movie/9"))
     );
     let removed = previous
         .iter()
@@ -309,7 +325,7 @@ fn review_queue_follows_the_corpus_and_retires_changed_evidence() {
         &[("media:1", json!({"id": 1, "idMal": 42}), json!({}))],
     );
     store.finish().unwrap();
-    let lagging = proposals(&corrected);
+    let lagging = proposals(&related);
     assert!(
         lagging
             .iter()

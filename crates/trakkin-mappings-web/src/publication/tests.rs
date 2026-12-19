@@ -537,7 +537,7 @@ fn concurrent_retries_count_once_and_the_hourly_limit_preserves_the_draft() {
 }
 
 #[tokio::test]
-async fn preview_requires_the_indexed_revision() {
+async fn preview_can_follow_an_unrelated_commit_but_not_a_changed_neighbor() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path();
     let (mut corpus, revision) = checkout(path);
@@ -562,12 +562,22 @@ async fn preview_requires_the_indexed_revision() {
         )
     };
     let before = preview(None).await.unwrap();
-    assert_eq!(before.revision, revision);
-    let file = path.join(&before.files[0].path);
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(file, "example.left://item/2 <=> library://episode/2\n").unwrap();
-    git(path, &["add", "mappings"]);
-    git(path, &["commit", "-m", "update mappings"]);
+    let commit = |text| {
+        let file = path.join(&before.files[0].path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+        git(path, &["add", "mappings"]);
+        git(path, &["commit", "-m", "update mappings"]);
+    };
+    commit("example.left://item/2 <=> library://episode/2\n");
+    let after = preview(None).await.unwrap();
+    assert_ne!(before.revision, after.revision);
+    assert_ne!(before.files[0].before, after.files[0].before);
+    assert_eq!(before.digest, after.digest);
+    let revision = preview(Some(before.revision.clone())).await.unwrap();
+    assert_eq!(revision.tree, before.tree);
+    assert_eq!(revision.files[0].before, before.files[0].before);
+    commit("example.left://item/42 <=> library://episode/2\n");
     for original in [None, Some(before.revision)] {
         assert!(
             matches!(preview(original).await, Err(error) if error.status() == StatusCode::CONFLICT)

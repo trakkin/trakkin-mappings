@@ -277,7 +277,15 @@ pub async fn run(
         )
         .await?;
     }
-    let rows = proposals::stage(&mut tx, &decisions.proposals, catalog.pins.revisions()).await?;
+    let rows = proposals::stage(
+        &mut tx,
+        &decisions,
+        &snapshot,
+        &selection.mappings,
+        catalog.pins.revisions(),
+        commit,
+    )
+    .await?;
     tx.commit().await?;
     let patch = decisions.patch;
     let outcome = Outcome {

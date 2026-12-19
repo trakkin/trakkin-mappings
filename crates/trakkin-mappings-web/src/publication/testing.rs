@@ -48,7 +48,11 @@ pub(crate) fn local(repository: Repository, location: Location, corpus: Corpus) 
     Upstream {
         cache: corpus.location().repository().into(),
         repository,
-        corpus: Arc::new(Mutex::new(Some(Checkout { location, corpus }))),
+        corpus: Arc::new(Mutex::new(Some(Checkout {
+            location,
+            corpus,
+            indexed: None,
+        }))),
     }
 }
 

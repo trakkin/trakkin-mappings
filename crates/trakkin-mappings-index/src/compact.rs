@@ -34,6 +34,31 @@ impl Pending {
     }
 }
 
+async fn track_references(
+    tx: &mut Transaction<'_, Postgres>,
+    generation: i64,
+    ordinal: i64,
+    ids: &[String],
+) -> Result<()> {
+    for chunk in ids.chunks(4096) {
+        sqlx::query(
+            "INSERT INTO corpus.reference_change (generation, reference_hash, ordinal)
+             SELECT DISTINCT generation, reference_hash, $2 AS ordinal
+             FROM corpus.native_reference
+             WHERE generation = $1 AND id = ANY($3)
+             ON CONFLICT (
+                 generation, reference_hash) DO UPDATE SET ordinal = excluded.ordinal
+             WHERE corpus.reference_change.ordinal < excluded.ordinal",
+        )
+        .bind(generation)
+        .bind(ordinal)
+        .bind(chunk)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 impl Index {
     pub async fn refresh(
         &self,
@@ -105,6 +130,17 @@ impl Index {
                 "visible revision changed before compact validation",
             ));
         }
+        let ordinal: i64 = sqlx::query_scalar(
+            "INSERT INTO corpus.revision (generation, commit_id) VALUES ($1, $2)
+             RETURNING ordinal",
+        )
+        .bind(pointer.generation)
+        .bind(revision.target().as_str())
+        .fetch_one(&mut **tx)
+        .await?;
+        let changed = revision.changed_ids().expect("compact delta");
+        let ids = changed.iter().map(ToString::to_string).collect::<Vec<_>>();
+        track_references(tx, pointer.generation, ordinal, &ids).await?;
         self.update_metadata(tx, pointer.generation, &edits.metadata)
             .await?;
         let Json(source_counts) = sqlx::query_scalar("SELECT source_counts FROM corpus.state")
@@ -172,6 +208,7 @@ CREATE TEMP TABLE compact_removed (
                 .await?;
         }
         self.flush(tx, pointer.generation, &mut pending).await?;
+        track_references(tx, pointer.generation, ordinal, &ids).await?;
         let collision: bool = removed > 0
             && sqlx::query_scalar(
                 r#"
@@ -377,6 +414,17 @@ UPDATE corpus.state SET
             .bind(Json(source_counts))
             .execute(&mut **tx)
             .await?;
+            sqlx::query("DELETE FROM corpus.reference_change")
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM corpus.revision")
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("INSERT INTO corpus.revision (generation, commit_id) VALUES ($1, $2)")
+                .bind(job.generation)
+                .bind(job.target.as_str())
+                .execute(&mut **tx)
+                .await?;
             self.drop_rebuild(tx, job.generation).await?;
             Ok(true)
         }
