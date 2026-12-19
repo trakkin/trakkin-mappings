@@ -29,6 +29,7 @@ pub(super) fn verify(
     let propose = |connections: usize| {
         let options = Options {
             job: None,
+            approval: None,
             connections: connections.try_into().unwrap(),
             rules: std::sync::Arc::new(RuleSet::load(&rules().join("discovery")).unwrap()),
         };
@@ -48,6 +49,12 @@ pub(super) fn verify(
     assert!(report.identifiers_rebuilt);
     assert!(report.commit.is_none());
     assert_eq!(report.add, original_queue.len());
+    assert!(
+        report
+            .accepted
+            .values()
+            .all(|accepted| accepted.previous == Some(0))
+    );
 
     let parallel = propose(4);
     assert!(!parallel.identifiers_rebuilt);

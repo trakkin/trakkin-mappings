@@ -67,6 +67,11 @@ enum Action {
     Propose,
     #[command(about = "Commit discovered mappings locally and fast-forward the branch")]
     Commit {
+        #[arg(
+            long,
+            help = "Approve only the patch with this digest from the review report"
+        )]
+        approve: Option<Digest>,
         #[command(flatten)]
         corpus: Selection,
     },
@@ -199,9 +204,10 @@ impl Command {
                 )?;
                 write_json(&report)
             }
-            Action::Commit { corpus } => {
+            Action::Commit { corpus, approve } => {
                 let options = Options {
                     job: None,
+                    approval: approve,
                     rules: rules()?,
                     connections: self.connections,
                 };
@@ -227,6 +233,7 @@ pub(super) async fn propose(
 ) -> Result<Report> {
     let options = Options {
         job: progress.discovery_job(),
+        approval: None,
         rules,
         connections,
     };

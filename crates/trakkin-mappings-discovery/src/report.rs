@@ -8,7 +8,6 @@ use crate::{
     align::Alignment,
     catalog::Catalog,
     pairs::RuleStats,
-    patch::{Action, Change},
     rules::{RuleSet, examples::ExampleOutcome},
     select::Selection,
     semantics::Engine,
@@ -19,6 +18,8 @@ use crate::{
 pub struct Accepted {
     pub count: usize,
     #[serde(default)]
+    pub previous: Option<usize>,
+    #[serde(default)]
     pub samples: Vec<String>,
     #[serde(skip)]
     sample_ids: Vec<Digest>,
@@ -28,11 +29,16 @@ pub struct Accepted {
 pub struct Report {
     pub engine: Digest,
     pub projections: BTreeMap<String, String>,
-    pub changes: Vec<Change>,
+    pub changes: Vec<crate::patch::Change>,
     pub as_of: String,
+    pub review_required: bool,
+    pub awaiting_review: bool,
+    pub patch_digest: Digest,
     pub deferred: usize,
     #[serde(default)]
     pub blocked: usize,
+    pub coverage_alerts: Vec<String>,
+    pub mass_withdrawal: bool,
     pub run: String,
     pub ruleset: Digest,
     pub base: String,
@@ -122,15 +128,42 @@ impl Report {
                 published.join("\n").as_bytes(),
             )
         });
+        let as_of = ruleset.as_of.to_string();
+        let ruleset_digest = ruleset.digest();
+        let edits = patch
+            .edits
+            .iter()
+            .map(|edit| match edit {
+                Edit::Add { text } => serde_json::json!(["add", text]),
+                Edit::Remove { id, expected } => serde_json::json!(["remove", id, expected]),
+                Edit::Replace { id, expected, text } => {
+                    serde_json::json!(["replace", id, expected, text])
+                }
+            })
+            .collect::<Vec<_>>();
+        let bytes = serde_json::to_vec(&(
+            snapshot.commit().as_str(),
+            &as_of,
+            &engine.fingerprint,
+            &ruleset_digest,
+            catalog.pins.revisions(),
+            edits,
+        ))
+        .expect("discovery patch serializes");
         Self {
-            as_of: ruleset.as_of.to_string(),
+            as_of,
+            awaiting_review: false,
+            patch_digest: domain_digest("trakkin:reviewed-patch:v1", &bytes),
             engine: engine.fingerprint,
             projections: engine.projections,
             changes: Vec::new(),
+            review_required: false,
             deferred: 0,
             blocked: 0,
+            coverage_alerts: Vec::new(),
+            mass_withdrawal: false,
             run,
-            ruleset: ruleset.digest(),
+            ruleset: ruleset_digest,
             base: snapshot.commit().to_string(),
             base_tree: None,
             candidate_tree: None,
@@ -163,11 +196,21 @@ impl Report {
         )
     }
 
-    pub(crate) fn record(&mut self, changes: Vec<Change>) {
-        let count = |action| changes.iter().filter(|c| c.action == action).count();
-        self.deferred = count(Action::Defer);
-        self.blocked = count(Action::Block);
-        self.changes = changes;
+    pub(crate) fn compare(&mut self, previous: BTreeMap<String, Accepted>, published: usize) {
+        for (label, before) in previous {
+            self.accepted.entry(label).or_default().previous = Some(before.count);
+        }
+        for (label, accepted) in &mut self.accepted {
+            let previous = *accepted.previous.get_or_insert(0);
+            if substantial(accepted.count.abs_diff(previous), previous) {
+                self.coverage_alerts.push(label.clone());
+            }
+        }
+        let count = |action| self.changes.iter().filter(|c| c.action == action).count();
+        self.deferred = count(crate::patch::Action::Defer);
+        self.blocked = count(crate::patch::Action::Block);
+        self.mass_withdrawal = substantial(self.withdraw, published);
+        self.review_required = self.mass_withdrawal || !self.coverage_alerts.is_empty();
     }
 }
 
@@ -178,4 +221,8 @@ impl RuleCheck {
             .filter(|example| !example.passed)
             .count()
     }
+}
+
+fn substantial(change: usize, total: usize) -> bool {
+    total > 0 && change.saturating_mul(4) >= total
 }

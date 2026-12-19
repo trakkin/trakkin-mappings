@@ -143,7 +143,23 @@ impl Settings {
             progress.clone(),
             publisher,
         ))?;
-        let action = if let Some(commit) = &report.commit {
+        let action = if report.awaiting_review {
+            let withdrawals = if report.mass_withdrawal {
+                report.withdraw
+            } else {
+                0
+            };
+            let reasons = [
+                (withdrawals, "withdrawals"),
+                (report.coverage_alerts.len(), "coverage alerts"),
+            ]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, label)| format!("{label} ({count})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+            format!("Publication held for review: {reasons}. Suggestions unchanged")
+        } else if let Some(commit) = &report.commit {
             format!("Published {}", &commit[..12])
         } else if publisher.is_some() {
             "No eligible changes to publish".to_owned()
@@ -157,6 +173,7 @@ impl Settings {
         Ok(json!({
             "run": report.run, "base": report.base, "add": report.add,
             "replace": report.replace, "withdraw": report.withdraw,
+            "awaiting_review": report.awaiting_review,
         }))
     }
 }

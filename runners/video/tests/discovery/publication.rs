@@ -27,6 +27,9 @@ fn publication_boundary() {
     let pause = std::env::var("PUBLICATION_STAGE").unwrap();
     let options = Options {
         job: None,
+        approval: std::env::var("PUBLICATION_APPROVAL")
+            .ok()
+            .map(|id| id.parse().unwrap()),
         rules: RuleSet::load(
             &Path::new(&std::env::var_os("PUBLICATION_RULES").unwrap()).join("discovery"),
         )
@@ -59,11 +62,18 @@ fn publication_boundary() {
     });
 }
 
-pub(super) fn interrupt_publication(directory: &Path, config: &Path, database: &str, stage: Stage) {
+pub(super) fn interrupt_publication(
+    directory: &Path,
+    config: &Path,
+    database: &str,
+    stage: Stage,
+    approval: &str,
+) {
     let mut worker = Command::new(std::env::current_exe().unwrap())
         .current_dir(directory)
         .env("DISPOSABLE_DATABASE", database)
         .env("PUBLICATION_RULES", config)
+        .env("PUBLICATION_APPROVAL", approval)
         .env("PUBLICATION_STAGE", stage.to_string())
         .args([
             "--ignored",
@@ -102,6 +112,7 @@ fn automatic_publication_settles_staged_suggestions_only_after_push() {
     let options = Options {
         job: None,
         rules: RuleSet::load(&rules().join("discovery")).unwrap().into(),
+        approval: None,
         connections: 1.try_into().unwrap(),
     };
     let mut corpus = Corpus::local_inferred(fixture.git.clone(), "refs/heads/main").unwrap();
@@ -164,7 +175,7 @@ fn automatic_publication_settles_staged_suggestions_only_after_push() {
 }
 
 #[test]
-fn publication_continues_past_uncertain_entries() {
+fn publication_continues_past_uncertain_entries_but_holds_mass_withdrawals() {
     trakkin_mappings_source::registry::install(RUNNER.sources);
     let database = Database::start();
     let url = database.url.as_str();
@@ -242,28 +253,42 @@ fn publication_continues_past_uncertain_entries() {
         ]);
         serde_json::from_value::<Report>(report).unwrap()
     };
+    let delete = |ids: std::ops::RangeInclusive<u32>| {
+        let mut store = PostgresStore::connect(url, "com.thetvdb", &["movie"]).unwrap();
+        store.begin().unwrap();
+        store
+            .commit(Commit {
+                state: &json!({}),
+                seen: &[],
+                run_id: "deletion",
+                batch: &Batch {
+                    updates: ids
+                        .map(|id| {
+                            let update = Update::deletion(&json!({"id": id}), json!({})).unwrap();
+                            (format!("movie:{id}"), update)
+                        })
+                        .collect(),
+                },
+            })
+            .unwrap();
+        store.finish().unwrap();
+        index_native(url, "com.thetvdb").unwrap();
+    };
+
     let first = discover();
     assert_eq!(first.unavailable, 1);
     assert!(first.commit.is_some());
 
-    let mut store = PostgresStore::connect(url, "com.thetvdb", &["movie"]).unwrap();
-    store.begin().unwrap();
-    store
-        .commit(Commit {
-            state: &json!({}),
-            seen: &[],
-            run_id: "deletion",
-            batch: &Batch {
-                updates: std::collections::BTreeMap::from([(
-                    "movie:1".into(),
-                    Update::deletion(&json!({"id": 1}), json!({})).unwrap(),
-                )]),
-            },
-        })
-        .unwrap();
-    store.finish().unwrap();
-    index_native(url, "com.thetvdb").unwrap();
+    delete(1..=1);
     let routine = discover();
     assert_eq!(routine.withdraw, 1);
     assert!(routine.commit.is_some());
+
+    fixture.write("mappings/a+b/ab/d.trk", "a://two => b://two\n");
+    fixture.commit();
+    delete(2..=8);
+    let held = discover();
+    assert_eq!(held.withdraw, 7);
+    assert!(held.mass_withdrawal && !held.coverage_alerts.is_empty());
+    assert!(held.awaiting_review && held.commit.is_none());
 }

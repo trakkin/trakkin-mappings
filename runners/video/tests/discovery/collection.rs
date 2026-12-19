@@ -231,6 +231,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
     assert_eq!(rerun["run"], interrupted_run);
     assert_eq!(rerun["candidate_tree"], applied["candidate_tree"]);
     assert_eq!(rerun["base_tree"], rerun["candidate_tree"]);
+    assert_eq!(rerun["review_required"], false);
     assert_eq!(rerun["add"], 0);
     assert_eq!(rerun["replace"], 0);
     assert_eq!(rerun["withdraw"], 0);
@@ -273,6 +274,7 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
             .any(|change| change["action"] == "defer" && change["proof"] == "pending"),
         "{pending}"
     );
+    assert_eq!(pending["review_required"], false);
     assert!(pending["deferred"].as_u64().unwrap() > 0);
     execute("UPDATE ingestion.acquisitions SET pending=false WHERE root='tv:4'");
     assert_eq!(
@@ -331,6 +333,7 @@ verdict = "uncertain"
     assert_eq!(withheld["audit_uncertain"], 1);
     assert_eq!(withheld["withheld_candidates"], 3, "{withheld}");
     assert_eq!(withheld["positives"], 0);
+    assert!(!invalid["coverage_alerts"].as_array().unwrap().is_empty());
     assert_eq!(cli(&["discovery", "propose"])["add"], 0);
     let empty = runtime
         .block_on(store.list(
@@ -420,24 +423,39 @@ verdict = "uncertain"
         config.replace("commit = 0.85", "commit = 1.0"),
     )
     .unwrap();
-    let strict_commit = || {
-        success(
-            RUNNER
-                .command()
-                .current_dir(strict.path())
-                .env("TRAKKIN_MAPPINGS_RULES", "discovery")
-                .args([
-                    "discovery",
-                    "commit",
-                    "--corpus",
-                    directory.to_str().unwrap(),
-                    "--database-url",
-                    url,
-                ])
-                .output()
-                .unwrap(),
-        )
+    let strict_run = |approval: Option<&str>| {
+        let mut cmd = RUNNER.command();
+        cmd.current_dir(strict.path())
+            .env("TRAKKIN_MAPPINGS_RULES", "discovery")
+            .args([
+                "discovery",
+                "commit",
+                "--corpus",
+                directory.to_str().unwrap(),
+                "--database-url",
+                url,
+            ]);
+        if let Some(id) = approval {
+            cmd.args(["--approve", id]);
+        }
+        success(cmd.output().unwrap())
     };
+    let strict_commit = || {
+        let review = strict_run(None);
+        if review["awaiting_review"] == true {
+            strict_run(review["patch_digest"].as_str())
+        } else {
+            review
+        }
+    };
+    let review = strict_run(None);
+    assert_eq!(review["awaiting_review"], true);
+    assert!(review["commit"].is_null());
+    let approval = review["patch_digest"].as_str().unwrap();
+    assert_eq!(
+        strict_run(review["ruleset"].as_str())["awaiting_review"],
+        true
+    );
     let proposal_set = || proposals::versions(url);
     let mut recovered = Vec::new();
     for stage in [Stage::Publishing, Stage::Finalizing, Stage::Published] {
@@ -450,7 +468,7 @@ verdict = "uncertain"
         git(path, &["config", "user.name", "Discovery Test"]);
         git(path, &["config", "user.email", "test@example.invalid"]);
         let base = git(path, &["rev-parse", "HEAD"]);
-        interrupt_publication(path, strict.path(), url, stage);
+        interrupt_publication(path, strict.path(), url, stage, approval);
         let head = git(path, &["rev-parse", "HEAD"]);
         assert_eq!(head == base, stage == Stage::Publishing);
         let latest = cli(&["discovery", "runs", "--limit", "1"]);
@@ -467,6 +485,8 @@ verdict = "uncertain"
                     .args([
                         "discovery",
                         "commit",
+                        "--approve",
+                        approval,
                         "--corpus",
                         path.to_str().unwrap(),
                         "--database-url",
@@ -523,6 +543,7 @@ WHERE finished_at IS NOT NULL AND report ->> 'commit' = $1
         .collect::<Vec<_>>();
     assert!(!demotions.is_empty(), "{demoted}");
     assert_eq!(demoted["withdraw"], demotions.len());
+    assert_eq!(demoted["review_required"], true);
     let revision = demoted["commit"].as_str().unwrap();
     let indexed = cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     assert_eq!(indexed["revision"], revision);

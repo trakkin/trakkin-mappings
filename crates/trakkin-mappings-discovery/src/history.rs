@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use serde::Serialize;
 use sqlx::{Connection, FromRow, PgConnection, PgPool, types::Json};
 
-use crate::{Report, RuleSet, Sink, semantics::DISCOVERY_REVISION};
+use crate::{Accepted, Report, RuleSet, Sink, semantics::DISCOVERY_REVISION};
 
 #[derive(Debug, Serialize, FromRow)]
 pub struct RunSummary {
@@ -38,6 +40,21 @@ pub async fn history(pool: &PgPool, limit: u32) -> Result<Vec<RunSummary>> {
     .bind(i64::from(limit))
     .fetch_all(pool)
     .await?)
+}
+
+pub(crate) async fn previous(conn: &mut PgConnection) -> Result<BTreeMap<String, Accepted>> {
+    let accepted: Option<Json<BTreeMap<String, Accepted>>> = sqlx::query_scalar(
+        "SELECT report -> 'accepted' AS accepted
+         FROM discovery.run
+         WHERE
+             finished_at IS NOT NULL AND sink = 'commit'
+             AND report ->> 'commit' IS NOT NULL
+         ORDER BY finished_at DESC
+         LIMIT 1",
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(accepted.map(|accepted| accepted.0).unwrap_or_default())
 }
 
 pub(crate) async fn begin(
@@ -111,7 +128,9 @@ pub(crate) async fn finish(
     rows: &[serde_json::Value],
 ) -> Result<()> {
     let mut tx = conn.begin().await?;
-    crate::proposals::store(&mut tx, report.revision(), &report.run, rows).await?;
+    if !report.awaiting_review {
+        crate::proposals::store(&mut tx, report.revision(), &report.run, rows).await?;
+    }
     let updated = sqlx::query(
         "UPDATE discovery.run
                  SET finished_at = now(), report = $2, candidate = NULL

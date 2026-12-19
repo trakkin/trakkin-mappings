@@ -5,7 +5,7 @@ use futures_util::future::BoxFuture;
 use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio_util::sync::CancellationToken;
 use trakkin_mappings_corpus::{Commit, Corpus, PatchLimits, Snapshot};
-use trakkin_mappings_language::Identifier;
+use trakkin_mappings_language::{Digest, Identifier};
 
 use crate::{
     align::{self, Alignment},
@@ -45,6 +45,7 @@ pub enum Sink<'a> {
 #[derive(Clone)]
 pub struct Options {
     pub rules: Arc<RuleSet>,
+    pub approval: Option<Digest>,
     pub connections: NonZeroUsize,
     pub job: Option<JobControl>,
 }
@@ -163,6 +164,10 @@ pub async fn run(
         Sink::Propose => None,
     };
     let commit = corpus.is_some();
+    ensure!(
+        options.approval.is_none() || matches!(sink, Sink::Commit(_)),
+        "Approve a reviewed patch only in a local commit"
+    );
     let progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(progress);
     let cancel = options
         .job
@@ -186,6 +191,7 @@ pub async fn run(
         history::finish(&mut conn, &report, &rows).await?;
         return Ok(report);
     }
+    let previous = history::previous(&mut conn).await?;
     let run = history::begin(&mut conn, sink, &options.rules).await?;
     let matching = async {
         let identifiers = crate::identifiers::refresh(
@@ -302,8 +308,16 @@ pub async fn run(
         report.identifier_pairs_refreshed = Some(checkpoint.refreshed);
         report.identifiers_rebuilt = checkpoint.rebuilt;
     }
-    report.record(decisions.changes);
+    report.changes = decisions.changes;
+    report.compare(previous, snapshot.len());
     if let Some(corpus) = corpus {
+        report.awaiting_review = !patch.edits.is_empty()
+            && report.review_required
+            && options.approval.as_ref() != Some(&report.patch_digest);
+        if report.awaiting_review {
+            history::finish(&mut conn, &report, &[]).await?;
+            return Ok(report);
+        }
         let candidate =
             corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
         report.commit = candidate.commit().map(ToString::to_string);

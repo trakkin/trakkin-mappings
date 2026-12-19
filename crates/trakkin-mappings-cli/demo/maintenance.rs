@@ -111,6 +111,7 @@ impl Catalog {
         rules.as_of = "2026-01-01".parse()?;
         let options = discovery::Options {
             job: progress.discovery_job(),
+            approval: None,
             rules: Arc::new(rules),
             connections: OBSERVATION_CONNECTIONS,
         };
