@@ -37,6 +37,8 @@ pub struct Report {
     pub deferred: usize,
     #[serde(default)]
     pub blocked: usize,
+    #[serde(default)]
+    pub challenged: usize,
     pub coverage_alerts: Vec<String>,
     pub mass_withdrawal: bool,
     pub run: String,
@@ -160,6 +162,7 @@ impl Report {
             review_required: false,
             deferred: 0,
             blocked: 0,
+            challenged: 0,
             coverage_alerts: Vec::new(),
             mass_withdrawal: false,
             run,
@@ -209,6 +212,7 @@ impl Report {
         let count = |action| self.changes.iter().filter(|c| c.action == action).count();
         self.deferred = count(crate::patch::Action::Defer);
         self.blocked = count(crate::patch::Action::Block);
+        self.challenged = count(crate::patch::Action::Challenge);
         self.mass_withdrawal = substantial(self.withdraw, published);
         self.review_required = self.mass_withdrawal
             || !self.verified.address_conflicts.is_empty()

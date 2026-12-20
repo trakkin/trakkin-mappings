@@ -46,6 +46,7 @@ pub enum Sink<'a> {
 pub struct Options {
     pub rules: Arc<RuleSet>,
     pub approval: Option<Digest>,
+    pub resolutions: BTreeMap<Digest, crate::Resolution>,
     pub connections: NonZeroUsize,
     pub job: Option<JobControl>,
 }
@@ -165,6 +166,10 @@ pub async fn run(
     };
     let commit = corpus.is_some();
     ensure!(
+        options.resolutions.is_empty() || matches!(sink, Sink::Commit(_)),
+        "Resolve challenges only in a local commit"
+    );
+    ensure!(
         options.approval.is_none() || matches!(sink, Sink::Commit(_)),
         "Approve a reviewed patch only in a local commit"
     );
@@ -271,6 +276,7 @@ pub async fn run(
         &snapshot,
         &catalog,
         commit,
+        crate::challenges::Review::new(&snapshot, &engine, options),
     )
     .await?;
     if let Some(work) = &catalog.workset {

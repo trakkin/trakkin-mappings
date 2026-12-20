@@ -2,6 +2,7 @@ mod addresses;
 mod align;
 mod cache;
 mod catalog;
+mod challenges;
 mod claim;
 mod consistency;
 mod evaluate;
@@ -23,6 +24,7 @@ mod verify;
 mod workset;
 
 pub use align::{Alignment, Outcome};
+pub use challenges::{Challenge, Resolution};
 pub use evaluate::Evaluation;
 pub use history::{RunSummary, history};
 pub use pairs::RuleStats;

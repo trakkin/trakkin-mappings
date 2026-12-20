@@ -28,6 +28,8 @@ pub enum Action {
     Retire,
     Protect,
     Block,
+    Challenge,
+    Adopt,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
@@ -47,6 +49,8 @@ pub enum Proof {
 
 #[derive(Deserialize, Serialize)]
 pub struct Change {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<Box<crate::Challenge>>,
     pub id: Digest,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous: Option<Digest>,
@@ -94,6 +98,7 @@ fn decide(existing: bool, generated: bool, tier: Option<Tier>, proof: Proof) -> 
     }
     match (existing, tier, proof) {
         (true, None, Proof::Deleted) => Action::Retire,
+        (true, None, Proof::Live) => Action::Challenge,
         (_, _, Proof::Inconsistent | Proof::Limit) => Action::Block,
         (_, _, proof) if proof != Proof::Live => Action::Defer,
         (true, Some(Tier::Commit), _) => Action::Retain,
@@ -108,7 +113,7 @@ async fn endpoint_evidence(
     conn: &mut PgConnection,
     roots: BTreeSet<NativeRef>,
     pins: &BTreeMap<String, i64>,
-) -> Result<BTreeMap<NativeRef, Proof>> {
+) -> Result<BTreeMap<NativeRef, (Proof, i64)>> {
     let mut evidence = BTreeMap::new();
     let roots = roots.into_iter().collect::<Vec<_>>();
     for batch in roots.chunks(4096) {
@@ -149,8 +154,8 @@ async fn endpoint_evidence(
             };
             evidence
                 .entry(root)
-                .and_modify(|proof| *proof = Proof::Invalid)
-                .or_insert(proof);
+                .and_modify(|(proof, _)| *proof = Proof::Invalid)
+                .or_insert((proof, projected));
         }
     }
     Ok(evidence)
@@ -163,6 +168,7 @@ pub(crate) async fn decisions<'a>(
     snapshot: &Snapshot,
     catalog: &Catalog,
     commit: bool,
+    mut review: crate::challenges::Review<'_>,
 ) -> Result<Decisions<'a>> {
     let candidates = mappings
         .iter()
@@ -199,7 +205,7 @@ pub(crate) async fn decisions<'a>(
         roots.extend(crate::consistency::endpoints(mapping).cloned());
     }
     let evidence = endpoint_evidence(conn, roots, catalog.pins.revisions()).await?;
-    let endpoint = |root: &NativeRef| evidence.get(root).copied().unwrap_or(Proof::Missing);
+    let endpoint = |root: &NativeRef| evidence.get(root).map_or(Proof::Missing, |e| e.0);
     let prior_proof = |record: &trakkin_mappings_language::Record| {
         record
             .statement()
@@ -273,7 +279,31 @@ pub(crate) async fn decisions<'a>(
         let previous = current
             .as_ref()
             .map(|entry| entry.record.revision().clone());
+        let challenge = if action == Action::Challenge {
+            let revisions = current
+                .as_ref()
+                .unwrap()
+                .record
+                .statement()
+                .selections()
+                .map(|s| (s.root.clone(), evidence[&s.root].1))
+                .collect();
+            let (decision, details) = review.challenge(id, revisions)?;
+            action = decision;
+            Some(Box::new(details))
+        } else {
+            None
+        };
         match action {
+            Action::Adopt => patch.edits.push(Edit::Replace {
+                id: id.clone(),
+                expected: previous.clone().unwrap(),
+                text: current
+                    .as_ref()
+                    .unwrap()
+                    .record
+                    .format_without_annotation(trakkin_mappings_corpus::DISCOVERED),
+            }),
             Action::Add => {
                 let candidate = candidate.unwrap();
                 patch.edits.push(Edit::Add {
@@ -303,7 +333,7 @@ pub(crate) async fn decisions<'a>(
             }
             _ => {}
         }
-        if matches!(action, Action::Block | Action::Defer) {
+        if challenge.is_some() || matches!(action, Action::Block | Action::Defer) {
             if let Some(existing) = &current {
                 recheck.extend(
                     existing
@@ -319,6 +349,7 @@ pub(crate) async fn decisions<'a>(
         }
         if action != Action::Retain {
             changes.push(Change {
+                challenge,
                 id: id.clone(),
                 previous,
                 action,
@@ -326,6 +357,7 @@ pub(crate) async fn decisions<'a>(
             });
         }
     }
+    review.finish()?;
     Ok(Decisions {
         patch,
         proposals,
@@ -344,7 +376,7 @@ mod tests {
             decide(true, true, Some(Tier::Propose), Proof::Live),
             Action::Demote
         );
-        assert_eq!(decide(true, true, None, Proof::Live), Action::Defer);
+        assert_eq!(decide(true, true, None, Proof::Live), Action::Challenge);
         assert_eq!(
             decide(false, false, Some(Tier::Commit), Proof::Inconsistent),
             Action::Block

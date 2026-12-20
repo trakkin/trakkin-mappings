@@ -11,8 +11,8 @@ use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
 use trakkin_mappings_discovery::{
-    Options, Progress, Report, RuleSet, Sink, Stage, calibrate, check_rules, evaluate, history,
-    run, verify,
+    Options, Progress, Report, Resolution, RuleSet, Sink, Stage, calibrate, check_rules, evaluate,
+    history, run, verify,
 };
 use trakkin_mappings_index::Index;
 use trakkin_mappings_language::Digest;
@@ -72,6 +72,18 @@ enum Action {
             help = "Approve only the patch with this digest from the review report"
         )]
         approve: Option<Digest>,
+        #[arg(
+            long,
+            value_name = "VERSION",
+            help = "Take curator ownership of a challenged mapping using its challenge.version"
+        )]
+        adopt: Vec<Digest>,
+        #[arg(
+            long,
+            value_name = "VERSION",
+            help = "Remove a challenged mapping using its challenge.version"
+        )]
+        retire: Vec<Digest>,
         #[command(flatten)]
         corpus: Selection,
     },
@@ -204,10 +216,27 @@ impl Command {
                 )?;
                 write_json(&report)
             }
-            Action::Commit { corpus, approve } => {
+            Action::Commit {
+                corpus,
+                approve,
+                adopt,
+                retire,
+            } => {
+                let mut resolutions = std::collections::BTreeMap::new();
+                for (versions, decision) in
+                    [(adopt, Resolution::Adopt), (retire, Resolution::Retire)]
+                {
+                    for version in versions {
+                        anyhow::ensure!(
+                            resolutions.insert(version, decision).is_none(),
+                            "Each challenge must have exactly one resolution"
+                        );
+                    }
+                }
                 let options = Options {
                     job: None,
                     approval: approve,
+                    resolutions,
                     rules: rules()?,
                     connections: self.connections,
                 };
@@ -234,6 +263,7 @@ pub(super) async fn propose(
     let options = Options {
         job: progress.discovery_job(),
         approval: None,
+        resolutions: Default::default(),
         rules,
         connections,
     };

@@ -30,6 +30,7 @@ pub(super) fn verify(
         let options = Options {
             job: None,
             approval: None,
+            resolutions: Default::default(),
             connections: connections.try_into().unwrap(),
             rules: std::sync::Arc::new(RuleSet::load(&rules().join("discovery")).unwrap()),
         };

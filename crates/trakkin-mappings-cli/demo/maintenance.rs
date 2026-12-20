@@ -112,6 +112,7 @@ impl Catalog {
         let options = discovery::Options {
             job: progress.discovery_job(),
             approval: None,
+            resolutions: Default::default(),
             rules: Arc::new(rules),
             connections: OBSERVATION_CONNECTIONS,
         };

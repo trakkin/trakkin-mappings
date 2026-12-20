@@ -128,6 +128,7 @@ classes = ["game"]
         rules: RuleSet::load(software.path())?.into(),
         connections: 2.try_into()?,
         approval: None,
+        resolutions: Default::default(),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

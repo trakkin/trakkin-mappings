@@ -28,6 +28,7 @@ fn publication_boundary() {
     let pause = std::env::var("PUBLICATION_STAGE").unwrap();
     let options = Options {
         job: None,
+        resolutions: Default::default(),
         approval: std::env::var("PUBLICATION_APPROVAL")
             .ok()
             .map(|id| id.parse().unwrap()),
@@ -163,6 +164,7 @@ fn automatic_publication_settles_staged_suggestions_only_after_push() {
         job: None,
         rules: RuleSet::load(&rules().join("discovery")).unwrap().into(),
         approval: None,
+        resolutions: Default::default(),
         connections: 1.try_into().unwrap(),
     };
     let mut corpus = Corpus::local_inferred(fixture.git.clone(), "refs/heads/main").unwrap();
