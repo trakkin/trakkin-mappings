@@ -210,7 +210,9 @@ impl Report {
         self.deferred = count(crate::patch::Action::Defer);
         self.blocked = count(crate::patch::Action::Block);
         self.mass_withdrawal = substantial(self.withdraw, published);
-        self.review_required = self.mass_withdrawal || !self.coverage_alerts.is_empty();
+        self.review_required = self.mass_withdrawal
+            || !self.verified.address_conflicts.is_empty()
+            || !self.coverage_alerts.is_empty();
     }
 }
 

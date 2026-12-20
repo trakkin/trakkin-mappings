@@ -10,7 +10,8 @@ use trakkin_mappings_corpus::{
     Corpus, GitRepository,
     testing::{Repository, git},
 };
-use trakkin_mappings_discovery::{JobControl, Options, Report, RuleSet, Sink, Stage, run};
+use trakkin_mappings_discovery::{Action, JobControl, Options, Report, RuleSet, Sink, Stage, run};
+use trakkin_mappings_language::parse_record;
 use trakkin_mappings_source::{
     storage::{Batch, Commit, PostgresStore, Update, index_native},
     testing::{Database, publish_source},
@@ -100,6 +101,55 @@ pub(super) fn interrupt_publication(
     assert!(!worker.wait().unwrap().success());
 }
 
+fn publish_matching_seasons(url: &str) {
+    let tvdb = (1..=12)
+        .map(|n| json!({"id":100+n,"seasonNumber":1,"number":n}))
+        .collect::<Vec<_>>();
+    let tmdb = (1..=12)
+        .map(|n| json!({"id":200+n,"season_number":1,"episode_number":n}))
+        .collect::<Vec<_>>();
+    publish_source(
+        url,
+        "com.thetvdb",
+        &["series", "episode"],
+        &[
+            (
+                "series:1",
+                json!({
+                    "series": {
+                        "id": 1,
+                        "seasonTypes": [{"id": 1, "type": "official"}],
+                        "remoteIds": [{"sourceName": "TMDB", "id": "2"}]
+                    },
+                    "episode_orders": {"official": tvdb},
+                    "episode_order_complete": {"official": true}
+                }),
+                json!({}),
+            ),
+            ("episode:107", tvdb[6].clone(), json!({"parent":"series:1"})),
+        ],
+    );
+    publish_source(
+        url,
+        "org.themoviedb",
+        &["tv", "season", "episode"],
+        &[
+            (
+                "tv:2",
+                json!({"id":2,"seasons":[{"id":3,"season_number":1,"episode_count":12}]}),
+                json!({}),
+            ),
+            (
+                "season:3",
+                json!({"id":3,"season_number":1,"episodes":tmdb}),
+                json!({"parent":"tv:2"}),
+            ),
+            ("episode:207", tmdb[6].clone(), json!({"parent":"season:3"})),
+            ("episode:208", tmdb[7].clone(), json!({"parent":"season:3"})),
+        ],
+    );
+}
+
 #[test]
 fn automatic_publication_settles_staged_suggestions_only_after_push() {
     trakkin_mappings_source::registry::install(RUNNER.sources);
@@ -172,6 +222,83 @@ fn automatic_publication_settles_staged_suggestions_only_after_push() {
     assert_eq!(pushed.add, 8);
     assert!(pushed.commit.is_some());
     assert_eq!(queued(), 0);
+}
+
+#[test]
+fn a_curated_episode_rejection_blocks_automatic_publication_of_a_new_range() {
+    trakkin_mappings_source::registry::install(RUNNER.sources);
+    let database = Database::start();
+    let url = database.url.as_str();
+    publish_matching_seasons(url);
+    let fixture = Repository::init();
+    let directory = fixture.root();
+    fixture.write(
+        "manifest.toml",
+        r#"version = 1
+instance = "fixture"
+licenses = ["CC0-1.0"]
+classes = ["video"]
+[namespaces]
+"com.thetvdb" = {}
+"org.themoviedb" = {}
+"#,
+    );
+    let cli = RUNNER.cli(url);
+    let discover = |id| {
+        fixture.write(
+            "mappings/com.thetvdb+org.themoviedb/ab/c.trk",
+            format!(
+                "# Different cuts\ncom.thetvdb://episode/107 !<=> org.themoviedb://episode/{id}\n"
+            ),
+        );
+        let base = fixture.commit().to_string();
+        let report = cli(&[
+            "discovery",
+            "commit",
+            "--corpus",
+            directory.to_str().unwrap(),
+        ]);
+        (base, serde_json::from_value::<Report>(report).unwrap())
+    };
+    let assert_add = |report: &Report, text: &str| {
+        let id = parse_record(text, Default::default())
+            .unwrap()
+            .assertion_id();
+        assert!(
+            report
+                .changes
+                .iter()
+                .any(|change| change.action == Action::Add && change.id == id),
+            "missing addition: {text}"
+        );
+        id
+    };
+    let range = "com.thetvdb://series/1 :: episode(order=official, season=1, episode=1..12)
+        <=> org.themoviedb://tv/2 :: episode(season=1, episode=1..12)";
+    let (base, blocked) = discover(207);
+    let range_id = assert_add(&blocked, range);
+    assert_add(
+        &blocked,
+        "com.thetvdb://episode/107
+        <=> com.thetvdb://series/1 :: episode(order=official, season=1, episode=7)",
+    );
+    assert_add(
+        &blocked,
+        "org.themoviedb://episode/207
+        <=> org.themoviedb://tv/2 :: episode(season=1, episode=7)",
+    );
+    assert_eq!(blocked.verified.address_conflicts, [range_id].into());
+    assert!(blocked.review_required && blocked.awaiting_review);
+    assert!(blocked.commit.is_none());
+    assert_eq!(git(directory, &["rev-parse", "main"]).trim(), base);
+
+    let (_, allowed) = discover(208);
+    assert!(allowed.verified.address_conflicts.is_empty());
+    assert_add(&allowed, range);
+    assert_eq!(
+        allowed.commit.unwrap(),
+        git(directory, &["rev-parse", "main"]).trim()
+    );
 }
 
 #[test]

@@ -30,6 +30,7 @@ tokio.workspace = true
 trakkin-mappings-cli = { workspace = true, features = ["testing"] }
 trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
 trakkin-mappings-discovery.workspace = true
+trakkin-mappings-language.workspace = true
 trakkin-mappings-source = { workspace = true, features = ["testing"] }
 
 [workspace]

@@ -151,6 +151,7 @@ impl Settings {
             };
             let reasons = [
                 (withdrawals, "withdrawals"),
+                (report.verified.address_conflicts.len(), "address conflicts"),
                 (report.coverage_alerts.len(), "coverage alerts"),
             ]
             .into_iter()

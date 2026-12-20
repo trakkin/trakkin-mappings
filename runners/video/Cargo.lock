@@ -3435,6 +3435,7 @@ dependencies = [
  "trakkin-mappings-cli",
  "trakkin-mappings-corpus",
  "trakkin-mappings-discovery",
+ "trakkin-mappings-language",
  "trakkin-mappings-source",
 ]
 
