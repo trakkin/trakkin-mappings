@@ -26,6 +26,16 @@ use crate::RUNNER;
 
 #[test]
 fn discovery_writes_stable_local_edges_and_respects_rejections() {
+    discovery(false);
+}
+
+#[test]
+#[ignore = "measure discovery fanout and index rebuild costs on a disposable corpus"]
+fn discovery_fanout_and_rebuild_costs() {
+    discovery(true);
+}
+
+fn discovery(measure: bool) {
     trakkin_mappings_source::registry::install(RUNNER.sources);
 
     let database = Database::start();
@@ -55,7 +65,10 @@ fn discovery_writes_stable_local_edges_and_respects_rejections() {
             directory.to_str().unwrap(),
         ])
     };
-    proposals::verify(directory, url, &runtime, &pool);
+    proposals::verify(directory, url, &runtime, &pool, measure);
+    if measure {
+        return;
+    }
     assert_eq!(git(directory, &["rev-parse", "main"]).trim(), base);
     let store = Store::new(pool.clone());
     let sources = [

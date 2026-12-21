@@ -3,6 +3,7 @@ mod proposals;
 mod publication;
 mod refresh;
 mod review;
+mod scale;
 mod server;
 
 use std::path::Path;
