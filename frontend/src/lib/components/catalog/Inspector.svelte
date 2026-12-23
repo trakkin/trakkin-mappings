@@ -1,11 +1,11 @@
 <script lang="ts">
-import type { ComposeQuery } from "$/lib/api/generated/client";
-import { composing, openComposer } from "$/lib/state/compose";
 import { afterNavigate, goto } from "$app/navigation";
 import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
 import { Dialog, IconButton } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
+import type { ComposeQuery } from "#/lib/api/generated/client.ts";
+import { composing, openComposer } from "#/lib/state/compose.ts";
 
 type Props = {
   title: string;
@@ -34,8 +34,8 @@ let {
 const wide = new MediaQuery("min-width: 80rem");
 let panel = $state<HTMLElement>();
 
-afterNavigate(() => {
-  if (!panel) return;
+afterNavigate(({ shallow }) => {
+  if (shallow || !panel) return;
   panel.focus({ preventScroll: true });
   const selected = document.querySelector('a[aria-current="true"]');
   (selected?.closest("tr") ?? selected)?.scrollIntoView({ block: "nearest" });
@@ -43,7 +43,7 @@ afterNavigate(() => {
 
 function close() {
   const trigger = rows[index]?.href;
-  void goto(back, { noScroll: true }).then(() => {
+  void goto(back, { reset: false }).then(() => {
     if (!trigger) return;
     const link = Array.from(document.links).find((item) => item.getAttribute("href") === trigger);
     link?.focus({ preventScroll: true });
@@ -77,7 +77,7 @@ function key(e: KeyboardEvent) {
   const to = e.key === "j" || e.key === "ArrowRight" ? next : e.key === "k" || e.key === "ArrowLeft" ? previous : null;
   if (to) {
     e.preventDefault();
-    void goto(to, { noScroll: true });
+    void goto(to, { reset: false });
   }
 }
 </script>
@@ -93,7 +93,7 @@ function key(e: KeyboardEvent) {
       size="sm"
       variant="ghost"
       disabled={!previous}
-      onclick={() => previous && goto(previous, { noScroll: true })}
+      onclick={() => previous && goto(previous, { reset: false })}
       label="Previous"
       title="Previous (k)"
       aria-keyshortcuts="k ArrowLeft"
@@ -101,15 +101,17 @@ function key(e: KeyboardEvent) {
     {#if index >= 0}
       <span
         class="min-w-10 text-center tabular-nums whitespace-nowrap"
-        aria-live="polite">{index + 1} / {rows.length}</span
+        aria-live="polite"
       >
+        {index + 1} / {rows.length}
+      </span>
     {/if}
     <IconButton
       icon={ChevronRight}
       size="sm"
       variant="ghost"
       disabled={!next}
-      onclick={() => next && goto(next, { noScroll: true })}
+      onclick={() => next && goto(next, { reset: false })}
       label="Next"
       title="Next (j)"
       aria-keyshortcuts="j ArrowRight"

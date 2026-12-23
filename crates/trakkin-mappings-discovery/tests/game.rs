@@ -79,7 +79,7 @@ classes = ["game"]
     )?;
     fs::write(data.path().join("rules.toml"), "not trusted or parsed")?;
     for args in [
-        &["init", "-b", "main"][..],
+        &["init", "--object-format=sha1", "-b", "main"][..],
         &["add", "-A"],
         &["commit", "-m", "fixture"],
     ] {

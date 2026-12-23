@@ -1,8 +1,8 @@
 <script lang="ts">
-import type { Row } from "$/lib/api/generated/client";
-import Result from "$/lib/components/catalog/Result.svelte";
 import type { LucideIcon } from "@lucide/svelte";
 import { Button, Chip, Panel, SectionHeading } from "@trakkin/svelte";
+import type { Row } from "#/lib/api/generated/client.ts";
+import Result from "#/lib/components/catalog/Result.svelte";
 
 type Props = {
   title: string;
@@ -40,6 +40,8 @@ let { title, icon, rows, more, empty = "No entries." }: Props = $props();
   {/if}
   {#if more}<Button
       href={more}
-      size="sm">Browse all mappings</Button
-    >{/if}
+      size="sm"
+    >
+      Browse all mappings
+    </Button>{/if}
 </section>

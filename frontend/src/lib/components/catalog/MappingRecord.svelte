@@ -12,8 +12,10 @@ let { title, text, provenance }: Props = $props();
     <SectionHeading
       class="grow"
       level={3}
-      icon={FileCode}>{title}</SectionHeading
+      icon={FileCode}
     >
+      {title}
+    </SectionHeading>
     <CopyButton
       value={text}
       label="Copy record"

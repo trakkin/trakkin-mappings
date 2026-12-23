@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "$tests/support/app";
+import { expect, test } from "#tests/support/app.ts";
 
 test("source counts open filtered mappings and catalog entries", async ({ page }) => {
   await page.goto("./sources");

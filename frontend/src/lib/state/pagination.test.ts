@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageSize, pagination, resultRange, searchScope } from "$/lib/state/pagination";
+import { pageSize, pagination, resultRange, searchScope } from "#/lib/state/pagination.ts";
 
 const url = (path: string) => new URL(path, "https://example.org/print/");
 

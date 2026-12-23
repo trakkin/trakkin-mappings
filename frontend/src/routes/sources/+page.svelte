@@ -1,9 +1,9 @@
 <script lang="ts">
-import type { PageProps as Props } from "$/routes/sources/$types";
-import SourceCard from "$/routes/sources/SourceCard.svelte";
 import { resolve } from "$app/paths";
 import { Database, GitCompareArrows, Layers } from "@lucide/svelte";
 import { Chip, EmptyState, PageFrame, SectionHeading } from "@trakkin/svelte";
+import SourceCard from "#/routes/sources/SourceCard.svelte";
+import type { PageProps as Props } from "./$types";
 
 let { data }: Props = $props();
 
@@ -18,10 +18,12 @@ const published = $derived(sources.some((source) => source.published));
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-label text-text-secondary tabular-nums">
         <SectionHeading
           icon={Layers}
-          class="grow @max-md:hidden">Catalogs <Chip size="xs">{sources.length}</Chip></SectionHeading
+          class="grow @max-md:hidden"
         >
+          Catalogs <Chip size="xs">{sources.length}</Chip>
+        </SectionHeading>
         <a
-          href={published ? resolve("/?context=catalog") : undefined}
+          href={published ? resolve("?context=catalog") : undefined}
           aria-label={published ? `Browse all catalog items, ${items.toLocaleString()} total` : undefined}
           class={["inline-flex items-center gap-1.5", published && "hover:text-accent"]}
         >

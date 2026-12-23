@@ -1,6 +1,6 @@
-import { getErrorMessage } from "$/lib/api/client";
-import { editMapping, getPositions, pickEntries, type EditContext } from "$/lib/api/generated/client";
 import type { MappingEditorSource } from "@trakkin/mapping-editor";
+import { getErrorMessage } from "#/lib/api/client.ts";
+import { editMapping, getPositions, pickEntries, type EditContext } from "#/lib/api/generated/client.ts";
 
 async function request<T>(response: Promise<T>) {
   try {

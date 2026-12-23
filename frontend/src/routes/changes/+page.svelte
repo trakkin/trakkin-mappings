@@ -1,19 +1,19 @@
 <script lang="ts">
-import { getErrorMessage } from "$/lib/api/client";
-import { manageContribution, submitDraft, unstageMapping } from "$/lib/api/generated/client";
-import Inspector from "$/lib/components/catalog/Inspector.svelte";
-import MappingRecord from "$/lib/components/catalog/MappingRecord.svelte";
-import PairDetails from "$/lib/components/catalog/PairDetails.svelte";
-import Result from "$/lib/components/catalog/Result.svelte";
-import PagedList from "$/lib/components/layout/PagedList.svelte";
-import { composeLink } from "$/lib/state/compose";
-import type { PageProps as Props } from "$/routes/changes/$types";
-import Patch from "$/routes/changes/Patch.svelte";
-import Submitted from "$/routes/changes/Submitted.svelte";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { GitPullRequest, Pencil } from "@lucide/svelte";
 import { AlertDialog, Button, Checkbox, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
+import { getErrorMessage } from "#/lib/api/client.ts";
+import { manageContribution, submitDraft, unstageMapping } from "#/lib/api/generated/client.ts";
+import Inspector from "#/lib/components/catalog/Inspector.svelte";
+import MappingRecord from "#/lib/components/catalog/MappingRecord.svelte";
+import PairDetails from "#/lib/components/catalog/PairDetails.svelte";
+import Result from "#/lib/components/catalog/Result.svelte";
+import PagedList from "#/lib/components/layout/PagedList.svelte";
+import { composeLink } from "#/lib/state/compose.ts";
+import Patch from "#/routes/changes/Patch.svelte";
+import Submitted from "#/routes/changes/Submitted.svelte";
+import type { PageProps as Props } from "./$types";
 
 let { data }: Props = $props();
 
@@ -67,11 +67,11 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
         action === "unstage"
           ? current.back
           : action === "publish"
-            ? resolve("/changes")
-            : resolve("/changes?submitted=true"),
+            ? resolve("changes")
+            : resolve("changes?submitted=true"),
         {
-          invalidateAll: true,
-          replaceState: true,
+          refreshAll: true,
+          replace: true,
         },
       );
   } catch (e) {
@@ -102,8 +102,10 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
         <Button
           class="ml-auto"
           disabled={pending}
-          onclick={() => save("discard")}>Discard revision</Button
+          onclick={() => save("discard")}
         >
+          Discard revision
+        </Button>
       </div>
     {/if}
     {#if published && !view.draft_count}
@@ -126,14 +128,18 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
       {#if view.preview}
         <Button
           class="ml-auto"
-          href={view.back}>Back to draft</Button
+          href={view.back}
         >
+          Back to draft
+        </Button>
       {:else}
         <Button
           class="ml-auto"
           href={previewLink}
-          variant="primary">Validate and inspect patch</Button
+          variant="primary"
         >
+          Validate and inspect patch
+        </Button>
       {/if}
     </div>
   {/if}
@@ -167,11 +173,13 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
             {#snippet actions()}
               <Button
                 {...composeLink({})}
-                variant="primary">New mapping</Button
+                variant="primary"
               >
-              <Button href={resolve("/contribute")}>Review suggestions</Button>
-            {/snippet}</EmptyState
-          >
+                New mapping
+              </Button>
+              <Button href={resolve("contribute")}>Review suggestions</Button>
+            {/snippet}
+          </EmptyState>
         {/each}
       </div>
     </PagedList>
@@ -206,8 +214,10 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
           class="text-accent"
           href={view.preview.agreement.url}
           target="_blank"
-          rel="noopener noreferrer">{view.preview.agreement.title}</a
+          rel="noopener noreferrer"
         >
+          {view.preview.agreement.title}
+        </a>
       {/if}
       <div class="control-group ml-auto flex-wrap">
         {#if direct}
@@ -216,15 +226,19 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
             onclick={() => {
               failure = "";
               publishing = true;
-            }}>Publish directly</Button
+            }}
           >
+            Publish directly
+          </Button>
         {/if}
         <Button
           variant="primary"
           loading={pending && !publishing}
           disabled={!!view.preview.agreement && !accepted}
-          onclick={() => save("submit")}>{view.editing ? "Update pull request" : "Open pull request"}</Button
+          onclick={() => save("submit")}
         >
+          {view.editing ? "Update pull request" : "Open pull request"}
+        </Button>
       </div>
     </footer>
     {#if direct}
@@ -281,14 +295,18 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
             <Button
               class="mr-auto"
               icon={Pencil}
-              {...composeLink(edit)}>Edit mapping</Button
+              {...composeLink(edit)}
             >
+              Edit mapping
+            </Button>
           {/if}
           <Button
             variant="danger"
             loading={pending}
-            onclick={() => save("unstage")}>Unstage</Button
+            onclick={() => save("unstage")}
           >
+            Unstage
+          </Button>
         {/snippet}
       </Inspector>
     {/key}

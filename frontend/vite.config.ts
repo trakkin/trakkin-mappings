@@ -23,16 +23,6 @@ export default defineConfig(({ command, mode }) => {
       sveltekit({
         adapter: adapter({ fallback: "index.html", pages: mode === "preview" ? ".svelte-kit/preview" : "build" }),
         paths: { base },
-        alias: {
-          $: "./src",
-          $tests: "./tests",
-        },
-        typescript: {
-          config: (config) => {
-            config.compilerOptions.paths["$/*"].push("./types/src/*");
-            config.include.push("../*.config.ts");
-          },
-        },
         compilerOptions: {
           runes: ({ filename }) => (filename.split(/[/\\]/).includes("node_modules") ? undefined : true),
         },

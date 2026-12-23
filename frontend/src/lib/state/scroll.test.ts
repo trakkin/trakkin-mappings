@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resultsKey } from "$/lib/state/scroll";
 import type { RouteId } from "$app/types";
+import { resultsKey } from "#/lib/state/scroll.ts";
 
 test("result positions follow the inspector across deployment paths", () => {
   const key = (id: RouteId, query = "") =>

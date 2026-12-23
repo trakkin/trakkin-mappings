@@ -1,6 +1,4 @@
 <script lang="ts">
-import { getErrorMessage } from "$/lib/api/client";
-import { getJobs, manageJob, Job, type JobAction, type Jobs, type Run } from "$/lib/api/generated/client";
 import { resolve } from "$app/paths";
 import {
   Activity,
@@ -25,6 +23,8 @@ import {
   Table,
 } from "@trakkin/svelte";
 import { onMount } from "svelte";
+import { getErrorMessage } from "#/lib/api/client.ts";
+import { getJobs, manageJob, Job, type JobAction, type Jobs, type Run } from "#/lib/api/generated/client.ts";
 
 type Props = { csrf: string };
 
@@ -152,8 +152,10 @@ function title(run: Run) {
   <div class="flex flex-wrap items-center gap-3">
     <SectionHeading
       class="grow"
-      icon={Activity}>Maintenance</SectionHeading
+      icon={Activity}
     >
+      Maintenance
+    </SectionHeading>
     {#if jobs?.sources.length}
       <Select
         ariaLabel="Source for sync and indexing"
@@ -169,7 +171,7 @@ function title(run: Run) {
   {/if}
   {#if jobs}
     {#each active as run (run.id)}
-      {@const running = run.status === "running" || run.status === "finalizing"}
+      {const running = $derived(run.status === "running" || run.status === "finalizing")}
       <Panel
         element="section"
         aria-label={`Active job #${run.id}`}
@@ -192,21 +194,27 @@ function title(run: Run) {
               <div class="control-group ml-auto flex-wrap">
                 <Button
                   size="sm"
-                  onclick={() => (confirmation = undefined)}>Keep job</Button
+                  onclick={() => (confirmation = undefined)}
                 >
+                  Keep job
+                </Button>
                 <Button
                   size="sm"
                   variant="danger"
                   disabled={pending}
-                  onclick={() => submit({ action: "cancel", id: run.id, csrf })}>Confirm cancellation</Button
+                  onclick={() => submit({ action: "cancel", id: run.id, csrf })}
                 >
+                  Confirm cancellation
+                </Button>
               </div>
             {:else}
               <Button
                 class="ml-auto"
                 size="sm"
-                onclick={() => (confirmation = run.id)}>Cancel</Button
+                onclick={() => (confirmation = run.id)}
               >
+                Cancel
+              </Button>
             {/if}
           {/if}
         </div>
@@ -221,9 +229,9 @@ function title(run: Run) {
     {/each}
     <div class="grid gap-2 @min-[19rem]:grid-cols-2 @md:gap-3 @4xl:grid-cols-4">
       {#each jobs.overview.timings as timing (timing.job)}
-        {@const job = timing.job}
-        {@const task = tasks[job]}
-        {@const target = selected(job)}
+        {const job = $derived(timing.job)}
+        {const task = $derived(tasks[job])}
+        {const target = $derived(selected(job))}
         <Panel class="flex min-w-0 flex-col gap-2 p-3 @md:gap-3 @md:p-4">
           <div class="flex items-center justify-between gap-2">
             <span class="grid size-8 shrink-0 place-items-center rounded-panel bg-accent/8 text-accent @md:size-9">
@@ -239,8 +247,10 @@ function title(run: Run) {
             {#if job === "discovery" && jobs.auto_publish}
               <Chip
                 size="xs"
-                tone="success">Auto-publish on</Chip
+                tone="success"
               >
+                Auto-publish on
+              </Chip>
               <p class="hidden text-label text-text-secondary @md:block">
                 Publish eligible matches to GitHub and send the rest to Suggestions.
               </p>
@@ -264,8 +274,10 @@ function title(run: Run) {
             icon={Play}
             aria-label={`Run now \u00b7 ${task.label}`}
             disabled={disabled(job, target)}
-            onclick={() => runTask(job, target)}>Run now</Button
+            onclick={() => runTask(job, target)}
           >
+            Run now
+          </Button>
         </Panel>
       {/each}
     </div>
@@ -279,8 +291,10 @@ function title(run: Run) {
   <div class="flex flex-wrap items-center gap-3">
     <SectionHeading
       class="grow"
-      icon={History}>Recent jobs</SectionHeading
+      icon={History}
     >
+      Recent jobs
+    </SectionHeading>
     <Select
       ariaLabel="Filter by job type"
       controlSize="sm"
@@ -321,42 +335,48 @@ function title(run: Run) {
           <Chip
             status
             tone={run.status === "succeeded" ? "success" : run.status === "failed" ? "danger" : "neutral"}
-            >{run.status}</Chip
           >
+            {run.status}
+          </Chip>
         </td>
         <td class="text-meta text-text-muted tabular-nums @max-2xl:hidden">{run.finished_at}</td>
-        <td class="max-w-sm text-meta wrap-anywhere whitespace-pre-line text-text-secondary @max-2xl:hidden"
-          >{run.progress ?? "\u2014"}</td
-        >
+        <td class="max-w-sm text-meta wrap-anywhere whitespace-pre-line text-text-secondary @max-2xl:hidden">
+          {run.progress ?? "\u2014"}
+        </td>
         <td class="text-right">
           {#if run.job === "discovery" && run.status === "succeeded"}
             <Button
               size="sm"
-              href={resolve("/contribute")}>View queue</Button
+              href={resolve("contribute")}
             >
+              View queue
+            </Button>
           {:else if run.origin !== "cli" && (run.status === "failed" || run.status === "cancelled")}
             <Button
               size="sm"
               disabled={disabled(run.job, run.source)}
-              onclick={() => runTask(run.job, run.source)}>Retry</Button
+              onclick={() => runTask(run.job, run.source)}
             >
+              Retry
+            </Button>
           {/if}
         </td>
       </tr>
     {:else}
-      <tr
-        ><td
+      <tr>
+        <td
           colspan="5"
           class="text-center text-text-muted"
-          >{history
+        >
+          {history
             ? jobType
               ? "No completed jobs of this type."
               : "No completed jobs yet."
             : unavailable
               ? "History unavailable"
-              : "Loading history\u2026"}</td
-        ></tr
-      >
+              : "Loading history\u2026"}
+        </td>
+      </tr>
     {/each}
   </Table>
 </section>

@@ -40,17 +40,17 @@ members = ["sources/*"]
 version = "0.0.0"
 authors = ["Elias Benbourenane"]
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.100.1"
 repository = "https://github.com/trakkin/trakkin-mappings"
 license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-anyhow = "1.0.104"
-aws-lc-rs = { version = "1.19.0", default-features = false, features = ["non-fips"] }
-base64 = "0.22.1"
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
-flate2 = "1.1.10"
+anyhow = "1.0.105"
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["non-fips"] }
+base64 = "0.23.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+flate2 = "1.1.11"
 reqwest = { version = "0.13.5", default-features = false, features = [
   "gzip",
   "http2",
@@ -59,8 +59,8 @@ reqwest = { version = "0.13.5", default-features = false, features = [
   "rustls",
   "stream",
 ] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 source-anidb = { path = "sources/anidb" }
 source-anilist = { path = "../_shared/anilist" }
 source-imdb = { path = "../_shared/imdb" }
@@ -69,11 +69,11 @@ source-tmdb = { path = "sources/tmdb" }
 source-tvdb = { path = "sources/tvdb" }
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
-tokio = { version = "1.53.3", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
+tokio = { version = "1.54.2", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "a2b53457002c8726dc62f35cf1e06e9cb6631e88" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 trakkin-mappings-discovery = { path = "../../crates/trakkin-mappings-discovery" }
-trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "a2b53457002c8726dc62f35cf1e06e9cb6631e88" }
+trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 
 [profile.dev]

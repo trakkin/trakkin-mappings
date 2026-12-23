@@ -1,8 +1,8 @@
 <script lang="ts">
-import type { SourceSummary } from "$/lib/api/generated/client";
 import { resolve } from "$app/paths";
 import { ArrowRight, Database, ExternalLink } from "@lucide/svelte";
 import { Chip, MediaArtwork, Panel } from "@trakkin/svelte";
+import type { SourceSummary } from "#/lib/api/generated/client.ts";
 
 type Props = { source: SourceSummary; indexed: boolean };
 
@@ -26,9 +26,9 @@ function browse(context: "mappings" | "catalog") {
     aria-label={href ? `${action} for ${name}, ${count.toLocaleString()} ${label.toLowerCase()}` : undefined}
     class={["min-w-0 space-y-1 px-3 @xs:px-5", href && "group hover:text-accent"]}
   >
-    <span class="block text-xl leading-tight font-semibold tracking-tight tabular-nums @xs:text-[1.375rem]"
-      >{count.toLocaleString()}</span
-    >
+    <span class="block text-xl leading-tight font-semibold tracking-tight tabular-nums @xs:text-[1.375rem]">
+      {count.toLocaleString()}
+    </span>
     <span class="flex items-center gap-1.5 text-label text-text-muted group-hover:text-inherit">
       {label}
       {#if href}<ArrowRight

@@ -1,5 +1,5 @@
-import type { Field, Operator, Filter } from "$/lib/components/search/filters";
 import type { FilterHint, FilterStep } from "@trakkin/svelte";
+import type { Field, Operator, Filter } from "#/lib/components/search/filters.ts";
 
 export type Step = FilterStep<Field>;
 type ValueStep = Extract<Step, { kind: "value" }>;

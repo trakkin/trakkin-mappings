@@ -7,12 +7,12 @@ CREATE TABLE discovery.ruleset (
 CREATE TABLE discovery.run (
     id TEXT COLLATE "C" PRIMARY KEY,
     sink TEXT NOT NULL,
-    ruleset TEXT COLLATE "C" NOT NULL REFERENCES discovery.ruleset (digest),
+    ruleset TEXT COLLATE "C" NOT NULL REFERENCES discovery.ruleset(digest),
     discovery_revision INTEGER NOT NULL,
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     finished_at TIMESTAMPTZ,
     candidate JSONB,
-    affected TEXT [],
+    affected TEXT[],
     report JSONB,
     projections JSONB GENERATED ALWAYS AS (report -> 'projections') STORED
 );
@@ -21,7 +21,7 @@ CREATE INDEX run_finished ON discovery.run (finished_at);
 
 CREATE TABLE discovery.queue (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    run TEXT NOT NULL REFERENCES discovery.run (id),
+    run TEXT NOT NULL REFERENCES discovery.run(id),
     base TEXT NOT NULL
 );
 
@@ -29,7 +29,7 @@ CREATE TABLE discovery.proposal (
     id TEXT COLLATE "C" PRIMARY KEY,
     version TEXT COLLATE "C" NOT NULL UNIQUE,
     base TEXT NOT NULL,
-    run TEXT NOT NULL REFERENCES discovery.run (id),
+    run TEXT NOT NULL REFERENCES discovery.run(id),
     meaning TEXT NOT NULL,
     root TEXT NOT NULL,
     counterpart TEXT NOT NULL,
@@ -42,7 +42,7 @@ CREATE TABLE discovery.proposal (
     priority BIGINT NOT NULL,
     tier TEXT NOT NULL CHECK (tier IN ('commit', 'propose')),
     confidence BIGINT CHECK (confidence BETWEEN 0 AND 100),
-    scope_hashes TEXT [],
+    scope_hashes TEXT[],
     dependencies JSONB NOT NULL CHECK (jsonb_typeof(dependencies) = 'array')
 );
 
@@ -59,7 +59,7 @@ WHERE confidence IS NOT NULL;
 
 CREATE TABLE discovery.proposal_history (
     id TEXT COLLATE "C" NOT NULL,
-    retired_by TEXT NOT NULL REFERENCES discovery.run (id),
+    retired_by TEXT NOT NULL REFERENCES discovery.run(id),
     previous JSONB NOT NULL,
     PRIMARY KEY (id, retired_by)
 );
@@ -80,9 +80,9 @@ CREATE TABLE discovery.selection_checkpoint (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     identity TEXT NOT NULL,
     revisions JSONB NOT NULL,
-    recheck TEXT [] NOT NULL,
+    recheck TEXT[] NOT NULL,
     as_of DATE NOT NULL,
-    run TEXT NOT NULL REFERENCES discovery.run (id)
+    run TEXT NOT NULL REFERENCES discovery.run(id)
 );
 
 CREATE TABLE discovery.selected (
@@ -90,7 +90,7 @@ CREATE TABLE discovery.selected (
     bundle TEXT NOT NULL,
     bucket TEXT GENERATED ALWAYS AS (substr(id, 8, 3)) STORED,
     label TEXT NOT NULL,
-    roots TEXT [] NOT NULL,
+    roots TEXT[] NOT NULL,
     tier TEXT NOT NULL,
     statement TEXT NOT NULL
 );
@@ -118,7 +118,7 @@ CREATE TABLE discovery.identifier_pair (
     bucket TEXT COLLATE "C" NOT NULL,
     left_ref TEXT COLLATE "C" NOT NULL,
     right_ref TEXT COLLATE "C" NOT NULL,
-    fields TEXT [] NOT NULL
+    fields TEXT[] NOT NULL
 );
 
 CREATE INDEX identifier_bucket ON discovery.identifier_pair (bucket);

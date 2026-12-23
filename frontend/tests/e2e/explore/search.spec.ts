@@ -1,11 +1,11 @@
-import { expect, results, test } from "$tests/support/app";
+import { expect, results, test } from "#tests/support/app.ts";
 
 test("keyboard search brings the active filter into view on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto("./sources");
   await page.getByRole("link", { name: "Browse mappings for example.tv-tracker" }).click();
   const search = page.getByRole("search");
-  const input = search.getByRole("combobox");
+  const input = search.locator("input");
   await expect(search.getByRole("button", { name: "Run search" })).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("/");
   await expect(input).toBeFocused();

@@ -1,5 +1,5 @@
-import { getAdmin } from "$/lib/api/generated/client";
-import type { PageLoad } from "$/routes/admin/$types";
+import { getAdmin } from "#/lib/api/generated/client.ts";
+import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ fetch, url }) => {
   const page = Number(url.searchParams.get("accounts"));

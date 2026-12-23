@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 use trakkin_mappings_corpus::{Commit, Corpus, GitRepository, testing::git};
 
 pub(crate) fn checkout(path: &Path) -> (Corpus, Commit) {
-    git(path, &["init", "-b", "main"]);
+    git(path, &["init", "--object-format=sha1", "-b", "main"]);
     fs::write(
         path.join("manifest.toml"),
         concat!(

@@ -1,10 +1,10 @@
 <script lang="ts">
-import { composing } from "$/lib/state/compose";
-import { pageSize, pagination, resultRange } from "$/lib/state/pagination";
 import { goto } from "$app/navigation";
 import { navigating, page } from "$app/state";
 import { Pagination } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
+import { composing } from "#/lib/state/compose.ts";
+import { pageSize, pagination, resultRange } from "#/lib/state/pagination.ts";
 
 type Props = {
   label: string;
@@ -19,7 +19,7 @@ type Props = {
 
 let { label, count, total, back, next, pinned, actions, children }: Props = $props();
 
-const current = $derived(new URL(back, page.url));
+const current = $derived(new URL(back, page.url.href));
 const pages = $derived(pagination(current, count, next, total));
 let list: HTMLDivElement;
 
@@ -45,7 +45,7 @@ $effect(() => {
       target.searchParams.set("limit", String(size));
       if (target.searchParams.has("page"))
         target.searchParams.set("page", String(Math.floor((pages.pageIndex * limit) / size)));
-      void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
+      void goto(target, { replace: true, reset: false });
     }, 120);
   });
   observer.observe(list);
@@ -73,8 +73,10 @@ $effect(() => {
     {:else}
       <span
         aria-live="polite"
-        class="tabular-nums">{resultRange(pages, count, total)}</span
+        class="tabular-nums"
       >
+        {resultRange(pages, count, total)}
+      </span>
     {/if}
     <Pagination
       {label}

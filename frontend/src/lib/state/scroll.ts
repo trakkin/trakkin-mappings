@@ -1,4 +1,4 @@
-import type { NavigationTarget } from "@sveltejs/kit";
+import type { NavigationTarget } from "$app/navigation";
 import { preference } from "@trakkin/svelte/preferences";
 
 export function scrollPosition(base: string, name: string) {

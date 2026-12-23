@@ -1,7 +1,7 @@
 <script lang="ts">
-import type { Entry } from "$/lib/api/generated/client";
 import { ArrowUpRight, BookOpen, Film, Image } from "@lucide/svelte";
 import { Chip, CopyButton, MediaArtwork } from "@trakkin/svelte";
+import type { Entry } from "#/lib/api/generated/client.ts";
 
 type Props = {
   media: Entry;
@@ -26,9 +26,9 @@ const suffix = $derived(media.reference.lastIndexOf("/"));
     title={media.reference}
   >
     {#if !expanded && suffix > 0}
-      <span class="truncate">{media.reference.slice(0, suffix)}</span><span class="max-w-1/2 shrink-0 truncate"
-        >{media.reference.slice(suffix)}</span
-      >
+      <span class="truncate">{media.reference.slice(0, suffix)}</span><span class="max-w-1/2 shrink-0 truncate">
+        {media.reference.slice(suffix)}
+      </span>
     {:else}
       {media.reference}
     {/if}
@@ -58,29 +58,36 @@ const suffix = $derived(media.reference.lastIndexOf("/"));
             rel="noopener noreferrer"
             href={media.source_url}
             {title}
-            >{title}{#if expanded}<ArrowUpRight
+          >
+            {title}{#if expanded}<ArrowUpRight
                 size={14}
                 class="ml-1 inline text-text-muted"
                 aria-hidden="true"
-              />{/if}</a
-          >
+              />{/if}
+          </a>
         {:else}
           <span
             class={titleClass}
-            {title}>{title}</span
+            {title}
           >
+            {title}
+          </span>
         {/if}
       {/if}
       {#if detail}
         <span
           class="max-w-1/2 shrink-0 truncate text-meta text-accent"
-          title={detail}>{detail}</span
+          title={detail}
         >
+          {detail}
+        </span>
       {:else if paired && metadata}
         <span
           class="hidden max-w-1/3 shrink-0 truncate text-meta text-text-muted @xs/media:inline"
-          title={metadata}>{metadata}</span
+          title={metadata}
         >
+          {metadata}
+        </span>
       {/if}
       {#if additional}
         <Chip size="xs">+{additional}</Chip>

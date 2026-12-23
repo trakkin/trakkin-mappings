@@ -1,10 +1,10 @@
 <script lang="ts">
-import type { Comparison, Correspondence } from "$/lib/api/generated/client";
-import MappingRecord from "$/lib/components/catalog/MappingRecord.svelte";
-import PairDetails from "$/lib/components/catalog/PairDetails.svelte";
 import { GitCompareArrows, TableProperties } from "@lucide/svelte";
 import { Button, Notice, SectionHeading, Table } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
+import type { Comparison, Correspondence } from "#/lib/api/generated/client.ts";
+import MappingRecord from "#/lib/components/catalog/MappingRecord.svelte";
+import PairDetails from "#/lib/components/catalog/PairDetails.svelte";
 
 type Props = { view: Correspondence; preview?: Comparison | null; children?: Snippet };
 
@@ -20,8 +20,10 @@ let { view, preview, children }: Props = $props();
   <section class="space-y-2">
     <SectionHeading
       level={3}
-      icon={TableProperties}>Entry comparison</SectionHeading
+      icon={TableProperties}
     >
+      Entry comparison
+    </SectionHeading>
     <Table
       label="Entry comparison"
       class="table-fixed"
@@ -32,12 +34,14 @@ let { view, preview, children }: Props = $props();
         <th>Right</th>
       {/snippet}
       {#each preview.labels as [label, left, right]}
-        {@const different = left.toLowerCase() !== right.toLowerCase()}
+        {const different = $derived(left.toLowerCase() !== right.toLowerCase())}
         <tr class="wrap-anywhere whitespace-normal">
           <th
             scope="row"
-            class="text-meta font-medium text-text-muted">{label}</th
+            class="text-meta font-medium text-text-muted"
           >
+            {label}
+          </th>
           <td>{left}</td>
           <td class={different ? "font-medium text-warning" : undefined}>
             {right}{#if different}<span class="sr-only"> (differs from the left entry)</span>{/if}
@@ -55,8 +59,10 @@ let { view, preview, children }: Props = $props();
         href={item.source_url}
         target="_blank"
         rel="noopener noreferrer"
-        class="hover:text-accent">{item.label}</a
+        class="hover:text-accent"
       >
+        {item.label}
+      </a>
     {:else}{item.label}{/if}
     <p class="text-meta text-text-muted">{item.reference}</p>
     <code>{item.extent}</code>
@@ -68,8 +74,10 @@ let { view, preview, children }: Props = $props();
   <section class="space-y-2">
     <SectionHeading
       level={3}
-      icon={GitCompareArrows}>Collective coverage</SectionHeading
+      icon={GitCompareArrows}
     >
+      Collective coverage
+    </SectionHeading>
     <p class="text-label text-text-muted">These groups correspond as a whole.</p>
     <div class="grid grid-cols-2 gap-3">
       {#each view.collective as side, i}
@@ -87,8 +95,10 @@ let { view, preview, children }: Props = $props();
   <section class="space-y-3">
     <SectionHeading
       level={3}
-      icon={GitCompareArrows}>{view.alignment_label}</SectionHeading
+      icon={GitCompareArrows}
     >
+      {view.alignment_label}
+    </SectionHeading>
     {#if view.overview}
       <div class="space-y-1">
         {#each view.overview as bands, i}
@@ -118,8 +128,10 @@ let { view, preview, children }: Props = $props();
         <tr class="whitespace-normal">
           <th
             scope="row"
-            class="text-label text-text-muted py-2">{segment.number}</th
+            class="text-label text-text-muted py-2"
           >
+            {segment.number}
+          </th>
           <td class="py-2 pr-2">{@render interval(segment.origin)}</td>
           <td class="py-2">{@render interval(segment.target)}</td>
         </tr>
@@ -127,9 +139,11 @@ let { view, preview, children }: Props = $props();
         <tr>
           <td
             colspan="3"
-            class="text-label text-text-muted">No segments on this page.</td
-          ></tr
-        >
+            class="text-label text-text-muted"
+          >
+            No segments on this page.
+          </td>
+        </tr>
       {/each}
     </Table>
     {#if view.more}

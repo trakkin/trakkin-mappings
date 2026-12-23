@@ -9,17 +9,17 @@ CREATE TABLE ingestion.sources (
 
 CREATE TABLE ingestion.payload_dictionaries (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     domain text NOT NULL,
     dictionary bytea NOT NULL,
     UNIQUE (source, domain)
 );
 
 CREATE TABLE ingestion.payloads (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     hash bytea NOT NULL CHECK (octet_length(hash) = 32),
     raw_size integer NOT NULL CHECK (raw_size BETWEEN 1 AND 67108864),
-    dictionary_id integer REFERENCES ingestion.payload_dictionaries (id),
+    dictionary_id integer REFERENCES ingestion.payload_dictionaries(id),
     payload bytea NOT NULL CHECK (octet_length(payload) BETWEEN 1 AND raw_size),
     CHECK (dictionary_id IS NULL OR octet_length(payload) < raw_size),
     PRIMARY KEY (source, hash)
@@ -42,12 +42,12 @@ CREATE TABLE ingestion.records (
     hash bytea NOT NULL,
     deleted boolean NOT NULL,
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
-    context_id bigint REFERENCES ingestion.record_contexts (id),
+    context_id bigint REFERENCES ingestion.record_contexts(id),
     seen_run text,
     refresh_after bigint CHECK (refresh_after >= 0),
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (source, key),
-    FOREIGN KEY (source, hash) REFERENCES ingestion.payloads (source, hash)
+    FOREIGN KEY (source, hash) REFERENCES ingestion.payloads(source, hash)
 );
 
 CREATE INDEX records_payload ON ingestion.records (hash);
@@ -76,10 +76,10 @@ CREATE TABLE ingestion.record_history (
     hash bytea NOT NULL,
     deleted boolean NOT NULL,
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
-    context_id bigint REFERENCES ingestion.record_contexts (id),
+    context_id bigint REFERENCES ingestion.record_contexts(id),
     recorded_at timestamptz NOT NULL,
     PRIMARY KEY (source, revision, key),
-    FOREIGN KEY (source, hash) REFERENCES ingestion.payloads (source, hash)
+    FOREIGN KEY (source, hash) REFERENCES ingestion.payloads(source, hash)
 );
 
 CREATE INDEX record_history_retention
@@ -126,14 +126,14 @@ FROM (
 WHERE parent <> '';
 
 CREATE TABLE ingestion.acquisition_parent_hints (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     key text NOT NULL,
     parent text NOT NULL,
     PRIMARY KEY (source, key)
 );
 
 CREATE TABLE ingestion.sync_state (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     scope text NOT NULL,
     value jsonb NOT NULL,
     PRIMARY KEY (source, scope)
@@ -146,13 +146,13 @@ CREATE TABLE ingestion.pending_discovery (
     position bigint NOT NULL,
     payload text NOT NULL,
     PRIMARY KEY (source, scope, run, position),
-    FOREIGN KEY (source, scope) REFERENCES ingestion.sync_state (
+    FOREIGN KEY (source, scope) REFERENCES ingestion.sync_state(
         source, scope
     )
 );
 
 CREATE TABLE ingestion.discovery_inventory (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     scope text NOT NULL,
     run text NOT NULL,
     domain text NOT NULL,
@@ -168,7 +168,7 @@ ON ingestion.discovery_inventory (source, scope, run, domain, key) WHERE dirty;
 CREATE SEQUENCE ingestion.acquisition_generation;
 
 CREATE TABLE ingestion.acquisitions (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     scope text NOT NULL,
     root text NOT NULL,
     domain text GENERATED ALWAYS AS (split_part(root, ':', 1)) STORED,
@@ -212,7 +212,7 @@ CREATE TABLE ingestion.acquisition_tasks (
     error text,
     PRIMARY KEY (source, scope, root, key),
     FOREIGN KEY (source, scope, root)
-    REFERENCES ingestion.acquisitions (source, scope, root) ON DELETE CASCADE
+    REFERENCES ingestion.acquisitions(source, scope, root) ON DELETE CASCADE
 );
 
 CREATE INDEX acquisition_tasks_available
@@ -220,7 +220,7 @@ ON ingestion.acquisition_tasks (source, scope, root, generation, key)
 WHERE result IS NULL AND error IS NULL;
 
 CREATE TABLE ingestion.verification (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     scope text NOT NULL,
     requested bigint NOT NULL DEFAULT 0,
     completed bigint NOT NULL DEFAULT 0,
@@ -228,13 +228,13 @@ CREATE TABLE ingestion.verification (
     boundary bigint,
     reason text,
     hints jsonb NOT NULL DEFAULT '[]',
-    domains text [] NOT NULL DEFAULT '{}',
+    domains text[] NOT NULL DEFAULT '{}',
     last_completed_at bigint,
     PRIMARY KEY (source, scope)
 );
 
 CREATE TABLE ingestion.projection_cursor (
-    source text PRIMARY KEY REFERENCES ingestion.sources (source),
+    source text PRIMARY KEY REFERENCES ingestion.sources(source),
     generation uuid NOT NULL DEFAULT gen_random_uuid(),
     fingerprint text NOT NULL,
     revision bigint NOT NULL DEFAULT 0,
@@ -244,7 +244,7 @@ CREATE TABLE ingestion.projection_cursor (
 
 CREATE TABLE ingestion.field_sets (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    field_types text [] NOT NULL UNIQUE
+    field_types text[] NOT NULL UNIQUE
 );
 
 CREATE TABLE ingestion.projections (
@@ -256,7 +256,7 @@ CREATE TABLE ingestion.projections (
     state text NOT NULL,
     media_class text,
     display_title text,
-    field_set_id integer NOT NULL REFERENCES ingestion.field_sets (id),
+    field_set_id integer NOT NULL REFERENCES ingestion.field_sets(id),
     search_terms tsvector NOT NULL,
     document bytea NOT NULL,
     PRIMARY KEY (source, key)
@@ -293,7 +293,7 @@ ON ingestion.projections (
     source, domain, substr(key, strpos(key, ':') + 1)
 );
 
-CREATE FUNCTION ingestion.field_types(fields jsonb) RETURNS text []
+CREATE FUNCTION ingestion.field_types(fields jsonb) RETURNS text[]
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT coalesce(array_agg(jsonb_typeof(value) || ':' || key ORDER BY key), ARRAY[]::text[])
     FROM jsonb_each(fields)
@@ -306,15 +306,15 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE ingestion.field_names (
     field_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     name text NOT NULL,
     UNIQUE (source, name)
 );
 
 CREATE TABLE ingestion.field_values (
     projection_id bigint NOT NULL
-    REFERENCES ingestion.projections (projection_id) ON DELETE CASCADE,
-    field_id integer NOT NULL REFERENCES ingestion.field_names (field_id),
+    REFERENCES ingestion.projections(projection_id) ON DELETE CASCADE,
+    field_id integer NOT NULL REFERENCES ingestion.field_names(field_id),
     content text,
     amount numeric,
     PRIMARY KEY (projection_id, field_id),
@@ -346,7 +346,7 @@ CREATE TABLE ingestion.item (
     facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object'),
     PRIMARY KEY (source, key),
     FOREIGN KEY (source, key)
-    REFERENCES ingestion.projections (source, key) ON DELETE CASCADE
+    REFERENCES ingestion.projections(source, key) ON DELETE CASCADE
 );
 
 CREATE INDEX item_revision ON ingestion.item (source, revision);
@@ -365,7 +365,7 @@ CREATE TABLE ingestion.item_title (
     first_date date,
     PRIMARY KEY (source, key, position),
     FOREIGN KEY (source, key)
-    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+    REFERENCES ingestion.item(source, key) ON DELETE CASCADE
 );
 
 CREATE INDEX item_title_normalized ON ingestion.item_title (
@@ -390,7 +390,7 @@ CREATE TABLE ingestion.item_target (
     complete boolean NOT NULL,
     PRIMARY KEY (source, key, target),
     FOREIGN KEY (source, key)
-    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+    REFERENCES ingestion.item(source, key) ON DELETE CASCADE
 );
 
 CREATE TABLE ingestion.item_link (
@@ -400,13 +400,13 @@ CREATE TABLE ingestion.item_link (
     field text NOT NULL,
     PRIMARY KEY (source, key, reference, field),
     FOREIGN KEY (source, key)
-    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+    REFERENCES ingestion.item(source, key) ON DELETE CASCADE
 );
 
 CREATE INDEX item_link_reference ON ingestion.item_link (reference);
 
 CREATE TABLE ingestion.removed_identifier (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     reference text COLLATE "C" NOT NULL,
     revision bigint NOT NULL CHECK (revision > 0),
     PRIMARY KEY (source, reference)
@@ -424,13 +424,13 @@ CREATE TABLE ingestion.item_relation (
     reference text NOT NULL,
     PRIMARY KEY (source, key, position),
     FOREIGN KEY (source, key)
-    REFERENCES ingestion.item (source, key) ON DELETE CASCADE
+    REFERENCES ingestion.item(source, key) ON DELETE CASCADE
 );
 CREATE INDEX sequence_neighbors ON ingestion.item_relation (reference)
 WHERE kind IN ('sequel', 'prequel');
 
 CREATE TABLE ingestion.retired_item (
-    source text NOT NULL REFERENCES ingestion.sources (source),
+    source text NOT NULL REFERENCES ingestion.sources(source),
     key text NOT NULL,
     revision bigint NOT NULL,
     reference text COLLATE "C" NOT NULL,
@@ -438,8 +438,8 @@ CREATE TABLE ingestion.retired_item (
     shape text NOT NULL,
     parent text,
     first_date date,
-    titles text [] NOT NULL,
-    relatives text [] NOT NULL,
+    titles text[] NOT NULL,
+    relatives text[] NOT NULL,
     PRIMARY KEY (source, revision, key)
 );
 

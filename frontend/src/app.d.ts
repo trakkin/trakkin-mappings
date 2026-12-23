@@ -1,4 +1,4 @@
-import type { GetComposerParams } from "$/lib/api/generated/client";
+import type { GetComposerParams } from "#/lib/api/generated/client.ts";
 
 declare global {
   namespace App {

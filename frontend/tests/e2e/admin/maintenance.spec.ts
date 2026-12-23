@@ -1,4 +1,4 @@
-import { expect, results, signIn, test } from "$tests/support/app";
+import { expect, results, signIn, test } from "#tests/support/app.ts";
 
 test("demo admins can run maintenance against the local catalog", async ({ page }) => {
   await signIn(page);

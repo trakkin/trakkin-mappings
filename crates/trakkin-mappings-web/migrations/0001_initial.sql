@@ -12,7 +12,7 @@ CREATE TABLE mappings_web.account (
 CREATE TABLE mappings_web.session (
     hash text PRIMARY KEY,
     account bigint NOT NULL
-    REFERENCES mappings_web.account (id) ON DELETE CASCADE,
+    REFERENCES mappings_web.account(id) ON DELETE CASCADE,
     csrf text NOT NULL,
     token bytea NOT NULL,
     refresh_token bytea,
@@ -32,7 +32,7 @@ CREATE INDEX oauth_attempt_expiry ON mappings_web.oauth_attempt (expires_at);
 
 CREATE TABLE mappings_web.dismissal (
     account bigint NOT NULL
-    REFERENCES mappings_web.account (id) ON DELETE CASCADE,
+    REFERENCES mappings_web.account(id) ON DELETE CASCADE,
     proposal text COLLATE "C" NOT NULL,
     PRIMARY KEY (account, proposal)
 );
@@ -44,7 +44,7 @@ CREATE TYPE mappings_web.pull_status AS ENUM (
 
 CREATE TABLE mappings_web.contribution (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    account bigint NOT NULL REFERENCES mappings_web.account (id),
+    account bigint NOT NULL REFERENCES mappings_web.account(id),
     repository text NOT NULL,
     instance text NOT NULL,
     base_branch text NOT NULL,
@@ -72,7 +72,7 @@ CREATE TABLE mappings_web.submission (
     submitted_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (account, version),
     FOREIGN KEY (account, contribution)
-    REFERENCES mappings_web.contribution (account, id)
+    REFERENCES mappings_web.contribution(account, id)
 );
 
 CREATE INDEX submission_history ON mappings_web.submission (
@@ -100,10 +100,10 @@ INNER JOIN LATERAL (
 
 CREATE TABLE mappings_web.draft (
     account bigint PRIMARY KEY
-    REFERENCES mappings_web.account (id) ON DELETE CASCADE,
+    REFERENCES mappings_web.account(id) ON DELETE CASCADE,
     version bigint NOT NULL DEFAULT 0,
     edits jsonb NOT NULL DEFAULT '[]'::jsonb,
     contribution bigint,
     FOREIGN KEY (account, contribution)
-    REFERENCES mappings_web.contribution (account, id)
+    REFERENCES mappings_web.contribution(account, id)
 );

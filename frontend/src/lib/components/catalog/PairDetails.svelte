@@ -1,10 +1,10 @@
 <script lang="ts">
-import type { Correspondence, Pair } from "$/lib/api/generated/client";
-import Media from "$/lib/components/catalog/Media.svelte";
 import { resolve } from "$app/paths";
 import { ArrowRight } from "@lucide/svelte";
 import { MappingOperator } from "@trakkin/mapping-editor";
 import { Panel } from "@trakkin/svelte";
+import type { Correspondence, Pair } from "#/lib/api/generated/client.ts";
+import Media from "#/lib/components/catalog/Media.svelte";
 
 type Props = { pair: Pair | Correspondence; label: string; relation?: string };
 
@@ -18,7 +18,7 @@ let { pair, label, relation }: Props = $props();
     <span class="ml-auto text-meta text-text-muted">{label}</span>
   </div>
   {#each [pair.left, pair.right] as side, i}
-    {@const selections = Array.isArray(side) ? side : [side]}
+    {const selections = $derived(Array.isArray(side) ? side : [side])}
     <section class="space-y-2 p-3">
       <h3 class="text-meta font-medium text-text-muted">
         {i ? "Right" : "Left"}
@@ -35,7 +35,7 @@ let { pair, label, relation }: Props = $props();
           <div class="flex flex-wrap items-center gap-2 text-meta">
             {#if detail}<p class="min-w-0 wrap-anywhere text-text-secondary">{detail}</p>{/if}
             <a
-              href={resolve("/entity") + "?" + new URLSearchParams({ reference: media.reference })}
+              href={resolve("entity") + "?" + new URLSearchParams({ reference: media.reference })}
               class="ml-auto inline-flex shrink-0 items-center gap-1 font-medium text-accent hover:underline"
             >
               Inspect entry <ArrowRight

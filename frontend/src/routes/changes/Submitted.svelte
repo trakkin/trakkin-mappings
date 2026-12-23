@@ -1,11 +1,11 @@
 <script lang="ts">
-import { getErrorMessage } from "$/lib/api/client";
-import { manageContribution, type Contribution, type ContributionAction } from "$/lib/api/generated/client";
-import { pullUrl, statusLabel } from "$/routes/changes/pull";
-import { goto, invalidateAll } from "$app/navigation";
+import { goto, refreshAll } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { GitPullRequest } from "@lucide/svelte";
 import { Button, Chip, EmptyState, Notice } from "@trakkin/svelte";
+import { getErrorMessage } from "#/lib/api/client.ts";
+import { manageContribution, type Contribution, type ContributionAction } from "#/lib/api/generated/client.ts";
+import { pullUrl, statusLabel } from "#/routes/changes/pull.ts";
 
 type Props = {
   contributions: Contribution[];
@@ -25,8 +25,8 @@ async function manage({ id, version }: Contribution, action: Exclude<Contributio
   try {
     await manageContribution({ csrf, id, version, action });
     confirmWithdrawal = undefined;
-    if (action === "edit") await goto(resolve("/changes"), { invalidateAll: true });
-    else await invalidateAll();
+    if (action === "edit") await goto(resolve("changes"), { refreshAll: true });
+    else await refreshAll();
   } catch (e) {
     failure = getErrorMessage(e);
   } finally {
@@ -39,7 +39,7 @@ async function manage({ id, version }: Contribution, action: Exclude<Contributio
   <Notice>{failure}</Notice>
 {/if}
 {#each contributions as entry (entry.id)}
-  {@const active = !["closed", "merged", "changed"].includes(entry.status)}
+  {const active = $derived(!["closed", "merged", "changed"].includes(entry.status))}
   <section
     data-page-row
     class="page-gutter flex flex-wrap items-center gap-3 border-b border-border-subtle py-3"
@@ -78,41 +78,53 @@ async function manage({ id, version }: Contribution, action: Exclude<Contributio
         <Button
           size="sm"
           disabled={pending}
-          onclick={() => (confirmWithdrawal = undefined)}>Keep open</Button
+          onclick={() => (confirmWithdrawal = undefined)}
         >
+          Keep open
+        </Button>
         <Button
           size="sm"
           variant="danger"
           disabled={pending}
-          onclick={() => manage(entry, "withdraw")}>Confirm withdrawal</Button
+          onclick={() => manage(entry, "withdraw")}
         >
+          Confirm withdrawal
+        </Button>
       {:else}
         {#if entry.pull_number}
           <Button
             size="sm"
             disabled={pending}
-            onclick={() => manage(entry, "refresh")}>Refresh</Button
+            onclick={() => manage(entry, "refresh")}
           >
+            Refresh
+          </Button>
         {/if}
         {#if !entry.delivered && active}
           <Button
             variant="primary"
             size="sm"
             disabled={pending}
-            onclick={() => manage(entry, "retry")}>Retry</Button
+            onclick={() => manage(entry, "retry")}
           >
+            Retry
+          </Button>
         {:else if active}
           <Button
             size="sm"
             disabled={pending}
-            onclick={() => manage(entry, "edit")}>Edit submission</Button
+            onclick={() => manage(entry, "edit")}
           >
+            Edit submission
+          </Button>
           <Button
             size="sm"
             variant="danger"
             disabled={pending}
-            onclick={() => (confirmWithdrawal = entry.id)}>Withdraw</Button
+            onclick={() => (confirmWithdrawal = entry.id)}
           >
+            Withdraw
+          </Button>
         {/if}
       {/if}
     </div>

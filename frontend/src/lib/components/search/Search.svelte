@@ -1,6 +1,10 @@
 <script lang="ts">
-import type { SearchHints } from "$/lib/api/generated/client";
-import { helpText, prompt, suggestions } from "$/lib/components/search/filter-editor";
+import { goto } from "$app/navigation";
+import { page } from "$app/state";
+import { BookOpen, GitCompareArrows, Hash, Link2, Tags } from "@lucide/svelte";
+import { FilterSearch, type FilterEditor } from "@trakkin/svelte";
+import type { SearchHints } from "#/lib/api/generated/client.ts";
+import { helpText, prompt, suggestions } from "#/lib/components/search/filter-editor.ts";
 import {
   editValue,
   encode,
@@ -10,11 +14,7 @@ import {
   type Field,
   type Filter,
   type Mode,
-} from "$/lib/components/search/filters";
-import { goto } from "$app/navigation";
-import { page } from "$app/state";
-import { BookOpen, GitCompareArrows, Hash, Link2, Tags } from "@lucide/svelte";
-import { FilterSearch, type FilterEditor } from "@trakkin/svelte";
+} from "#/lib/components/search/filters.ts";
 
 type Props = { hints: SearchHints; base: string; label: string };
 let { hints, base, label: searchLabel }: Props = $props();
@@ -45,11 +45,11 @@ const editor: FilterEditor<Field> = {
 };
 
 function apply(items: Filter[] = filters, mode: Mode = saved?.match ?? "all") {
-  const url = new URL(base, page.url);
+  const url = new URL(base, page.url.href);
   if (term) url.searchParams.set("q", term);
   const encoded = encode(items, mode, schema.limits);
   if (encoded) url.searchParams.set("filter", encoded);
-  void goto(url, { keepFocus: true });
+  void goto(url, { reset: false });
 }
 </script>
 

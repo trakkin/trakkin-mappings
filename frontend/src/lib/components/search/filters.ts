@@ -1,5 +1,5 @@
-import type { Description, Field as FilterField, Limits, SearchHints } from "$/lib/api/generated/client";
 import type { SearchFilter } from "@trakkin/svelte";
+import type { Description, Field as FilterField, Limits, SearchHints } from "#/lib/api/generated/client.ts";
 
 export type Operator = Description & { name: string };
 export type Field = Omit<FilterField, "operators"> & { operators: Operator[] };

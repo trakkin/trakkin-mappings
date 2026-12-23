@@ -7,6 +7,10 @@
   "author": "Elias Benbourenane",
   "repository": "https://github.com/trakkin/trakkin-mappings",
   "type": "module",
+  "imports": {
+    "#/*": "./src/*",
+    "#tests/*": "./tests/*"
+  },
   "scripts": {
     "build": "vite build",
     "clean": "rm -rf .svelte-kit build test-results",
@@ -18,27 +22,27 @@
     "test:unit": "svelte-kit sync && node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@fontsource-variable/geist": "5.3.0",
-    "@fontsource-variable/geist-mono": "5.3.0",
-    "@lucide/svelte": "1.49.0",
-    "@trakkin/brand": "github:trakkin/trakkin-design#8485dc7600d55eeec5fb589a5ffdfcf3d821b86b&path:/packages/brand",
-    "@trakkin/mapping-editor": "github:trakkin/trakkin-design#8485dc7600d55eeec5fb589a5ffdfcf3d821b86b&path:/packages/mapping-editor",
-    "@trakkin/svelte": "github:trakkin/trakkin-design#8485dc7600d55eeec5fb589a5ffdfcf3d821b86b&path:/packages/svelte",
-    "@trakkin/tokens": "github:trakkin/trakkin-design#8485dc7600d55eeec5fb589a5ffdfcf3d821b86b&path:/packages/tokens"
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@lucide/svelte": "1.94.0",
+    "@trakkin/brand": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/brand",
+    "@trakkin/mapping-editor": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/mapping-editor",
+    "@trakkin/svelte": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/svelte",
+    "@trakkin/tokens": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/tokens"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
-    "@sveltejs/adapter-static": "3.0.11",
-    "@sveltejs/kit": "2.70.4",
-    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@playwright/test": "1.66.1",
+    "@sveltejs/adapter-static": "4.0.1",
+    "@sveltejs/kit": "3.5.3",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@tailwindcss/vite": "4.3.5",
-    "@types/node": "26.6.11",
-    "orval": "8.45.0",
-    "svelte": "5.57.1",
-    "svelte-check": "4.7.6",
+    "@types/node": "26.6.12",
+    "orval": "8.54.0",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.1",
     "tailwindcss": "4.3.5",
-    "tsx": "4.23.15",
-    "typescript": "5.9.3",
-    "vite": "8.3.3"
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
   }
 }

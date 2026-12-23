@@ -22,7 +22,7 @@ impl Database {
 
     pub fn open(root: &Path) -> Result<Self> {
         let mut builder = SettingsBuilder::new()
-            .version("=18.7.0".parse()?)
+            .version("=19.0.0".parse()?)
             .data_dir(root.join("data"))
             .temporary(false)
             .password_file(root.join(".pgpass"))

@@ -6,24 +6,24 @@ resolver = "3"
 version = "0.0.0"
 authors = ["Elias Benbourenane"]
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.100.1"
 repository = "https://github.com/trakkin/trakkin-mappings"
 license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-anyhow = "1.0.104"
-aws-lc-rs = { version = "1.19.0", default-features = false, features = ["non-fips"] }
+anyhow = "1.0.105"
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["non-fips"] }
 axum = "0.8.9"
-base64 = "0.22.1"
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
-clap = { version = "4.6.7", features = ["derive"] }
-croner = { version = "4.0.3", default-features = false, features = ["chrono"] }
-flate2 = "1.1.10"
+base64 = "0.23.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.10", features = ["derive"] }
+croner = { version = "5.1.0", default-features = false, features = ["chrono"] }
+flate2 = "1.1.11"
 fs2 = "0.4.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 hex = "0.4.3"
-httpdate = "1.0.3"
+httpdate = "1.0.4"
 indicatif = "0.18.6"
 num-rational = "0.4.2"
 num-traits = "0.2.19"
@@ -40,27 +40,27 @@ reqwest = { version = "0.13.5", default-features = false, features = [
   "rustls",
   "stream",
 ] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-sha2 = "0.11.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
 sift-query = { version = "0.4.0", default-features = false, features = ["postgres-types"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tokio = { version = "1.53.3", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
-tokio-util = "0.7.19"
-toml = "1.1.2"
-trakkin-fixtures = { git = "https://github.com/trakkin/trakkin.git", rev = "a2b53457002c8726dc62f35cf1e06e9cb6631e88" }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "a2b53457002c8726dc62f35cf1e06e9cb6631e88" }
+tokio = { version = "1.54.2", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
+tokio-util = "0.7.20"
+toml = "1.2.3"
+trakkin-fixtures = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 trakkin-mappings-discovery = { path = "trakkin-mappings-discovery" }
 trakkin-mappings-index = { path = "trakkin-mappings-index" }
-trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "a2b53457002c8726dc62f35cf1e06e9cb6631e88" }
+trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 trakkin-mappings-maintenance = { path = "trakkin-mappings-maintenance" }
 trakkin-mappings-source = { path = "trakkin-mappings-source" }
 trakkin-mappings-web = { path = "trakkin-mappings-web", default-features = false }
-trakkin-web = { git = "https://github.com/trakkin/trakkin.git", rev = "a2b53457002c8726dc62f35cf1e06e9cb6631e88" }
+trakkin-web = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 unicode-normalization = "0.1.26"
-url = "2.5.8"
+url = "2.5.9"
 utoipa = "6.0.0"
 zstd = { version = "0.14.5", default-features = false, features = ["zdict_builder"] }
 

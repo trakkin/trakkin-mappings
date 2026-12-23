@@ -1,29 +1,29 @@
 <script lang="ts">
-import { getErrorMessage } from "$/lib/api/client";
-import { decideSuggestion, type SuggestionAction } from "$/lib/api/generated/client";
-import SignInPrompt from "$/lib/components/account/SignInPrompt.svelte";
-import Correspondence from "$/lib/components/catalog/Correspondence.svelte";
-import EntryDetails from "$/lib/components/catalog/EntryDetails.svelte";
-import Inspector from "$/lib/components/catalog/Inspector.svelte";
-import Related from "$/lib/components/catalog/Related.svelte";
-import Results from "$/lib/components/catalog/Results.svelte";
-import Search from "$/lib/components/search/Search.svelte";
-import { composeLink } from "$/lib/state/compose";
-import { searchScope } from "$/lib/state/pagination";
-import type { PageProps as Props } from "$/routes/contribute/$types";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
 import { GitCompareArrows, ListChecks, Pencil, Plus, Unlink, X } from "@lucide/svelte";
 import { Button, Checkbox, IconButton, Notice, PageFrame, SectionHeading, Tabs } from "@trakkin/svelte";
+import { getErrorMessage } from "#/lib/api/client.ts";
+import { decideSuggestion, type SuggestionAction } from "#/lib/api/generated/client.ts";
+import SignInPrompt from "#/lib/components/account/SignInPrompt.svelte";
+import Correspondence from "#/lib/components/catalog/Correspondence.svelte";
+import EntryDetails from "#/lib/components/catalog/EntryDetails.svelte";
+import Inspector from "#/lib/components/catalog/Inspector.svelte";
+import Related from "#/lib/components/catalog/Related.svelte";
+import Results from "#/lib/components/catalog/Results.svelte";
+import Search from "#/lib/components/search/Search.svelte";
+import { composeLink } from "#/lib/state/compose.ts";
+import { searchScope } from "#/lib/state/pagination.ts";
+import type { PageProps as Props } from "./$types";
 
 let { data }: Props = $props();
 
 const queue = $derived(data.queue);
 const edit = $derived(queue.entity?.compose ?? queue.edit);
 const catalog = $derived(queue.kind === "unmapped");
-const suggestions = resolve("/contribute");
-const unmapped = resolve("/contribute?queue=unmapped");
+const suggestions = resolve("contribute");
+const unmapped = resolve("contribute?queue=unmapped");
 const base = $derived(catalog ? unmapped : suggestions);
 const index = $derived(queue.rows.findIndex((row) => row.key === queue.selected));
 const choices = $derived(queue.selectable);
@@ -31,7 +31,7 @@ let checked = $state<string[]>([]);
 const onPage = $derived(checked.filter((key) => choices.includes(key)));
 const otherPages = $derived(checked.filter((key) => !choices.includes(key)));
 const available = $derived(Math.min(choices.length, queue.capacity - otherPages.length));
-const selectionKey = $derived(`${searchScope(new URL(queue.back, page.url))}:${queue.draft_version}`);
+const selectionKey = $derived(`${searchScope(new URL(queue.back, page.url.href))}:${queue.draft_version}`);
 let pending = $state(false);
 let failure = $state("");
 let prompting = $state(false);
@@ -60,9 +60,9 @@ async function decide(action: SuggestionAction, batch = false) {
     await decideSuggestion({ action, csrf: data.account.csrf, proposals, version: queue.draft_version });
     if (queue !== current) return;
     if (action === "dismiss") checked = checked.filter((key) => key !== current.selected);
-    await goto(batch ? resolve("/changes?preview=true") : (current.skip ?? current.back), {
-      replaceState: true,
-      invalidateAll: true,
+    await goto(batch ? resolve("changes?preview=true") : (current.skip ?? current.back), {
+      replace: true,
+      refreshAll: true,
     });
   } catch (e) {
     if (queue === current) failure = getErrorMessage(e);
@@ -103,18 +103,18 @@ async function decide(action: SuggestionAction, batch = false) {
       disabled={pending}
       onclick={() => (checked = [])}
     />
-    <span class="hidden tabular-nums sm:inline"
-      >{checked.length} selected &middot; {queue.capacity} draft slots available</span
-    >
+    <span class="hidden tabular-nums sm:inline">
+      {checked.length} selected &middot; {queue.capacity} draft slots available
+    </span>
     <Button
       size="sm"
       variant="primary"
       aria-label="Stage and review"
       loading={pending}
       onclick={() => decide("accept", true)}
-      ><span class="sm:hidden">Stage {checked.length}</span><span class="hidden sm:inline">Stage and review</span
-      ></Button
     >
+      <span class="sm:hidden">Stage {checked.length}</span><span class="hidden sm:inline">Stage and review</span>
+    </Button>
   </div>
 {/snippet}
 
@@ -137,8 +137,10 @@ async function decide(action: SuggestionAction, batch = false) {
     {#each queue.statuses as status}
       <Notice
         banner
-        tone="warning">{status}</Notice
+        tone="warning"
       >
+        {status}
+      </Notice>
     {/each}
   {/if}
   {#if failure && index < 0}<Notice banner>{failure}</Notice>{/if}
@@ -184,8 +186,10 @@ async function decide(action: SuggestionAction, batch = false) {
             <section class="space-y-2">
               <SectionHeading
                 level={3}
-                icon={ListChecks}>Match evidence</SectionHeading
+                icon={ListChecks}
               >
+                Match evidence
+              </SectionHeading>
               <p class="text-label wrap-anywhere text-text-secondary">{queue.statuses.join(" \u00b7 ")}</p>
               {#each queue.evidence as rule}<pre class="code-block text-label">{rule}</pre>{/each}
             </section>
@@ -208,8 +212,10 @@ async function decide(action: SuggestionAction, batch = false) {
             <Button
               variant="primary"
               icon={Plus}
-              {...composeLink(edit)}>New mapping</Button
+              {...composeLink(edit)}
             >
+              New mapping
+            </Button>
           {:else if !catalog}
             {#if edit}
               <div class="control-group mr-auto">
@@ -233,15 +239,19 @@ async function decide(action: SuggestionAction, batch = false) {
             <div class="control-group">
               <Button
                 disabled={pending}
-                onclick={() => decide("dismiss")}>Dismiss</Button
+                onclick={() => decide("dismiss")}
               >
+                Dismiss
+              </Button>
               {#if queue.acceptable}
                 <Button
                   variant="primary"
                   aria-label={queue.skip ? "Accept & next" : "Accept"}
                   disabled={pending}
-                  onclick={() => decide("accept")}>Accept</Button
+                  onclick={() => decide("accept")}
                 >
+                  Accept
+                </Button>
               {/if}
             </div>
           {/if}

@@ -1,6 +1,6 @@
 <script lang="ts">
-import { signInHref } from "$/lib/components/account/sign-in";
 import { AlertDialog } from "@trakkin/svelte";
+import { signInHref } from "#/lib/components/account/sign-in.ts";
 
 type Props = { onclose: () => void };
 

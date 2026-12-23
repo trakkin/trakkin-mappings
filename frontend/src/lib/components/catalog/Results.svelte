@@ -1,10 +1,10 @@
 <script lang="ts">
-import type { Row } from "$/lib/api/generated/client";
-import Result from "$/lib/components/catalog/Result.svelte";
-import PagedList from "$/lib/components/layout/PagedList.svelte";
 import { SearchX } from "@lucide/svelte";
 import { Chip, EmptyState } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
+import type { Row } from "#/lib/api/generated/client.ts";
+import Result from "#/lib/components/catalog/Result.svelte";
+import PagedList from "#/lib/components/layout/PagedList.svelte";
 
 type Props = {
   rows: Row[];
@@ -51,34 +51,44 @@ let {
           <tr>
             {#if selection}<th
                 scope="col"
-                class="w-9 pl-4">{@render selection(null, 0)}</th
-              >{/if}
+                class="w-9 pl-4"
+              >
+                {@render selection(null, 0)}
+              </th>{/if}
             <th
               scope="col"
-              class="page-gutter py-1.5 font-medium">{catalog ? "Entry" : "Mapping"}</th
+              class="page-gutter py-1.5 font-medium"
             >
+              {catalog ? "Entry" : "Mapping"}
+            </th>
             {#if catalog}
               <th
                 scope="col"
-                class="w-24 font-medium @max-xl:hidden">Type</th
+                class="w-24 font-medium @max-xl:hidden"
               >
+                Type
+              </th>
               <th
                 scope="col"
-                class="w-16 font-medium @max-xl:hidden">Year</th
+                class="w-16 font-medium @max-xl:hidden"
               >
+                Year
+              </th>
             {/if}
             {#if coverage}
               <th
                 scope="col"
-                class="w-28 font-medium @max-xl:hidden">Coverage</th
+                class="w-28 font-medium @max-xl:hidden"
               >
+                Coverage
+              </th>
             {/if}
           </tr>
         </thead>
         <tbody>
           {#each rows as row, index (row.key)}
-            {@const entry = catalog && "entry" in row.content ? row.content.entry : null}
-            {@const status = coverage?.(row.key)}
+            {const entry = $derived(catalog && "entry" in row.content ? row.content.entry : null)}
+            {const status = $derived(coverage?.(row.key))}
             <tr
               data-page-row
               class={[
@@ -112,8 +122,9 @@ let {
                   <Chip
                     size="xs"
                     tone={status === "Direct" ? "success" : status === "Needs review" ? "warning" : "neutral"}
-                    >{status}</Chip
                   >
+                    {status}
+                  </Chip>
                 </td>
               {/if}
             </tr>

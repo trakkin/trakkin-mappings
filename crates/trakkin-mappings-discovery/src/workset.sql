@@ -25,7 +25,7 @@ dates AS (
 ),
 
 seeds AS (
-    SELECT $1::text [] AS refs
+    SELECT $1::text[] AS refs
 ),
 
 neighbors AS (
@@ -81,7 +81,7 @@ neighbors AS (
             AND i.first_date BETWEEN d.first_date - 2 AND d.first_date + 2
     WHERE
         i.parent IS null
-        AND jsonb_exists_any(i.facts -> 'tags', $4::text [])
+        AND jsonb_exists_any(i.facts -> 'tags', $4::text[])
     UNION ALL
     SELECT unnest(other.roots) AS reference
     FROM discovery.selected AS prior

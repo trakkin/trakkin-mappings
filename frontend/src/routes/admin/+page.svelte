@@ -1,12 +1,12 @@
 <script lang="ts">
-import Avatar from "$/lib/components/account/Avatar.svelte";
-import type { PageProps as Props } from "$/routes/admin/$types";
-import Maintenance from "$/routes/admin/Maintenance.svelte";
 import { afterNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating } from "$app/state";
 import { GitBranch, Users } from "@lucide/svelte";
 import { Chip, PageFrame, Pagination, SectionHeading, Table, TextInput } from "@trakkin/svelte";
+import Avatar from "#/lib/components/account/Avatar.svelte";
+import Maintenance from "#/routes/admin/Maintenance.svelte";
+import type { PageProps as Props } from "./$types";
 
 let { data }: Props = $props();
 
@@ -27,8 +27,10 @@ function showAccounts(pageIndex: number, searching = false) {
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (pageIndex) params.set("accounts", String(pageIndex + 1));
-  const url = resolve("/admin") + (params.size ? `?${params}` : "") + "#accounts";
-  void goto(url, { keepFocus: true, noScroll: searching, replaceState: searching });
+  const url = resolve("admin") + (params.size ? `?${params}` : "") + "#accounts";
+  void goto(url, { reset: false, replace: searching }).then(() => {
+    if (!searching) document.getElementById("accounts")?.scrollIntoView();
+  });
 }
 </script>
 
@@ -41,8 +43,10 @@ function showAccounts(pageIndex: number, searching = false) {
     <div class="flex flex-wrap items-center gap-3">
       <SectionHeading
         class="grow"
-        icon={Users}>Accounts</SectionHeading
+        icon={Users}
       >
+        Accounts
+      </SectionHeading>
       <div class="w-56 @max-lg:order-last @max-lg:w-full">
         <TextInput
           type="search"
@@ -98,13 +102,14 @@ function showAccounts(pageIndex: number, searching = false) {
           <td class="text-meta text-text-muted">{account.role_checked}</td>
         </tr>
       {:else}
-        <tr
-          ><td
+        <tr>
+          <td
             colspan="6"
             class="text-center text-text-muted"
-            >{data.search ? "No matching accounts." : "No accounts on this page."}</td
-          ></tr
-        >
+          >
+            {data.search ? "No matching accounts." : "No accounts on this page."}
+          </td>
+        </tr>
       {/each}
     </Table>
     <p class="text-meta text-text-muted">Most recent sign-ins first. Times are UTC.</p>
@@ -114,14 +119,18 @@ function showAccounts(pageIndex: number, searching = false) {
     <div class="flex flex-wrap items-center gap-3">
       <Chip
         status
-        tone={data.publishing ? "success" : "warning"}>{data.publishing ? "Enabled" : "Disabled"}</Chip
+        tone={data.publishing ? "success" : "warning"}
       >
+        {data.publishing ? "Enabled" : "Disabled"}
+      </Chip>
       <a
         class="min-w-0 wrap-anywhere text-accent hover:underline"
         href={`https://github.com/${data.repository}`}
         rel="noopener noreferrer"
-        target="_blank">{data.repository}</a
+        target="_blank"
       >
+        {data.repository}
+      </a>
     </div>
     <p class="wrap-anywhere text-label text-text-muted">
       {#if data.publishing}

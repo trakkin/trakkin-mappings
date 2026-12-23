@@ -1,17 +1,17 @@
 <script lang="ts">
-import type { Entity } from "$/lib/api/generated/client";
-import Media from "$/lib/components/catalog/Media.svelte";
-import Related from "$/lib/components/catalog/Related.svelte";
 import { page } from "$app/state";
 import { Database, GitCompareArrows, ListTree, Network } from "@lucide/svelte";
 import { Button, Chip, Panel, SectionHeading } from "@trakkin/svelte";
+import type { Entity } from "#/lib/api/generated/client.ts";
+import Media from "#/lib/components/catalog/Media.svelte";
+import Related from "#/lib/components/catalog/Related.svelte";
 
 type Props = { entity: Entity; status?: string };
 
 let { entity, status }: Props = $props();
 
 const structure = $derived.by(() => {
-  const url = new URL(page.url);
+  const url = new URL(page.url.href);
   url.searchParams.set("structure", "true");
   url.hash = "structure";
   return url.href;
@@ -31,8 +31,10 @@ const structure = $derived.by(() => {
   <section class="space-y-2">
     <SectionHeading
       level={3}
-      icon={Database}>Source metadata</SectionHeading
+      icon={Database}
     >
+      Source metadata
+    </SectionHeading>
     <dl class="flex flex-wrap overflow-hidden rounded-panel border">
       {#each entity.metadata as [field, value]}
         <div
@@ -77,16 +79,20 @@ const structure = $derived.by(() => {
   >
     <SectionHeading
       level={3}
-      icon={ListTree}>Native structure</SectionHeading
+      icon={ListTree}
     >
+      Native structure
+    </SectionHeading>
     <div class="control-group flex-wrap">
       <span class="text-label text-text-muted">Targets</span>
       {#each entity.targets as target}<Chip size="xs">{target}</Chip>{/each}
       {#if !entity.children}<Button
           class="ml-auto"
           size="sm"
-          href={structure}>Show known children</Button
-        >{/if}
+          href={structure}
+        >
+          Show known children
+        </Button>{/if}
     </div>
     {#if entity.children}
       <Related

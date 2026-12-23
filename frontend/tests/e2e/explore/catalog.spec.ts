@@ -1,4 +1,4 @@
-import { expect, results, test } from "$tests/support/app";
+import { expect, results, test } from "#tests/support/app.ts";
 
 test("a filtered catalog entry can be opened directly and closed without losing the search", async ({
   page,

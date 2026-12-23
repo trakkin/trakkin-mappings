@@ -1,9 +1,4 @@
 <script lang="ts">
-import type { Session } from "$/lib/api/generated/client";
-import { signInHref } from "$/lib/components/account/sign-in";
-import AccountControls from "$/lib/components/layout/AccountControls.svelte";
-import { composeLink } from "$/lib/state/compose";
-import { resultsKey, scrollPosition } from "$/lib/state/scroll";
 import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
@@ -11,6 +6,11 @@ import { Compass, Database, GitCompareArrows, GitPullRequest, LogIn, Plus, Setti
 import icon from "@trakkin/brand/alternate/icon.svg";
 import { Button, IconButton, WorkspaceShell } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
+import type { Session } from "#/lib/api/generated/client.ts";
+import { signInHref } from "#/lib/components/account/sign-in.ts";
+import AccountControls from "#/lib/components/layout/AccountControls.svelte";
+import { composeLink } from "#/lib/state/compose.ts";
+import { resultsKey, scrollPosition } from "#/lib/state/scroll.ts";
 
 type Props = { children: Snippet; session: Session };
 
@@ -23,12 +23,12 @@ const navigation = $derived([
   { label: "Explore", href: root, icon: Compass },
   ...(account || session.sign_in
     ? [
-        { label: "Contribute", href: resolve("/contribute"), icon: GitCompareArrows },
-        { label: "Changes", href: resolve("/changes"), icon: GitPullRequest },
+        { label: "Contribute", href: resolve("contribute"), icon: GitCompareArrows },
+        { label: "Changes", href: resolve("changes"), icon: GitPullRequest },
       ]
     : []),
-  { label: "Sources", href: resolve("/sources"), icon: Database },
-  ...(account?.can_administer ? [{ label: "Administration", href: resolve("/admin"), icon: Settings }] : []),
+  { label: "Sources", href: resolve("sources"), icon: Database },
+  ...(account?.can_administer ? [{ label: "Administration", href: resolve("admin"), icon: Settings }] : []),
 ]);
 
 const paged = $derived(
@@ -42,7 +42,7 @@ const paged = $derived(
 const current = $derived.by(() => {
   const route = page.route.id;
   if (route === "/mapping/[id]" || route === "/entity") return root;
-  if (route === "/changes/review") return resolve("/changes");
+  if (route === "/changes/review") return resolve("changes");
   return page.url.pathname;
 });
 
@@ -50,15 +50,15 @@ function scrollContainer() {
   return workspace?.querySelector<HTMLElement>("[data-page-scroll]") ?? workspace;
 }
 
-beforeNavigate(({ from }) => {
+beforeNavigate(({ from, shallow }) => {
   const container = scrollContainer();
-  if (from && container && !document.querySelector('[role="dialog"]'))
+  if (!shallow && from && container && !document.querySelector('[role="dialog"]'))
     scrollPosition(root, resultsKey(from)).write(container.scrollTop);
 });
 
-afterNavigate(({ from, to, type }) => {
+afterNavigate(({ from, shallow, to, type }) => {
   const container = scrollContainer();
-  if (!container || !to || to.url.hash) return;
+  if (shallow || !container || !to || to.url.hash) return;
   const key = resultsKey(to);
   const restore = type === "enter" || type === "popstate" || (from && resultsKey(from) === key);
   container.scrollTop = restore ? (scrollPosition(root, key).read() ?? 0) : 0;
@@ -78,8 +78,10 @@ afterNavigate(({ from, to, type }) => {
       <Button
         {...composeLink({})}
         variant="primary"
-        icon={Plus}>New mapping</Button
+        icon={Plus}
       >
+        New mapping
+      </Button>
     {/if}
     <AccountControls
       {account}
@@ -89,8 +91,10 @@ afterNavigate(({ from, to, type }) => {
     <Button
       href={signInHref()}
       data-sveltekit-reload
-      icon={LogIn}>{compact ? "Sign in" : "Sign in with GitHub"}</Button
+      icon={LogIn}
     >
+      {compact ? "Sign in" : "Sign in with GitHub"}
+    </Button>
   {:else}
     <span class="text-meta text-text-muted">Read only</span>
   {/if}

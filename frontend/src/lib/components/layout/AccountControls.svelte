@@ -1,9 +1,9 @@
 <script lang="ts">
-import type { SessionAccount } from "$/lib/api/generated/client";
-import Avatar from "$/lib/components/account/Avatar.svelte";
 import { resolve } from "$app/paths";
 import { ExternalLink } from "@lucide/svelte";
 import { AccountMenu, DropdownMenu } from "@trakkin/svelte";
+import type { SessionAccount } from "#/lib/api/generated/client.ts";
+import Avatar from "#/lib/components/account/Avatar.svelte";
 
 type Props = { account: SessionAccount; compact: boolean };
 

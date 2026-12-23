@@ -1,6 +1,6 @@
-import type { ComposeQuery, GetComposerParams } from "$/lib/api/generated/client";
-import { goto, pushState } from "$app/navigation";
+import { goto } from "$app/navigation";
 import { page } from "$app/state";
+import type { ComposeQuery, GetComposerParams } from "#/lib/api/generated/client.ts";
 
 const keys = ["create", "edit", "staged", "root", "counterpart", "suggestion", "negative"] as const;
 
@@ -15,13 +15,13 @@ function parameters(query: ComposeQuery): GetComposerParams {
   };
 }
 
-function composeUrl(url: URL, query: GetComposerParams | null) {
-  const next = new URL(url);
-  for (const key of keys) next.searchParams.delete(key);
+function composeUrl(query: GetComposerParams | null) {
+  const url = new URL(page.url.href);
+  for (const key of keys) url.searchParams.delete(key);
   const entries = Object.entries(query ?? {}).filter(([, value]) => value !== undefined);
-  if (query && !entries.length) next.searchParams.set("create", "1");
-  for (const [key, value] of entries) next.searchParams.set(key, String(value));
-  return next;
+  if (query && !entries.length) url.searchParams.set("create", "1");
+  for (const [key, value] of entries) url.searchParams.set(key, String(value));
+  return url;
 }
 
 export function composing(): GetComposerParams | null {
@@ -40,16 +40,16 @@ export function composing(): GetComposerParams | null {
 
 export function openComposer(query: ComposeQuery) {
   const compose = parameters(query);
-  pushState(composeUrl(page.url, compose), { compose });
+  void goto(composeUrl(compose), { shallow: true, state: { compose } });
 }
 
 export function closeComposer() {
   if (page.state.compose) history.back();
-  else void goto(composeUrl(page.url, null), { replaceState: true, keepFocus: true, noScroll: true });
+  else void goto(composeUrl(null), { replace: true, reset: false });
 }
 
 export function composeLink(query: ComposeQuery) {
-  const url = composeUrl(page.url, parameters(query));
+  const url = composeUrl(parameters(query));
   return {
     href: url.pathname + url.search,
     onclick: (event: MouseEvent) => {

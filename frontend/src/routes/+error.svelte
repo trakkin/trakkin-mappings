@@ -1,9 +1,9 @@
 <script lang="ts">
-import { signInHref } from "$/lib/components/account/sign-in";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
 import { CircleAlert, LogIn } from "@lucide/svelte";
 import { Button, EmptyState, PageTitle } from "@trakkin/svelte";
+import { signInHref } from "#/lib/components/account/sign-in.ts";
 
 const signIn = $derived(page.status === 401 && page.data.sign_in);
 const title = $derived(
@@ -29,8 +29,10 @@ const title = $derived(
       <Button
         href={signInHref()}
         data-sveltekit-reload
-        variant="primary">Sign in with GitHub</Button
+        variant="primary"
       >
+        Sign in with GitHub
+      </Button>
     {/if}
     <Button href={resolve("/")}>Explore</Button>
   {/snippet}

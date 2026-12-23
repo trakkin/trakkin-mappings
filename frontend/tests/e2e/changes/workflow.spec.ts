@@ -1,4 +1,4 @@
-import { expect, results, signIn, test } from "$tests/support/app";
+import { expect, results, signIn, test } from "#tests/support/app.ts";
 
 test("a suggestion can be edited, staged, previewed and submitted for review", async ({ page }) => {
   await signIn(page);

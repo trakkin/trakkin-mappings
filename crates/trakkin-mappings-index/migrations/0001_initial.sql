@@ -57,10 +57,10 @@ CREATE TABLE corpus.assertion (
     ) STORED,
     operator TEXT NOT NULL,
     mode TEXT NOT NULL,
-    left_sources TEXT [] NOT NULL,
-    right_sources TEXT [] NOT NULL,
-    shapes TEXT [] NOT NULL,
-    targets TEXT [] NOT NULL,
+    left_sources TEXT[] NOT NULL,
+    right_sources TEXT[] NOT NULL,
+    shapes TEXT[] NOT NULL,
+    targets TEXT[] NOT NULL,
     PRIMARY KEY (generation, id)
 );
 
@@ -91,7 +91,7 @@ CREATE TABLE corpus.native_reference (
     id TEXT COLLATE "C" NOT NULL,
     PRIMARY KEY (generation, reference_hash, id),
     FOREIGN KEY (generation, id)
-    REFERENCES corpus.assertion (generation, id) ON DELETE CASCADE
+    REFERENCES corpus.assertion(generation, id) ON DELETE CASCADE
 );
 
 CREATE INDEX native_reference_assertion ON corpus.native_reference (
@@ -118,7 +118,7 @@ CREATE TABLE corpus.anonymous_interval (
     upper_d NUMERIC,
     CHECK ((upper_n IS NULL) = (upper_d IS NULL)),
     FOREIGN KEY (generation, id)
-    REFERENCES corpus.assertion (generation, id) ON DELETE CASCADE
+    REFERENCES corpus.assertion(generation, id) ON DELETE CASCADE
 );
 
 CREATE INDEX anonymous_interval_axis ON corpus.anonymous_interval (

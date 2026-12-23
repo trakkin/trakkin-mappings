@@ -1,4 +1,4 @@
-import { expect, signIn, test } from "$tests/support/app";
+import { expect, signIn, test } from "#tests/support/app.ts";
 
 test("accounts search matches GitHub usernames and IDs above publication", async ({ page }) => {
   await signIn(page);

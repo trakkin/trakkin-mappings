@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { suggestions, valueStep, type Step } from "$/lib/components/search/filter-editor";
+import { suggestions, valueStep, type Step } from "#/lib/components/search/filter-editor.ts";
 import {
   editValue,
   encode,
@@ -10,7 +10,7 @@ import {
   type Field,
   type Filter,
   type Operator,
-} from "$/lib/components/search/filters";
+} from "#/lib/components/search/filters.ts";
 
 const limits = { fields: 32, values: 100, bytes: 4096 };
 const is: Operator = { name: "eq", label: "is", arity: "one", suggest: true };

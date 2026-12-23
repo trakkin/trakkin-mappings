@@ -1,4 +1,4 @@
-import { expect, signIn, test } from "$tests/support/app";
+import { expect, signIn, test } from "#tests/support/app.ts";
 
 test("the editor opens over the page, expands, and closes with Back", async ({ page, isMobile }) => {
   await signIn(page);
@@ -56,7 +56,7 @@ test("narrow screens support picker search, structure evidence, and native refer
   await expect(page.getByRole("option").first()).toContainText("Golden");
   await search.press("Enter");
   await page.getByRole("button", { name: "All of it" }).click();
-  await page.getByRole("button", { name: "Part", exact: true }).click();
+  await page.getByRole("combobox", { name: "Part", exact: true }).click();
   await page.getByRole("option", { name: /^Episode/ }).click();
   await page
     .getByRole("button", { name: /episode 1$/, pressed: false })
@@ -137,7 +137,7 @@ test("the position picker groups seasons and switches orders without extending r
     .first()
     .click();
   await editor.getByRole("button", { name: "All of it" }).click();
-  await editor.getByRole("button", { name: "Part", exact: true }).click();
+  await editor.getByRole("combobox", { name: "Part", exact: true }).click();
   await page.getByRole("option", { name: /^Episode/ }).click();
   const season = editor.getByRole("group", { name: "Season 1" });
   const first = season.getByRole("button").first();
@@ -155,7 +155,7 @@ test("the position picker groups seasons and switches orders without extending r
     .getByRole("button")
     .click({ modifiers: ["Shift"] });
   await expect(first).toHaveAttribute("aria-pressed", "false");
-  await editor.getByRole("button", { name: "Order", exact: true }).click();
+  await editor.getByRole("combobox", { name: "Order", exact: true }).click();
   await page.getByRole("option", { name: "Alternate" }).click();
   await expect(first).toHaveText("8");
   await first.click({ modifiers: ["Shift"] });

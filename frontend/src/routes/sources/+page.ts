@@ -1,4 +1,4 @@
-import { listSources } from "$/lib/api/generated/client";
-import type { PageLoad } from "$/routes/sources/$types";
+import { listSources } from "#/lib/api/generated/client.ts";
+import type { PageLoad } from "./$types";
 
 export const load: PageLoad = ({ fetch }) => listSources({ fetch });

@@ -1,4 +1,4 @@
-import { expect, test } from "$tests/support/app";
+import { expect, test } from "#tests/support/app.ts";
 
 test("the deployment mounts public routes separately from internal health checks", async ({ request, baseURL }) => {
   const root = new URL(baseURL!);

@@ -208,7 +208,7 @@ prefix AS (
                 ELSE prefixed.entry_key
             END AS left_key,
             greatest(prefixed.container_source, prefixed.entry_source)
-            AS right_source,
+                AS right_source,
             CASE
                 WHEN prefixed.container_source < prefixed.entry_source
                     THEN prefixed.entry_key
@@ -252,7 +252,7 @@ SELECT
     END
     || CASE
         WHEN abs(l.first_date - r.first_date) <= 2 THEN ARRAY['first_release']
-        ELSE ARRAY[]::text []
+        ELSE ARRAY[]::text[]
     END AS fields,
     jsonb_build_object(
         'prefix', candidates.prefix::integer,

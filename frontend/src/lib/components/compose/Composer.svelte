@@ -1,13 +1,13 @@
 <script lang="ts">
-import { getErrorMessage } from "$/lib/api/client";
-import { editMapping, getComposer, type Composer, type SessionAccount } from "$/lib/api/generated/client";
-import { composeSource } from "$/lib/components/compose/source";
-import { closeComposer, composing } from "$/lib/state/compose";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { MappingEditor } from "@trakkin/mapping-editor";
 import { AlertDialog, Button } from "@trakkin/svelte";
 import { untrack } from "svelte";
+import { getErrorMessage } from "#/lib/api/client.ts";
+import { editMapping, getComposer, type Composer, type SessionAccount } from "#/lib/api/generated/client.ts";
+import { composeSource } from "#/lib/components/compose/source.ts";
+import { closeComposer, composing } from "#/lib/state/compose.ts";
 
 type Props = { account: SessionAccount };
 
@@ -56,7 +56,7 @@ async function stage(record: string | null) {
       text: record ?? "",
     });
     open = false;
-    await goto(resolve("/changes"), { replaceState: true, invalidateAll: true });
+    await goto(resolve("changes"), { replace: true, refreshAll: true });
   } catch (cause) {
     failure = getErrorMessage(cause);
   } finally {
@@ -66,7 +66,7 @@ async function stage(record: string | null) {
 </script>
 
 {#if composer && source}
-  {@const removable = !!composer.context.original}
+  {const removable = $derived(!!composer.context.original)}
   <MappingEditor
     bind:open={
       () => open,
@@ -88,15 +88,19 @@ async function stage(record: string | null) {
         <Button
           variant="danger"
           disabled={pending}
-          onclick={() => stage(null)}>Stage removal</Button
+          onclick={() => stage(null)}
         >
+          Stage removal
+        </Button>
       {/if}
       <Button
         variant="primary"
         disabled={!record || checking}
         loading={pending}
-        onclick={() => stage(record)}>Stage mapping</Button
+        onclick={() => stage(record)}
       >
+        Stage mapping
+      </Button>
     {/snippet}
   </MappingEditor>
 {/if}

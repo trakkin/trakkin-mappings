@@ -1,4 +1,4 @@
-import { expect, results, signIn, test } from "$tests/support/app";
+import { expect, results, signIn, test } from "#tests/support/app.ts";
 
 test("suggestion tools open a negative assertion without dismissing the match", async ({ page, isMobile }) => {
   await signIn(page);

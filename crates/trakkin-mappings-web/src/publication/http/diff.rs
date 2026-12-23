@@ -117,7 +117,7 @@ impl PatchDiff {
     }
 }
 
-fn render_group(diff: &TextDiff<'_, '_, '_, str>, op: &DiffOp) -> Vec<Line> {
+fn render_group(diff: &TextDiff<'_, '_, str>, op: &DiffOp) -> Vec<Line> {
     let mut lines = diff
         .iter_changes(op)
         .map(|change| Line {

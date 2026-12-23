@@ -1,4 +1,4 @@
-import { expect, results, signIn, signOut, test } from "$tests/support/app";
+import { expect, results, signIn, signOut, test } from "#tests/support/app.ts";
 
 test("anonymous visitors browse contributions and sign in when they act", async ({ page, isMobile }) => {
   await page.goto("./contribute");

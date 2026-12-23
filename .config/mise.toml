@@ -17,20 +17,20 @@ npm.package_manager = "pnpm"
 CARGO_TARGET_DIR = "{{config_root}}/target"
 
 [tools]
-"aqua:evilmartians/lefthook" = "2.2.2"
-"aqua:jdx/jactionlint" = "2.5.0"
-"aqua:koalaman/shellcheck" = "0.11.0"
-"aqua:pnpm/pnpm" = "12.8.1"
-"aqua:quarylabs/sqruff" = "0.38.0"
-"cargo:cargo-edit" = "0.13.13"
-"conda:postgresql" = "18.7"
-"core:node" = "26.10.0"
-"core:rust" = { version = "1.97.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
+"aqua:evilmartians/lefthook" = "2.3.3"
+"aqua:koalaman/shellcheck" = "0.12.0"
+"aqua:pnpm/pnpm" = "12.30.1"
+"aqua:quarylabs/sqruff" = "0.45.0"
+"cargo:cargo-edit" = "0.13.14"
+"conda:postgresql" = "19.0"
+"core:node" = "26.15.1"
+"core:rust" = { version = "1.100.1", components = "rust-analyzer,rust-src,rustfmt,clippy" }
+"github:jdx/arbitre" = "3.1.0"
 "github:skyf0l/sqlx-sqruff" = "1.0.0"
-"npm:actions-up" = "1.21.0"
-"npm:oxfmt" = "0.75.0"
-"npm:oxlint" = "1.90.0"
-"npm:oxlint-tsgolint" = "7.0.2005"
+"npm:actions-up" = "2.1.0"
+"npm:oxfmt" = "0.83.0"
+"npm:oxlint" = "1.98.0"
+"npm:oxlint-tsgolint" = "7.1.2000"
 
 [tasks.build]
 description = "Build the mappings CLI, web app and catalog runners"
@@ -58,7 +58,7 @@ run = ["sqlx-sqruff check", "sqruff lint crates"]
 
 [tasks."check:workflows"]
 description = "Check GitHub Actions workflows"
-run = "jactionlint --profile correctness"
+run = "arbitre --profile correctness"
 
 [tasks.clean]
 description = "Remove build output and generated files"
@@ -134,12 +134,7 @@ run = [{ task = "//crates:test" }, { task = "//runners/...:test" }, { task = "//
 description = "Update project tools and dependencies"
 run = [
   { task = ":update:tools" },
-  { tasks = [
-    ":update:workflows",
-    "//crates:update",
-    "//frontend:update",
-    "//runners/...:update",
-  ] },
+  { tasks = [":update:workflows", "//crates:update", "//frontend:update", "//runners/...:update"] },
 ]
 
 [tasks."update:tools"]

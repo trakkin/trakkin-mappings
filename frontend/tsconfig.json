@@ -1,15 +1,8 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
-    "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": true,
-    "moduleResolution": "bundler",
-    "resolveJsonModule": true,
-    "rewriteRelativeImportExtensions": true,
-    "skipLibCheck": true,
     "sourceMap": true,
     "strict": true
   },
-  "extends": "./.svelte-kit/tsconfig.json"
+  "extends": "$app/tsconfig",
+  "include": ["src", "tests", "*.config.ts"]
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
-import Explore from "$/lib/components/catalog/Explore.svelte";
-import type { PageProps as Props } from "$/routes/entity/$types";
+import Explore from "#/lib/components/catalog/Explore.svelte";
+import type { PageProps as Props } from "./$types";
 
 let { data }: Props = $props();
 </script>

@@ -28,18 +28,18 @@ trakkin-mappings-source = { workspace = true, features = ["testing"] }
 version = "0.0.0"
 authors = ["Elias Benbourenane"]
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.100.1"
 repository = "https://github.com/trakkin/trakkin-mappings"
 license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-anyhow = "1.0.104"
-serde_json = "1.0.151"
+anyhow = "1.0.105"
+serde_json = "1.0.157"
 source-anilist = { path = "../_shared/anilist" }
 source-myanimelist = { path = "../_shared/myanimelist" }
 trakkin-mappings-cli = { path = "../../crates/trakkin-mappings-cli" }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "a2b53457002c8726dc62f35cf1e06e9cb6631e88" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 
 [profile.dev]

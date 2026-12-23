@@ -1,5 +1,5 @@
-import { getSubmission } from "$/lib/api/generated/client";
-import type { PageLoad } from "$/routes/changes/review/$types";
+import { getSubmission } from "#/lib/api/generated/client.ts";
+import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ fetch, url }) => ({
   submission: await getSubmission(Object.fromEntries(url.searchParams), { fetch }),
