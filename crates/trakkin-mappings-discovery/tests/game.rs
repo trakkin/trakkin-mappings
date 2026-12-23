@@ -80,20 +80,15 @@ classes = ["game"]
     fs::write(data.path().join("rules.toml"), "not trusted or parsed")?;
     for args in [
         &["init", "--object-format=sha1", "-b", "main"][..],
+        &["config", "user.name", "Test"],
+        &["config", "user.email", "test@example.invalid"],
         &["add", "-A"],
         &["commit", "-m", "fixture"],
     ] {
         assert!(
             Command::new("git")
                 .current_dir(data.path())
-                .args([
-                    "-c",
-                    "user.name=Test",
-                    "-c",
-                    "user.email=test@example.invalid",
-                    "-c",
-                    "commit.gpgsign=false"
-                ])
+                .args(["-c", "commit.gpgsign=false"])
                 .args(args)
                 .output()?
                 .status
