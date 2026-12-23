@@ -630,23 +630,31 @@ fn direct_publication_requires_an_admin_and_preserves_the_draft_on_failure() {
                 .send()
                 .await
                 .unwrap()
-                .status()
         };
-        assert_eq!(publish("token").await, StatusCode::FORBIDDEN);
+        assert_eq!(publish("token").await.status(), StatusCode::FORBIDDEN);
         sqlx::query("UPDATE mappings_web.account SET role = 'admin'")
             .execute(&test.app.pool)
             .await
             .unwrap();
-        assert_eq!(publish("bad").await, StatusCode::FORBIDDEN);
+        assert_eq!(publish("bad").await.status(), StatusCode::FORBIDDEN);
+        let held = test.app.index.coordinate().await.unwrap();
+        let busy = publish("token").await;
+        assert_eq!(busy.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            busy.json::<Value>().await.unwrap()["message"],
+            "Another job or publication is updating the mappings. Try again when it finishes."
+        );
+        assert_eq!(author::draft(&test.app, 1).await.unwrap().1.len(), 1);
+        drop(held);
         test.github().reject_push = true;
-        assert!(!publish("token").await.is_success());
+        assert!(!publish("token").await.status().is_success());
         assert_eq!(author::draft(&test.app, 1).await.unwrap().1.len(), 1);
         assert!(queue.overview(0, None).await.unwrap().active.is_empty());
         test.github().reject_push = false;
         test.github().interrupt = Some("/git/refs/heads/main");
-        assert_eq!(publish("token").await, StatusCode::NO_CONTENT);
+        assert_eq!(publish("token").await.status(), StatusCode::NO_CONTENT);
         assert!(author::draft(&test.app, 1).await.unwrap().1.is_empty());
-        assert_eq!(publish("token").await, StatusCode::CONFLICT);
+        assert_eq!(publish("token").await.status(), StatusCode::CONFLICT);
         let jobs = queue.overview(0, None).await.unwrap().active;
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].job, Job::Corpus);

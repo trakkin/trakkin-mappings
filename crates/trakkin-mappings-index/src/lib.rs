@@ -105,15 +105,21 @@ impl Index {
     pub async fn coordinate(&self) -> Result<sqlx::PgConnection> {
         let mut connection = self.pool.acquire().await?;
         connection.close_on_drop();
+        sqlx::query("SELECT pg_advisory_lock(hashtextextended('trakkin-corpus-coordinator', 0))")
+            .execute(&mut *connection)
+            .await?;
+        Ok(connection.detach())
+    }
+
+    pub async fn try_coordinate(&self) -> Result<Option<sqlx::PgConnection>> {
+        let mut connection = self.pool.acquire().await?;
+        connection.close_on_drop();
         let locked: bool = sqlx::query_scalar(
             "SELECT pg_try_advisory_lock(hashtextextended('trakkin-corpus-coordinator', 0))",
         )
         .fetch_one(&mut *connection)
         .await?;
-        if !locked {
-            return Err(Error::Conflict("another corpus indexer is active".into()));
-        }
-        Ok(connection.detach())
+        Ok(locked.then(|| connection.detach()))
     }
 
     async fn write<T>(

@@ -11,7 +11,7 @@ use crate::{
     author::{self, DraftItem},
     github::Publisher,
     publication::{Preview, build_preview, github},
-    response::{WebError, WebResult, index_error},
+    response::{WebError, WebResult},
     state::App,
 };
 
@@ -75,7 +75,11 @@ pub(crate) async fn publish(
     digest: &Digest,
     agreement: Option<&str>,
 ) -> WebResult<StatusCode> {
-    let _coordinator = app.index.coordinate().await.map_err(index_error)?;
+    let _coordinator = app.index.try_coordinate().await?.ok_or_else(|| {
+        WebError::conflict(
+            "Another job or publication is updating the mappings. Try again when it finishes.",
+        )
+    })?;
     let Draft {
         mut tx,
         preview,

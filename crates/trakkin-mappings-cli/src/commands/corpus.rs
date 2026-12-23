@@ -13,6 +13,7 @@ use super::{
     database_url,
     io::{read, write_json},
 };
+use crate::worker::Progress;
 
 #[derive(Args)]
 pub struct Command {
@@ -312,10 +313,7 @@ impl Command {
                     &url,
                     Job::Corpus,
                     None,
-                    move |url, progress| {
-                        progress.set("Updating corpus");
-                        index(follow, &url, Projection::Delta)
-                    },
+                    move |url, progress| index(follow, &url, Projection::Delta, &progress),
                 )?;
                 write_json(&report)
             }
@@ -329,6 +327,7 @@ impl Command {
                     follow,
                     &url,
                     Projection::Rebuild { discard_staged },
+                    &Progress::default(),
                 )?)
             }
         }
@@ -359,7 +358,12 @@ impl DraftEdit {
     }
 }
 
-pub(super) fn index(follow: Follow, url: &str, projection: Projection) -> Result<Value> {
+pub(super) fn index(
+    follow: Follow,
+    url: &str,
+    projection: Projection,
+    progress: &Progress,
+) -> Result<Value> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -367,9 +371,18 @@ pub(super) fn index(follow: Follow, url: &str, projection: Projection) -> Result
         let pool = sqlx::PgPool::connect(url).await?;
         Index::install(&pool).await?;
         let index = Index::new(pool);
-        let coordinator = index.coordinate().await?;
+        let coordinator = match index.try_coordinate().await? {
+            Some(coordinator) => coordinator,
+            None => {
+                let message = "Waiting for another job or publication to finish";
+                eprintln!("{message}");
+                progress.set(message);
+                index.coordinate().await?
+            }
+        };
         Ok::<_, anyhow::Error>((index, coordinator))
     })?;
+    progress.set("Updating corpus");
     let mut corpus = follow.open(&index, &runtime)?;
 
     let (status, retired) = runtime.block_on(index.refresh(&mut corpus, projection))?;

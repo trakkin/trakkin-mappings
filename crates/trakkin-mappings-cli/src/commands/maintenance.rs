@@ -8,6 +8,7 @@ use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 use tokio::runtime::Builder;
 use trakkin_mappings_discovery::RuleSet;
+use trakkin_mappings_index::Projection;
 use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::{
     SyncOptions,
@@ -99,8 +100,7 @@ impl Settings {
             }
             Job::Index => source::index(url, selected, false, progress)?,
             Job::Corpus => {
-                progress.set("Updating corpus");
-                let report = corpus::index(follow, url, trakkin_mappings_index::Projection::Delta)?;
+                let report = corpus::index(follow, url, Projection::Delta, progress)?;
                 progress.set(format!("{} assertions", report["assertion_count"]));
             }
             Job::Discovery => {

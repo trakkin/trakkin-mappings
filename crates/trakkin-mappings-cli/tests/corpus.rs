@@ -1,11 +1,15 @@
 use std::{
     fs,
     process::{Command, Output},
+    thread,
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::testing::{Repository, git};
+use trakkin_mappings_index::Index;
 use trakkin_mappings_language::parse;
+use trakkin_mappings_maintenance::{Job, Origin, Queue, Status};
 use trakkin_mappings_source::testing::Database;
 
 const SOURCE: &str = "a://one => b://one\n";
@@ -130,7 +134,7 @@ fn indexes_across_process_restarts_and_retains_the_last_valid_projection() {
         .unwrap();
     runtime.block_on(async {
         let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
-        let index = trakkin_mappings_index::Index::new(pool);
+        let index = Index::new(pool);
         let status = index.status().await.unwrap().unwrap();
         assert_eq!(status.visible.unwrap().as_str(), valid);
         assert_eq!(status.observed.unwrap().as_str(), invalid);
@@ -144,7 +148,7 @@ fn indexes_across_process_restarts_and_retains_the_last_valid_projection() {
     assert_eq!(staged.refresh().unwrap().commit().as_str(), first_repair);
     runtime.block_on(async {
         let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
-        let index = trakkin_mappings_index::Index::new(pool);
+        let index = Index::new(pool);
         let expected = valid.parse().unwrap();
         let revision = staged.compact_revision(None, None).unwrap();
         let job = index
@@ -193,7 +197,7 @@ fn a_new_evaluator_hides_the_old_index_until_it_is_rebuilt() {
     let status = || {
         runtime.block_on(async {
             let pool = sqlx::PgPool::connect(database.url.as_str()).await.unwrap();
-            let index = trakkin_mappings_index::Index::new(pool);
+            let index = Index::new(pool);
             index.status().await.unwrap().unwrap()
         })
     };
@@ -213,6 +217,46 @@ fn a_new_evaluator_hides_the_old_index_until_it_is_rebuilt() {
     let rebuilt = status();
     assert_eq!(rebuilt.visible.unwrap().as_str(), revision);
     assert_eq!(rebuilt.assertion_count, current);
+}
+
+#[test]
+fn an_update_waits_for_a_running_publication_and_absorbs_later_requests() {
+    let database = Database::start();
+    let repo = fixture();
+    let revision = repo.commit().to_string();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let pool = runtime
+        .block_on(sqlx::PgPool::connect(database.url.as_str()))
+        .unwrap();
+    runtime
+        .block_on(trakkin_mappings_maintenance::install(&pool))
+        .unwrap();
+    let queue = Queue::new(pool.clone());
+    let overview = || runtime.block_on(queue.overview(0, None)).unwrap();
+    let held = runtime.block_on(Index::new(pool).coordinate()).unwrap();
+    thread::scope(|scope| {
+        let update =
+            scope.spawn(|| run(&repo, "index", &["--database-url", database.url.as_str()]));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !overview().active.iter().any(|run| {
+            run.progress.as_deref() == Some("Waiting for another job or publication to finish")
+        }) {
+            assert!(!update.is_finished() && Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(25));
+        }
+        let duplicate = runtime
+            .block_on(queue.submit(Job::Corpus, None, Origin::Admin))
+            .unwrap();
+        assert!(duplicate.is_none());
+        drop(held);
+        assert_eq!(success(update.join().unwrap())["revision"], revision);
+    });
+    let recent = overview().recent;
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].status, Status::Succeeded);
 }
 
 #[test]
