@@ -8,7 +8,11 @@ run = "pnpm build"
 
 [tasks.check]
 depends = [":check:api"]
-run = [{ task = ":check:format" }, "oxlint .", "pnpm exec svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"]
+run = [
+  { task = ":check:format" },
+  "oxlint .",
+  "pnpm exec svelte-check --tsconfig ./tsconfig.check.json --fail-on-warnings",
+]
 
 [tasks."check:api"]
 description = "Verify the generated client against Rust"
