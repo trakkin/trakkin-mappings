@@ -3230,7 +3230,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "flate2",
- "fs2",
  "futures-util",
  "hex",
  "httpdate",

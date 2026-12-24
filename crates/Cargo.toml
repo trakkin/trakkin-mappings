@@ -20,7 +20,6 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock", "s
 clap = { version = "4.6.10", features = ["derive"] }
 croner = { version = "5.1.0", default-features = false, features = ["chrono"] }
 flate2 = "1.1.11"
-fs2 = "0.4.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 hex = "0.4.3"
 httpdate = "1.0.4"
