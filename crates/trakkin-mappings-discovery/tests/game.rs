@@ -38,6 +38,10 @@ impl Projection for Games {
         observation.kind = Some("game");
         Ok(())
     }
+    fn type_label(&self, _kind: &str) -> &'static str {
+        "Game"
+    }
+
     fn media_class(&self, _: &str) -> Option<MediaClass> {
         "game".parse().ok()
     }

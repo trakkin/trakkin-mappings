@@ -72,7 +72,6 @@ eligible AS MATERIALIZED (
         FROM identified
         GROUP BY identified.source, identified.key
     ) AS known ON item.source = known.source AND item.key = known.key
-    WHERE item.parent IS null
 ),
 
 title_items AS (

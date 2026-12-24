@@ -3,14 +3,18 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{Record, documents::Encoder};
-use crate::projection::{Item, MediaClass, Observation, State};
+use crate::{
+    projection::{Item, Observation, State},
+    registry::SourceDefinition,
+};
 
 #[derive(Serialize)]
 pub(super) struct ProjectedRecord<'a> {
     pub key: &'a str,
     pub revision: i64,
     state: State,
-    media_class: Option<MediaClass>,
+    r#type: Option<&'static str>,
+    first_date: Option<String>,
     display_title: Option<String>,
     search_text: String,
     pub fields: Map<String, Value>,
@@ -21,12 +25,12 @@ pub(super) struct ProjectedRecord<'a> {
 }
 
 pub(super) fn materialize<'a>(
-    source: &str,
+    source: &SourceDefinition,
     record: &'a Record,
     encoder: &mut Encoder,
 ) -> Result<ProjectedRecord<'a>> {
     let (domain, id) = record.key.split_once(':').expect("validated storage key");
-    let reference = format!("{source}://{domain}/{id}");
+    let reference = format!("{}://{domain}/{id}", source.namespace);
     let native = reference.parse().ok();
     let observation = native
         .as_ref()
@@ -60,7 +64,12 @@ pub(super) fn materialize<'a>(
         document["display_title"] = json!(title);
     }
     let state = observation.as_ref().map_or(State::Invalid, |obs| obs.state);
-    let media_class = observation.as_ref().and_then(|obs| obs.media_class.clone());
+    let r#type = present.and_then(|obs| Some(source.projection.type_label(obs.kind?)));
+    let first_date = present.and_then(|obs| {
+        obs.first_date
+            .clone()
+            .or_else(|| Some(format!("{}-01-01", obs.year?)))
+    });
     let fields = observation
         .filter(|obs| obs.state == State::Present)
         .map_or_else(Map::new, |obs| obs.fields);
@@ -68,7 +77,8 @@ pub(super) fn materialize<'a>(
         key: &record.key,
         revision: record.revision,
         state,
-        media_class,
+        r#type,
+        first_date,
         display_title,
         search_text,
         fields,
@@ -91,8 +101,8 @@ mod tests {
         let project = |url: Option<&str>| {
             let record =
                 testing::record("item:1", json!({"id":1, "kind":"film", "source_url":url}));
-            let row = materialize(source.namespace, &record, &mut Encoder::new().unwrap()).unwrap();
-            let document = Decoder::default().decode(&row.document, &[0; 32]).unwrap();
+            let row = materialize(source, &record, &mut Encoder::new().unwrap()).unwrap();
+            let document = Decoder::default().decode(&row.document).unwrap();
             (document.source_url, row.item)
         };
         let url = "https://example.test/item/1";
@@ -119,7 +129,7 @@ mod tests {
                 "item:1",
                 json!({"id":1,"kind":"show","title":title,"format":"TV","tags":tags,"episodes":12}),
             );
-            let row = materialize(source.namespace, &record, &mut Encoder::new().unwrap()).unwrap();
+            let row = materialize(source, &record, &mut Encoder::new().unwrap()).unwrap();
             (Value::Object(row.fields), row.item.unwrap())
         };
         let (fields, mut item) = project("Spider-Man", json!(["live"]));

@@ -33,7 +33,6 @@ pub struct Observation<'a> {
     pub counts: BTreeMap<&'static str, u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub released: Option<Released>,
-    pub parent: Option<NativeRef>,
     pub relations: Vec<Relation<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
@@ -114,7 +113,6 @@ impl<'a> Observation<'a> {
             status: None,
             counts: BTreeMap::new(),
             released: None,
-            parent: None,
             relations: Vec::new(),
             links: Vec::new(),
             source_url: None,
@@ -127,9 +125,6 @@ impl<'a> Observation<'a> {
         }
         observation.state = State::Present;
         observation.kind = Some(kind);
-        observation.parent = record.metadata["parent"]
-            .as_str()
-            .and_then(|key| source.reference_for_key(key).ok());
         source
             .projection
             .describe(&mut observation, &record.payload, kind, id)?;

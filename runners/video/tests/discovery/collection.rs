@@ -8,19 +8,19 @@ use trakkin_mappings_corpus::{
 };
 use trakkin_mappings_discovery::{
     Stage, Tier,
-    proposals::{Filter, Store},
+    proposals::{Queue, Store},
 };
 use trakkin_mappings_source::{
     storage::{
         Batch, Commit, PostgresStore, Update, catalog::Catalog, filters::Filters, index_native,
-        rebuild_native,
+        rebuild_native, search::Search,
     },
     testing::{Database, filter_query},
 };
 
 use super::{
     initialize_collection, proposals, publication::interrupt_publication, publish_catalogs, rules,
-    server::ReviewServer,
+    server::ReviewServer, suggestions,
 };
 use crate::RUNNER;
 
@@ -70,21 +70,13 @@ fn discovery(measure: bool) {
         return;
     }
     assert_eq!(git(directory, &["rev-parse", "main"]).trim(), base);
+    cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     let store = Store::new(pool.clone());
-    let sources = [
-        "co.anilist".into(),
-        "net.myanimelist".into(),
-        "com.thetvdb".into(),
-        tmdb.into(),
-    ];
-    let initial_proposals = runtime
-        .block_on(store.list(&base, Filter::default(), &sources, 10))
-        .unwrap()
-        .unwrap();
+    let initial_proposals = runtime.block_on(suggestions(&store, &base, &Queue::default()));
     assert_eq!(initial_proposals.len(), 8);
     assert!(initial_proposals.iter().all(|proposal| proposal.current));
     runtime.block_on(async {
-        let mut fields = trakkin_mappings_discovery::proposals::fields(&sources, false);
+        let mut fields = trakkin_mappings_discovery::proposals::fields(false);
         fields.extend(
             Catalog::new(pool.clone())
                 .observed_fields()
@@ -104,25 +96,24 @@ fn discovery(measure: bool) {
             .filter(|p| p.confidence.is_some())
             .collect::<Vec<_>>();
         assert!(!scored.is_empty());
+        let found = async |term, filter: &str| {
+            let queue = Queue {
+                search: Search {
+                    term,
+                    filters: Filters::parse(filter, &fields).unwrap(),
+                    ..Search::default()
+                },
+                ..Queue::default()
+            };
+            suggestions(&store, &base, &queue).await
+        };
         let raw = filter_query(
             "all",
             &[("tier", "eq", &["commit"]), ("confidence", "ge", &["0"])],
         );
-        let results = store
-            .list(
-                &base,
-                Filter {
-                    filters: Filters::parse(&raw, &fields).unwrap(),
-                    ..Filter::default()
-                },
-                &sources,
-                10,
-            )
-            .await
-            .unwrap()
-            .unwrap();
         assert!(
-            results
+            found("", &raw)
+                .await
                 .iter()
                 .map(|p| &p.id)
                 .eq(scored.iter().map(|p| &p.id))
@@ -130,53 +121,27 @@ fn discovery(measure: bool) {
         let raw = filter_query(
             "all",
             &[
-                ("current", "eq", &["true"]),
                 ("co.anilist.episode_duration_minutes", "bt", &["23", "25"]),
                 ("co.anilist.status", "ni", &["CANCELLED"]),
             ],
         );
-        let found = store
-            .list(
-                &base,
-                Filter {
-                    query: "First Run",
-                    filters: Filters::parse(&raw, &fields).unwrap(),
-                    ..Filter::default()
-                },
-                &sources,
-                10,
-            )
-            .await
-            .unwrap()
-            .unwrap();
+        let found = found("First Run", &raw).await;
         assert_eq!(found.iter().map(|p| &p.id).collect::<Vec<_>>(), expected);
 
-        let titles = async |after, limit| {
-            store
-                .list(
-                    &base,
-                    Filter {
-                        query: "First Run",
-                        after,
-                        ..Filter::default()
-                    },
-                    &sources,
-                    limit,
-                )
-                .await
-                .unwrap()
-                .unwrap()
-        };
-        let all = titles(None, 10).await;
-        assert!(expected.iter().all(|id| all.iter().any(|p| &p.id == *id)));
-        assert!(all.windows(2).all(|pair| pair[0].id < pair[1].id));
-        let first = titles(None, 1).await;
-        assert_eq!(first[0].id, all[0].id);
-        let rest = titles(Some(&first[0].id), 10).await;
+        let queue = Queue::default();
+        let mut start = Some(0);
+        let mut pages = Vec::new();
+        while let Some(at) = start {
+            let page = store.pairs(&base, &queue, at, 1).await.unwrap().unwrap();
+            assert_eq!(page.pairs.len(), 1);
+            pages.extend(page.pairs.into_iter().flat_map(|pair| pair.proposals));
+            start = page.next;
+        }
         assert!(
-            rest.iter()
+            pages
+                .iter()
                 .map(|p| &p.id)
-                .eq(all[1..].iter().map(|p| &p.id))
+                .eq(initial_proposals.iter().map(|p| &p.id))
         );
     });
     let execute = |sql: &'static str| runtime.block_on(sqlx::raw_sql(sql).execute(&pool)).unwrap();
@@ -348,16 +313,12 @@ verdict = "uncertain"
     assert_eq!(withheld["positives"], 0);
     assert!(!invalid["coverage_alerts"].as_array().unwrap().is_empty());
     assert_eq!(cli(&["discovery", "propose"])["add"], 0);
-    let empty = runtime
-        .block_on(store.list(
-            applied["commit"].as_str().unwrap(),
-            Filter::default(),
-            &sources,
-            10,
-        ))
-        .unwrap()
-        .unwrap();
-    assert!(empty.is_empty());
+    let remaining = runtime.block_on(suggestions(
+        &store,
+        applied["commit"].as_str().unwrap(),
+        &Queue::default(),
+    ));
+    assert!(remaining.is_empty());
     let mut corpus = Corpus::local_inferred(fixture.git.clone(), "refs/heads/main").unwrap();
     let applied = corpus.refresh().unwrap();
     let annotations: Vec<_> = applied
@@ -560,43 +521,28 @@ WHERE finished_at IS NOT NULL AND report ->> 'commit' = $1
     let revision = demoted["commit"].as_str().unwrap();
     let indexed = cli(&["corpus", "index", "--corpus", directory.to_str().unwrap()]);
     assert_eq!(indexed["revision"], revision);
-    let suggestions = runtime
-        .block_on(store.list(revision, Filter::default(), &sources, 100))
-        .unwrap()
-        .unwrap();
+    let demotable = runtime.block_on(suggestions(&store, revision, &Queue::default()));
     let web = runtime.block_on(ReviewServer::start(url, &pool, false));
     runtime.block_on(web.check_login());
     runtime.block_on(web.check_filters());
     for demotion in demotions {
         assert!(demotion["previous"].is_string());
-        let proposal = suggestions
+        let proposal = demotable
             .iter()
             .find(|p| demotion["id"] == p.id.to_string())
             .expect("demoted proposal at the published candidate");
         assert!(proposal.current);
         let opened = runtime
-            .block_on(store.list(
-                revision,
-                Filter {
-                    versions: std::slice::from_ref(&proposal.version),
-                    ..Filter::default()
-                },
-                &sources,
-                1,
-            ))
-            .unwrap()
+            .block_on(store.find(revision, std::slice::from_ref(&proposal.version), false))
             .unwrap();
         assert_eq!(opened.len(), 1);
         assert_eq!(opened[0].version, proposal.version);
-        runtime.block_on(web.open(revision, &proposal.version.to_string()));
+        runtime.block_on(web.open(&proposal.version.to_string()));
     }
     drop(web);
     let assert_stale = || {
-        let rows = runtime
-            .block_on(store.list(revision, Filter::default(), &sources, 100))
-            .unwrap()
-            .unwrap();
-        assert_eq!(rows.len(), suggestions.len());
+        let rows = runtime.block_on(suggestions(&store, revision, &Queue::default()));
+        assert_eq!(rows.len(), demotable.len());
         assert!(rows.iter().all(|proposal| !proposal.current));
     };
     let set_projection = |fingerprint: String| {
@@ -681,7 +627,7 @@ WHERE report IS NOT NULL
         let again = strict_commit();
         assert!(again["commit"].is_null());
     }
-    let adopted = suggestions.iter().find(|p| p.rule == "match").unwrap();
+    let adopted = demotable.iter().find(|p| p.rule == "match").unwrap();
     let curated = adopted
         .statement
         .lines()

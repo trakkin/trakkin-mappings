@@ -26,8 +26,8 @@ use crate::{
     author,
     github::{GitHub, Repository},
     response::{WebError, WebResult},
-    review,
     state::{App, Indexed},
+    suggestions,
 };
 
 struct SubmissionPatch {
@@ -270,7 +270,7 @@ async fn build_preview(
         .iter()
         .filter_map(|item| item.proposal.clone())
         .collect::<Vec<_>>();
-    review::current(app, &keys).await?;
+    suggestions::current(app, &keys).await?;
     let upstream = &github(app)?.upstream;
     let indexed = app.require_indexed().await?;
     let original = editing

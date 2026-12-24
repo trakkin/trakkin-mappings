@@ -16,10 +16,11 @@ use trakkin_mappings_index::Index;
 use trakkin_web::{LIVE_PATH, PublicUrl, READY_PATH};
 
 use crate::{
-    admin, auth, author, changelog, explore,
+    admin, auth, author, catalog, changelog, entry,
     github::GitHub,
-    health, publication, review,
+    health, mappings, publication,
     state::{App, WebState},
+    suggestions,
 };
 
 const PUBLIC_URL: &str = "TRAKKIN_MAPPINGS_WEB_PUBLIC_URL";
@@ -36,10 +37,10 @@ pub(crate) fn router(app: WebState) -> Router {
         .route(auth::CALLBACK_PATH, get(auth::callback))
         .route("/logout", post(auth::logout))
         .route("/api/session", get(auth::session))
-        .route("/api/explore", get(explore::explore))
-        .route("/api/entity", get(explore::entity))
-        .route("/api/mapping/{id}", get(explore::mapping))
-        .route("/api/sources", get(explore::sources))
+        .route("/api/entries", get(catalog::entries))
+        .route("/api/entry", get(entry::entry))
+        .route("/api/mappings", get(mappings::mappings))
+        .route("/api/sources", get(catalog::sources))
         .route("/api/changelog", get(changelog::changelog))
         .route("/api/changelog/{day}", get(changelog::mappings))
         .route("/api/admin", get(admin::admin))
@@ -47,7 +48,11 @@ pub(crate) fn router(app: WebState) -> Router {
             "/api/admin/jobs",
             get(admin::jobs::jobs).post(admin::jobs::manage),
         )
-        .route("/api/contribute", get(review::queue).post(review::decide))
+        .route("/api/suggestion", get(suggestions::suggestion))
+        .route(
+            "/api/suggestions",
+            get(suggestions::suggestions).post(suggestions::decide),
+        )
         .route("/api/compose", get(author::compose).post(author::edit))
         .route("/api/compose/positions", get(author::positions))
         .route("/api/picker", get(author::picker))

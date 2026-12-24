@@ -6,56 +6,49 @@ pub(crate) use evidence::stage;
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
-use sift_query::{FilterOnly, SearchEntity};
-use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, types::Json};
+use sqlx::{FromRow, PgConnection, PgPool, Postgres, QueryBuilder, Transaction, types::Json};
 use trakkin_mappings_language::{Digest, NativeRef};
-use trakkin_mappings_source::storage::filters::{
-    Field, Filters, SearchPath, SearchScope, push_text_match, search_term,
+use trakkin_mappings_source::storage::{
+    filters::{Field, Kind, Operator},
+    search::Search,
 };
 
 use crate::{Tier, semantics::DISCOVERY_REVISION};
 
-const PAGE: u32 = 101;
-
-const UNCHANGED_SCOPE: &str = "
-    OR (proposal.scope_hashes IS NOT NULL AND EXISTS (
-        SELECT 1 FROM corpus.state s
-        JOIN corpus.revision base ON base.generation=s.generation AND base.commit_id=queue.base
-        WHERE s.visible=queue.revision AND NOT EXISTS (
-            SELECT 1 FROM corpus.reference_change changed
-            WHERE changed.generation=s.generation AND changed.ordinal>base.ordinal
-              AND changed.reference_hash=ANY(proposal.scope_hashes)
-        )
-    ))";
-
-// Separate the record and parent keys so PostgreSQL can hash pending acquisitions once per page.
+// Keep the projection compatibility check outside the per-proposal scan.
 const CURRENT: &str = "
+SELECT
+    proposal.id, proposal.version, proposal.root, proposal.counterpart, proposal.statement,
+    proposal.rule, proposal.priority, proposal.tier, proposal.confidence,
+    (
+        (queue.base = queue.revision OR (proposal.scope_hashes IS NOT NULL AND EXISTS (
+            SELECT 1 FROM corpus.state s
+            JOIN corpus.revision base
+                ON base.generation = s.generation AND base.commit_id = queue.base
+            WHERE s.visible = queue.revision AND NOT EXISTS (
+                SELECT 1 FROM corpus.reference_change changed
+                WHERE changed.generation = s.generation AND changed.ordinal > base.ordinal
+                    AND changed.reference_hash = ANY(proposal.scope_hashes)
+            )
+        )))
         AND queue.compatible
         AND root_item.digest IS NOT NULL
         AND counterpart_item.digest IS NOT NULL
         AND NOT EXISTS (
-            SELECT 1 FROM jsonb_to_recordset(proposal.dependencies) dep(reference text, revision bigint)
+            SELECT 1
+            FROM jsonb_to_recordset(proposal.dependencies) dep(reference text, revision bigint)
             LEFT JOIN ingestion.native_projection p ON p.reference = dep.reference
                 AND p.source = split_part(dep.reference, '://', 1)
-            LEFT JOIN ingestion.records r ON r.source=p.source AND r.key=p.key
-            CROSS JOIN LATERAL (VALUES (r.key), (r.metadata ->> 'parent')) AS dependency(root)
+            LEFT JOIN ingestion.records r ON r.source = p.source AND r.key = p.key
             WHERE dep.revision IS NULL OR p.revision IS DISTINCT FROM dep.revision
                 OR r.revision IS DISTINCT FROM dep.revision OR r.deleted
                 OR EXISTS (
                     SELECT 1 FROM ingestion.acquisitions a
-                    WHERE a.source=p.source AND a.root=dependency.root AND a.pending
+                    WHERE a.source = p.source AND a.root = r.key AND a.pending
                 )
         )
     ) IS TRUE AS current
-FROM (";
-
-// Keep the projection compatibility check outside the per-proposal scan.
-const QUEUE: &str = ") proposal
-LEFT JOIN ingestion.item AS root_item
-    ON proposal.root = root_item.reference AND proposal.root_digest = root_item.digest
-LEFT JOIN ingestion.item AS counterpart_item
-    ON proposal.counterpart = counterpart_item.reference AND proposal.counterpart_digest = counterpart_item.digest
-CROSS JOIN (
+FROM (
     SELECT q.base, active.revision, run.discovery_revision = active.discovery_revision AND NOT EXISTS (
         SELECT 1
         FROM jsonb_each_text(run.projections) AS expected(source, fingerprint)
@@ -69,16 +62,36 @@ CROSS JOIN (
     JOIN discovery.run AS run ON run.id = q.run AND run.finished_at IS NOT NULL
     CROSS JOIN (VALUES (";
 
+const PROPOSALS: &str = ")) AS active(revision, discovery_revision, projections)
+) queue
+CROSS JOIN discovery.proposal
+LEFT JOIN ingestion.item AS root_item
+    ON proposal.root = root_item.reference AND proposal.root_digest = root_item.digest
+LEFT JOIN ingestion.item AS counterpart_item
+    ON proposal.counterpart = counterpart_item.reference
+    AND proposal.counterpart_digest = counterpart_item.digest
+WHERE ";
+
 pub type Visibility<'a> = dyn Fn(&mut QueryBuilder<Postgres>) + Sync + 'a;
 
 #[derive(Default)]
-pub struct Filter<'a> {
-    pub query: &'a str,
-    pub filters: Filters,
-    pub versions: &'a [Digest],
+pub struct Queue<'a> {
+    pub search: Search<'a>,
     pub visibility: Option<&'a Visibility<'a>>,
     pub review_only: bool,
-    pub after: Option<&'a Digest>,
+}
+
+#[derive(Default)]
+pub struct Page {
+    pub pairs: Vec<Pair>,
+    pub total: i64,
+    pub next: Option<u32>,
+}
+
+pub struct Pair {
+    pub root: NativeRef,
+    pub counterpart: NativeRef,
+    pub proposals: Vec<Proposal>,
 }
 
 pub struct Proposal {
@@ -94,45 +107,18 @@ pub struct Proposal {
     pub current: bool,
 }
 
-#[derive(sqlx::FromRow, SearchEntity)]
-#[search_entity(from = "candidates", stable_order = "id:asc", max_page_size = 101)]
-#[allow(dead_code)]
+#[derive(FromRow)]
 struct Row {
-    #[search_field(sortable, filterable = false)]
     id: String,
-    #[search_field(filterable = false)]
     version: String,
-    #[search_field(filterable = false)]
     root: String,
-    #[search_field(filterable = false)]
     counterpart: String,
-    #[search_field(operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
     statement: String,
-    #[search_field(operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
     rule: String,
-    #[search_field(operators = [Eq, Ne, Ge, Le, Between])]
     priority: i64,
-    #[search_field(operators = [Eq, Ne])]
     tier: String,
-    #[search_field(operators = [Eq, Ne, Ge, Le, Between, NotNull, IsNull])]
     confidence: Option<i64>,
-    #[search_field(operators = [Eq, Ne])]
     current: bool,
-    #[sqlx(skip)]
-    #[search_field(name = "rootNamespace", operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
-    root_source: FilterOnly<String>,
-    #[sqlx(skip)]
-    #[search_field(name = "counterpartNamespace", operators = [Eq, Ne, Contain, OrLike, InList, NotIn])]
-    counterpart_source: FilterOnly<String>,
-    #[sqlx(skip)]
-    #[search_field(name = "reference", operators = [NotNull], custom_operators = ["tag_eq", "tag_ne", "tag_ct", "tag_ol", "tag_il", "tag_ni"])]
-    endpoint_references: FilterOnly<Vec<String>>,
-    #[sqlx(skip)]
-    #[search_field(column = "endpoint_references", operators = [NotNull], custom_operators = [
-        "present", "missing", "text_eq", "text_ne", "text_ct", "text_ol", "text_il", "text_ni",
-        "number_eq", "number_ne", "number_ge", "number_le", "number_bt", "number_il", "number_ni"
-    ])]
-    attribute: FilterOnly<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -156,6 +142,17 @@ impl TryFrom<Row> for Proposal {
             confidence: row.confidence,
             current: row.current,
         })
+    }
+}
+
+impl Queue<'_> {
+    fn push(&self, sql: &mut QueryBuilder<Postgres>) {
+        if self.review_only {
+            sql.push(" AND proposal.tier = 'propose'");
+        }
+        if let Some(visible) = self.visibility {
+            visible(sql);
+        }
     }
 }
 
@@ -195,193 +192,184 @@ LIMIT $2
         Ok(versions.into_iter().map(|row| row.0).collect())
     }
 
-    pub async fn list(
+    pub async fn find(
         &self,
         revision: &str,
-        filter: Filter<'_>,
-        sources: &[String],
-        limit: u32,
-    ) -> Result<Option<Vec<Proposal>>> {
-        let (installed, scoped): (bool, bool) = sqlx::query_as(
-            r#"
-SELECT
-    to_regclass('discovery.queue') IS NOT NULL AS installed,
-    to_regclass('corpus.reference_change') IS NOT NULL AS scoped
-"#,
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        if !installed {
+        versions: &[Digest],
+        review_only: bool,
+    ) -> Result<Vec<Proposal>> {
+        let Some(mut tx) = self.snapshot().await? else {
+            return Ok(Vec::new());
+        };
+        let queue = Queue {
+            review_only,
+            ..Queue::default()
+        };
+        proposals(&mut tx, revision, &queue, |sql| {
+            sql.push("proposal.version = ANY(")
+                .push_bind(versions.iter().map(ToString::to_string).collect::<Vec<_>>())
+                .push(")");
+        })
+        .await
+    }
+
+    /// Lists the pairs of entries with suggestions, or nothing before the first discovery run.
+    pub async fn pairs(
+        &self,
+        revision: &str,
+        queue: &Queue<'_>,
+        start: u32,
+        size: u32,
+    ) -> Result<Option<Page>> {
+        let Some(mut tx) = self.snapshot().await? else {
             return Ok(None);
+        };
+        let mut sql = QueryBuilder::new(
+            "SELECT proposal.root, proposal.counterpart, count(*) OVER () AS total
+             FROM discovery.proposal WHERE TRUE",
+        );
+        queue.push(&mut sql);
+        queue
+            .search
+            .push_pair(&mut sql, ["proposal.root", "proposal.counterpart"]);
+        sql.push(
+            " GROUP BY proposal.root, proposal.counterpart
+             ORDER BY max(proposal.priority) DESC, max(proposal.confidence) DESC NULLS LAST,
+                 proposal.root, proposal.counterpart
+             LIMIT ",
+        )
+        .push(size)
+        .push(" OFFSET ")
+        .push(start);
+        let rows: Vec<(String, String, i64)> = sql
+            .build_query_as()
+            .persistent(false)
+            .fetch_all(&mut *tx)
+            .await
+            .context("Listing suggestions")?;
+        let total = rows.first().map_or(0, |row| row.2);
+        let (roots, counterparts): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .map(|(root, counterpart, _)| (root, counterpart))
+            .unzip();
+        let mut found = BTreeMap::<_, Vec<_>>::new();
+        for proposal in proposals(&mut tx, revision, queue, |sql| {
+            sql.push("(proposal.root, proposal.counterpart) IN (SELECT * FROM unnest(")
+                .push_bind(&roots)
+                .push(", ")
+                .push_bind(&counterparts)
+                .push("))");
+        })
+        .await?
+        {
+            let pair = (proposal.root.to_string(), proposal.counterpart.to_string());
+            found.entry(pair).or_default().push(proposal);
         }
-        if sources.is_empty() || limit == 0 {
-            return Ok(Some(Vec::new()));
-        }
-        let term = search_term(filter.query).map_err(anyhow::Error::msg)?;
-        let projections = trakkin_mappings_source::registry::registered()
-            .iter()
-            .map(|source| (source.namespace, source.fingerprint()))
-            .collect::<BTreeMap<_, _>>();
+        let end = start + roots.len() as u32;
+        Ok(Some(Page {
+            pairs: roots
+                .into_iter()
+                .zip(counterparts)
+                .filter_map(|pair| {
+                    let proposals = found.remove(&pair)?;
+                    Some(Pair {
+                        root: proposals[0].root.clone(),
+                        counterpart: proposals[0].counterpart.clone(),
+                        proposals,
+                    })
+                })
+                .collect(),
+            total,
+            next: (i64::from(end) < total).then_some(end),
+        }))
+    }
+
+    async fn snapshot(&self) -> Result<Option<Transaction<'_, Postgres>>> {
         let mut tx = self
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
-        let reference = term.parse::<NativeRef>().ok();
-        let scope = if reference.is_some() || !filter.versions.is_empty() {
-            SearchScope::Exact
-        } else if term.is_empty() {
-            SearchScope::Browse
-        } else {
-            SearchScope::Text
-        };
-        let page = filter
-            .filters
-            .endpoint_page::<Row>(limit.min(PAGE), false)
-            .map_err(anyhow::Error::msg)?;
-        let rows = page
-            .fetch(&mut tx, scope, |query, path| {
-                query.push(
-                    "SELECT proposal.*,
-                        ARRAY[proposal.root, proposal.counterpart] AS endpoint_references,
-                        ((queue.base = queue.revision",
-                );
-                if scoped {
-                    query.push(UNCHANGED_SCOPE);
-                }
-                query.push(")").push(CURRENT);
-                filter.push_selection(query, sources, reference.as_ref());
-                path.push_window(query);
-                query
-                    .push(QUEUE)
-                    .push_bind(revision)
-                    .push(", ")
-                    .push_bind(DISCOVERY_REVISION)
-                    .push(", ")
-                    .push_bind(Json(&projections))
-                    .push(
-                        ")) AS active(revision, discovery_revision, projections) LIMIT 1) queue WHERE TRUE",
-                    );
-                if let SearchPath::Metadata(hits) = &path {
-                    push_matches(query, |sql| hits.push(sql));
-                }
-                if reference.is_none() && !term.is_empty() {
-                    push_title(query, term, &path);
-                }
-            })
-            .await
-            .context("Listing mapping suggestions")?;
-        tx.commit().await?;
-        Ok(Some(
-            rows.into_iter()
-                .map(Proposal::try_from)
-                .collect::<Result<_, _>>()?,
-        ))
+        sqlx::query("SET LOCAL statement_timeout = '15s'")
+            .execute(&mut *tx)
+            .await?;
+        let installed: bool =
+            sqlx::query_scalar("SELECT to_regclass('discovery.queue') IS NOT NULL")
+                .fetch_one(&mut *tx)
+                .await?;
+        Ok(installed.then_some(tx))
     }
 }
 
-impl Filter<'_> {
-    fn push_selection(
-        &self,
-        query: &mut QueryBuilder<Postgres>,
-        sources: &[String],
-        reference: Option<&NativeRef>,
-    ) {
-        query
-            .push("SELECT * FROM discovery.proposal WHERE root_source = ANY(")
-            .push_bind(sources)
-            .push(") AND counterpart_source = ANY(")
-            .push_bind(sources)
-            .push(")");
-        if self.review_only {
-            query.push(" AND tier = 'propose'");
-        }
-        for source in self.filters.required_sources() {
-            query
-                .push(" AND (")
-                .push_bind(source)
-                .push(" IN (root_source, counterpart_source))");
-        }
-        if let Some(after) = self.after {
-            query.push(" AND id > ").push_bind(after.to_string());
-        }
-        if !self.versions.is_empty() {
-            let versions = self
-                .versions
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>();
-            query
-                .push(" AND version = ANY(")
-                .push_bind(versions)
-                .push(")");
-        }
-        if let Some(visible) = self.visibility {
-            visible(query);
-        }
-        if let Some(reference) = reference {
-            query
-                .push(" AND (root = ")
-                .push_bind(reference.as_str())
-                .push(" OR counterpart = ")
-                .push_bind(reference.as_str())
-                .push(")");
-        }
-    }
-}
-
-pub fn fields(sources: &[String], review_only: bool) -> Vec<Field> {
+pub fn fields(review_only: bool) -> Vec<Field> {
+    let field = |name, label, kind, operators, column| {
+        Field::row(name, "Suggestion", label, kind, operators, column)
+    };
     let mut fields = vec![
-        Field::column(RowFields::CONFIDENCE, "Suggestion", "Confidence (%)"),
-        Field::column(RowFields::RULE, "Suggestion", "Discovery rule"),
-        Field::column(RowFields::PRIORITY, "Suggestion", "Priority"),
-        Field::column(RowFields::CURRENT, "Suggestion", "Suggestion data")
-            .choices(&[("true", "Up to date"), ("false", "Out of date")]),
-        Field::column(RowFields::STATEMENT, "Suggestion", "Suggested statement"),
-        Field::column(RowFields::ENDPOINT_REFERENCES, "Endpoints", "Reference"),
-        Field::column(RowFields::ROOT_SOURCE, "Endpoints", "Root namespace").suggestions(sources),
-        Field::column(
-            RowFields::COUNTERPART_SOURCE,
-            "Endpoints",
-            "Counterpart namespace",
-        )
-        .suggestions(sources),
+        field(
+            "confidence",
+            "Confidence (%)",
+            Kind::Integer,
+            Operator::NUMBER,
+            "proposal.confidence",
+        ),
+        field(
+            "rule",
+            "Discovery rule",
+            Kind::Text,
+            Operator::TEXT,
+            "proposal.rule",
+        ),
+        field(
+            "priority",
+            "Priority",
+            Kind::Integer,
+            Operator::NUMBER,
+            "proposal.priority",
+        ),
     ];
     if !review_only {
         fields.push(
-            Field::column(RowFields::TIER, "Suggestion", "Publication tier")
-                .choices(&[("commit", "Eligible"), ("propose", "Manual review")]),
+            field(
+                "tier",
+                "Publication tier",
+                Kind::Text,
+                Operator::CHOICE,
+                "proposal.tier",
+            )
+            .choices(&[("commit", "Eligible"), ("propose", "Manual review")]),
         );
     }
     fields
 }
 
-fn push_title(query: &mut QueryBuilder<Postgres>, term: &str, path: &SearchPath<'_>) {
-    let title = |sql: &mut QueryBuilder<Postgres>| push_text_match(sql, "search_terms", term);
-    if matches!(path, SearchPath::TextIndex) {
-        push_matches(query, |sql| {
-            sql.push("SELECT reference FROM ingestion.current_native WHERE ");
-            title(sql);
-        });
-    } else {
-        query.push(
-            " AND EXISTS (SELECT 1 FROM ingestion.current_native
-            WHERE reference IN (proposal.root, proposal.counterpart) AND ",
-        );
-        title(query);
-        query.push(" OFFSET 0)");
-    }
-}
-
-fn push_matches(
-    query: &mut QueryBuilder<Postgres>,
-    hits: impl FnOnce(&mut QueryBuilder<Postgres>),
-) {
-    query.push(" AND proposal.id IN (WITH hits AS (");
-    hits(query);
-    query.push(
-        ") SELECT p.id FROM hits h JOIN discovery.proposal p ON p.root=h.reference
-        UNION SELECT p.id FROM hits h JOIN discovery.proposal p ON p.counterpart=h.reference)",
-    );
+async fn proposals(
+    connection: &mut PgConnection,
+    revision: &str,
+    queue: &Queue<'_>,
+    select: impl FnOnce(&mut QueryBuilder<Postgres>),
+) -> Result<Vec<Proposal>> {
+    let projections = trakkin_mappings_source::registry::registered()
+        .iter()
+        .map(|source| (source.namespace, source.fingerprint()))
+        .collect::<BTreeMap<_, _>>();
+    let mut sql = QueryBuilder::new(CURRENT);
+    sql.push_bind(revision)
+        .push(", ")
+        .push_bind(DISCOVERY_REVISION)
+        .push(", ")
+        .push_bind(Json(projections))
+        .push(PROPOSALS);
+    select(&mut sql);
+    queue.push(&mut sql);
+    sql.push(" ORDER BY proposal.priority DESC, proposal.confidence DESC NULLS LAST, proposal.id");
+    sql.build_query_as::<Row>()
+        .persistent(false)
+        .fetch_all(connection)
+        .await
+        .context("Loading suggestions")?
+        .into_iter()
+        .map(Proposal::try_from)
+        .collect()
 }
 
 pub(crate) async fn store(

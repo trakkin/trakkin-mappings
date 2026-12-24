@@ -74,6 +74,10 @@ impl Projection for NativeProjection {
         Ok(())
     }
 
+    fn type_label(&self, _kind: &str) -> &'static str {
+        "Anime"
+    }
+
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
         (kind == "anime").then(|| "video".parse().unwrap())
     }

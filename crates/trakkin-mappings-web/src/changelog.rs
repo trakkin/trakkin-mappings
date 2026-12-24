@@ -8,10 +8,10 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_changelog::{Change, Day, History, Mapping, Selection};
 use trakkin_mappings_language::{NativeRef, Record, Value};
-use trakkin_mappings_source::{registry::registered, storage::catalog::NativeEntry};
+use trakkin_mappings_source::storage::catalog::NativeEntry;
 
 use crate::{
-    presentation::{Entry, Pair, relationship, value},
+    presentation::{Entry, Pair, SourceLabel, relationship, source_labels, value},
     response::{WebError, WebResult},
     search::page_size,
     state::{App, WebState},
@@ -52,13 +52,6 @@ pub(crate) struct Changelog {
     first: Option<NaiveDate>,
     #[schema(required = true, value_type = Option<String>, format = Date)]
     last: Option<NaiveDate>,
-}
-
-#[derive(Serialize, utoipa::ToSchema)]
-struct SourceLabel {
-    name: &'static str,
-    #[schema(required = true)]
-    icon_url: Option<&'static str>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -108,21 +101,9 @@ pub(crate) async fn changelog(
     Query(query): Query<DaysQuery>,
 ) -> WebResult<Json<Changelog>> {
     let page = app.changelog.page(query.date, DAYS_PER_PAGE).await?;
-    let sources = registered()
-        .iter()
-        .map(|source| {
-            let label = SourceLabel {
-                name: source
-                    .attribution
-                    .map_or(source.namespace, |attribution| attribution.name),
-                icon_url: source.icon_url,
-            };
-            (source.namespace, label)
-        })
-        .collect();
     Ok(Json(Changelog {
         days: page.days,
-        sources,
+        sources: source_labels(),
         later: page.later,
         earlier: page.earlier,
         first: page.first,
@@ -368,7 +349,7 @@ mod tests {
         publish_source(
             url,
             "example.right",
-            &["item", "part"],
+            &["item"],
             &[
                 (
                     "item:1",
@@ -458,7 +439,7 @@ mod tests {
                 let day = &listed["days"][0]["day"];
                 let added = changed(day, Change::Added).await;
                 assert_eq!(added[0]["entry"]["title"], "Sea");
-                assert_eq!(added[0]["detail"], "film \u{00b7} 2021");
+                assert_eq!(added[0]["detail"], "Film \u{00b7} 2021");
                 assert_eq!(added[0]["coverage"], json!([]));
                 let updated = changed(day, Change::Updated).await;
                 assert_eq!(updated[0]["detail"], "4 episodes");

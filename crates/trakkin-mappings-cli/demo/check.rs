@@ -93,7 +93,7 @@ async fn web(address: SocketAddr) -> Result<()> {
         "The demo maintainer cannot review or administer mappings"
     );
     ensure!(
-        get("contribute").await?["kind"] == "suggestions",
+        get("suggestions").await?["total"].as_i64() > Some(0),
         "Unable to load suggestions"
     );
     let submission = get("changes/review").await?;

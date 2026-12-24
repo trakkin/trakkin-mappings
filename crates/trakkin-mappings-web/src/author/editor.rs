@@ -6,7 +6,7 @@ use trakkin_mappings_source::{
     projection::{
         DimensionRole, UnitDetails,
         alignment::{AlignmentPage, AlignmentRow},
-        selector_fields,
+        selector,
     },
     storage::catalog::NativeDocument,
 };
@@ -148,8 +148,9 @@ pub(super) fn mapping_entry(doc: &NativeDocument) -> MappingEntry {
             .iter()
             .map(|target| MappingPart {
                 target: target.clone(),
-                fields: selector_fields(&doc.reference, target)
+                fields: selector(&doc.reference, target)
                     .iter()
+                    .flat_map(|target| target.dimensions)
                     .map(|&(name, role)| MappingField { name, role })
                     .collect(),
             })

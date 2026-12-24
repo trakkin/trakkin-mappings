@@ -4,11 +4,11 @@ use serde_json::json;
 use trakkin_mappings_corpus::{Corpus, testing::Repository};
 use trakkin_mappings_discovery::{
     Options, RuleSet, Sink,
-    proposals::{Filter, Store},
+    proposals::{Queue, Store},
     run,
 };
 use trakkin_mappings_source::{
-    storage::{PostgresStore, catalog::Catalog, index_native},
+    storage::{PostgresStore, index_native},
     testing::{Database, publish, publish_source},
 };
 
@@ -80,13 +80,10 @@ fn independent_pair_costs() {
             ))
             .unwrap();
         let elapsed = at.elapsed();
-        let sources = runtime
-            .block_on(Catalog::new(pool.clone()).sources())
-            .unwrap();
         let store = Store::new(pool.clone());
         let start = Instant::now();
         let page = runtime
-            .block_on(store.list(&report.base, Filter::default(), &sources, 36))
+            .block_on(store.pairs(&report.base, &Queue::default(), 0, 36))
             .unwrap()
             .unwrap();
         let browse = start.elapsed();
@@ -99,7 +96,7 @@ fn independent_pair_costs() {
                 .fetch_one(&pool),
             )
             .unwrap();
-        assert_eq!(page.len(), (queue.0 as usize).min(36));
+        assert_eq!(page.pairs.len(), (page.total as usize).min(36));
         eprintln!(
             "discovery {label} elapsed={elapsed:?} first_page={browse:?} items={} verified={} proposals={}",
             report.items, report.verified.checked, queue.0

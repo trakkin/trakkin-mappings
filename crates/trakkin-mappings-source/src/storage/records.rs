@@ -54,6 +54,7 @@ impl Transaction<'_> {
     pub(super) fn projection_page(
         &mut self,
         source: &str,
+        domains: &[&str],
         after_revision: i64,
         after_key: Option<&str>,
         through: i64,
@@ -63,10 +64,18 @@ impl Transaction<'_> {
             page_query!(
                 "SELECT source, key, revision, hash, deleted, metadata FROM ingestion.current_records
                  WHERE source=$1 AND revision BETWEEN $4 AND $6
-                   AND (revision>$4 OR ($5::text IS NOT NULL AND key>$5))",
+                   AND (revision>$4 OR ($5::text IS NOT NULL AND key>$5)) AND domain=ANY($7)",
                 "revision, key"
             ),
-            &[&source, &(limit as i64), &PAGE_BYTES, &after_revision, &after_key, &through],
+            &[
+                &source,
+                &(limit as i64),
+                &PAGE_BYTES,
+                &after_revision,
+                &after_key,
+                &through,
+                &domains,
+            ],
         )?;
         Page::decode(rows, limit, |row| self.record(row))
     }

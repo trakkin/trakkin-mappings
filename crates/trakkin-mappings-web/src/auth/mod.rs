@@ -3,7 +3,7 @@ mod oauth;
 mod seal;
 mod session;
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use anyhow::Result;
 use axum::{
@@ -16,6 +16,7 @@ use trakkin_mappings_language::Digest;
 use trakkin_web::PublicUrl;
 
 use crate::{
+    presentation::{SourceLabel, source_labels},
     response::{WebError, WebResult},
     state::{App, WebState},
 };
@@ -37,6 +38,7 @@ pub(crate) struct Session {
     sign_in: bool,
     #[schema(required = true)]
     runner: Option<&'static str>,
+    sources: BTreeMap<&'static str, SourceLabel>,
     #[schema(required = true)]
     account: Option<SessionAccount>,
 }
@@ -59,9 +61,9 @@ impl Account {
 #[utoipa::path(
     get, path = "/api/session",
     operation_id = "getSession",
-    summary = "Get the current account and available sign-in options",
+    summary = "Get the runner's sources, the current account and available sign-in options",
     responses(
-        (status = 200, description = "Get the current account and available sign-in options", body = Session),
+        (status = 200, description = "Get the runner's sources, the current account and available sign-in options", body = Session),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
@@ -79,6 +81,7 @@ pub(crate) async fn session(
     Ok(Json(Session {
         sign_in: app.github.is_some(),
         runner: trakkin_mappings_source::registry::runner(),
+        sources: source_labels(),
         account,
     }))
 }

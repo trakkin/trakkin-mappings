@@ -2,6 +2,7 @@ pub mod alignment;
 mod descriptor;
 mod item;
 mod observation;
+mod outline;
 mod payload;
 mod structure;
 mod verify;
@@ -9,6 +10,7 @@ mod verify;
 pub use descriptor::*;
 pub use item::*;
 pub use observation::*;
+pub use outline::*;
 pub use payload::*;
 pub use structure::*;
 pub use verify::*;
@@ -30,6 +32,12 @@ pub trait Projection: Sync {
         kind: &'a str,
         id: &str,
     ) -> Result<()>;
+
+    fn type_label(&self, kind: &str) -> &'static str;
+
+    fn coordinate_name(&self, _dimension: &str, _value: &str) -> Option<&'static str> {
+        None
+    }
 
     fn media_class(&self, _kind: &str) -> Option<MediaClass> {
         None
@@ -91,14 +99,10 @@ pub fn observation_key(reference: &NativeRef) -> Result<String> {
     source.key(kind, id)
 }
 
-pub fn selector_fields(
-    reference: &NativeRef,
-    target: &str,
-) -> &'static [(&'static str, DimensionRole)] {
-    native_parts(reference)
-        .ok()
-        .and_then(|(source, kind, _)| source.projection.target(kind, target))
-        .map_or(&[], |target| target.dimensions)
+/// Describes a target of a reference on its own, before its entry has told its kind.
+pub fn selector(reference: &NativeRef, target: &str) -> Option<TargetDescriptor> {
+    let (source, kind, _) = native_parts(reference).ok()?;
+    source.projection.target(kind, target)
 }
 
 pub fn structural_fingerprint(source: &str, record: &Record) -> Result<String> {
@@ -115,7 +119,7 @@ fn structure_hash(
     record: &Record,
 ) -> Result<String> {
     crate::content_hash(&serde_json::json!({
-        "state": observation.state, "parent": observation.parent,
+        "state": observation.state,
         "routes": projection.structural_routes(observation.kind.unwrap_or_default(), record),
         "counts": observation.counts, "status": observation.status,
         "released": observation.released.and_then(Released::units),

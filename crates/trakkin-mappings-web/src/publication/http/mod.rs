@@ -220,20 +220,17 @@ async fn submitted(
 ) -> WebResult<Json<Changes>> {
     let mut contributions = submissions::by_author(&app.pool, account, cursor, limit + 1).await?;
     let limit_param = limit.to_string();
-    let link = |cursor: Option<i64>| {
-        let mut params = vec![("submitted", "true"), ("limit", &limit_param)];
-        let cursor = cursor.map(|n| n.to_string());
-        if let Some(key) = &cursor {
-            params.push(("cursor", key));
-        }
-        app.public_url.href("/changes", &params)
-    };
+    let cursor = cursor.map(|cursor| cursor.to_string());
+    let mut params = vec![("submitted", "true"), ("limit", &limit_param)];
+    if let Some(cursor) = &cursor {
+        params.push(("cursor", cursor));
+    }
     let next = (contributions.len() > limit as usize)
-        .then(|| link(Some(contributions[limit as usize - 1].version)));
+        .then(|| contributions[limit as usize - 1].version.to_string());
     contributions.truncate(limit as usize);
     Ok(Json(Changes {
         show_submitted: true,
-        back: link(cursor),
+        back: app.public_url.href("/changes", &params),
         contributions,
         next,
         ..Changes::default()

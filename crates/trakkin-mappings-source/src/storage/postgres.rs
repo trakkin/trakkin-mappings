@@ -528,8 +528,7 @@ impl PostgresStore {
                         context_id=excluded.context_id,
                         seen_run=coalesce(excluded.seen_run, ingestion.records.seen_run)
                     RETURNING old.source, old.key, old.revision, old.recorded_at, old.hash,
-                              old.deleted, old.metadata, old.context_id, new.deleted AS now_deleted,
-                              new.revision AS superseded
+                              old.deleted, old.metadata, old.context_id, new.revision AS superseded
                  ), archived AS (
                     INSERT INTO ingestion.record_history(
                         source, key, revision, superseded, recorded_at, hash, deleted, metadata, context_id
@@ -537,10 +536,7 @@ impl PostgresStore {
                     SELECT source, key, revision, superseded, recorded_at, hash, deleted, metadata, context_id
                     FROM written WHERE revision IS NOT NULL
                  )
-                 UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision), item_count=item_count + (
-                     SELECT count(*) FILTER (WHERE NOT now_deleted) - count(*) FILTER (WHERE NOT deleted)
-                     FROM written
-                 ) WHERE source=$1",
+                 UPDATE ingestion.sources SET revision=(SELECT revision FROM next_revision) WHERE source=$1",
                 &[&self.source, &Json(updates), &bodies, &commit.seen, &commit.run_id],
             ).with_context(|| format!("Write ingestion record batch ({} updates)", commit.batch.updates.len()))?;
         }

@@ -1,11 +1,11 @@
 use std::time::{Duration, Instant};
 
-use trakkin_mappings_discovery::proposals;
-use trakkin_mappings_index::mapping_fields;
-use trakkin_mappings_language::Digest;
+use anyhow::Result;
+use serde::Deserialize;
+use trakkin_mappings_index::LINKS;
 use trakkin_mappings_source::storage::{
-    filters::{Filters, Schema, search_term},
-    native_search::{self, SearchCursor},
+    filters::{Field, Filters, Schema, fields, search_term},
+    search::Search,
 };
 
 use crate::{
@@ -13,80 +13,101 @@ use crate::{
     state::App,
 };
 
-pub(crate) enum Table {
-    Catalog,
-    Mappings,
-    Suggestions,
-}
-
-pub(crate) struct TableSearch<'a> {
-    pub term: &'a str,
-    pub sources: Vec<String>,
-    pub hints: Schema,
-    pub filters: Result<Filters, String>,
+#[derive(Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct SearchQuery {
+    #[serde(default)]
+    #[param(required = false)]
+    q: String,
+    #[serde(default)]
+    #[param(required = false)]
+    filter: String,
+    source: Option<String>,
+    /// Selects entries that aren't mapped to this source, or not to any with `any`.
+    unmapped: Option<String>,
+    #[serde(default)]
+    #[param(required = false)]
+    pub cursor: String,
+    limit: Option<u32>,
 }
 
 pub(crate) fn page_size(limit: Option<u32>) -> u32 {
     limit.unwrap_or(35).clamp(1, 100)
 }
 
-pub(crate) async fn timed<T>(
-    view: &str,
-    term: &str,
-    filter: &str,
-    cursor: &str,
-    query: impl Future<Output = T>,
-) -> T {
-    let start = Instant::now();
-    let result = query.await;
-    let elapsed = start.elapsed();
-    if elapsed >= Duration::from_secs(1) {
-        eprintln!(
-            "Slow search: view={view} elapsed_ms={} text={} filtered={} paged={}",
-            elapsed.as_millis(),
-            !term.is_empty(),
-            !filter.is_empty(),
-            !cursor.is_empty()
-        );
+impl SearchQuery {
+    pub fn size(&self) -> u32 {
+        page_size(self.limit)
     }
-    result
-}
 
-impl Table {
-    pub async fn search<'a>(
-        self,
+    pub fn term(&self) -> &str {
+        self.q.trim()
+    }
+
+    pub fn cursor<T: std::str::FromStr<Err: ToString>>(&self) -> WebResult<Option<T>> {
+        (!self.cursor.is_empty())
+            .then(|| self.cursor.parse().map_err(WebError::bad))
+            .transpose()
+    }
+
+    pub async fn prepare(
+        &self,
         app: &App,
-        text: &'a str,
-        raw: &str,
-    ) -> WebResult<TableSearch<'a>> {
-        let term = search_term(text).map_err(WebError::bad)?;
+        more: Vec<Field>,
+    ) -> WebResult<(Schema, Result<Search<'_>, String>)> {
+        let term = search_term(&self.q).map_err(WebError::bad)?;
         let sources = app.catalog.sources().await?;
         let observed = app.catalog.observed_fields().await?;
-        let mut fields = match self {
-            Self::Catalog => native_search::fields(&sources, &observed.domains),
-            Self::Mappings => mapping_fields(&sources),
-            Self::Suggestions => proposals::fields(&sources, app.auto_publish()),
-        };
+        let mut fields = fields(&sources, &observed.types);
+        fields.extend(more);
         fields.extend(observed.metadata);
-        Ok(TableSearch {
-            term,
-            sources,
-            filters: Filters::parse(raw, &fields),
-            hints: Schema::new(fields),
-        })
+        let search = Filters::parse(&self.filter, &fields).map(|mut filters| {
+            if let Some(source) = &self.source {
+                filters = filters.from_source(source.clone());
+            }
+            if let Some(source) = &self.unmapped {
+                filters = filters.unmapped((source != "any").then(|| source.clone()));
+            }
+            Search {
+                term,
+                filters,
+                links: LINKS,
+            }
+        });
+        Ok((Schema::new(fields), search))
+    }
+
+    pub async fn run<T>(
+        &self,
+        view: &str,
+        search: impl Future<Output = Result<T>>,
+    ) -> WebResult<Result<T, String>> {
+        let start = Instant::now();
+        let result = search.await;
+        let elapsed = start.elapsed();
+        if elapsed >= Duration::from_secs(1) {
+            eprintln!(
+                "Slow search: view={view} elapsed_ms={} text={} filtered={} paged={}",
+                elapsed.as_millis(),
+                !self.q.is_empty(),
+                !self.filter.is_empty(),
+                !self.cursor.is_empty()
+            );
+        }
+        match result {
+            Ok(found) => Ok(Ok(found)),
+            Err(error) if timed_out(&error) => Ok(Err(
+                "This search took too long. Add a filter or another word.".into(),
+            )),
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
-pub(crate) fn native_cursor(raw: &str) -> WebResult<Option<SearchCursor>> {
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    serde_json::from_str(raw).map(Some).map_err(WebError::bad)
-}
-
-pub(crate) fn digest_cursor(raw: &str) -> WebResult<Option<Digest>> {
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    raw.parse().map(Some).map_err(WebError::bad)
+fn timed_out(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<sqlx::Error>()
+        .and_then(sqlx::Error::as_database_error)
+        .and_then(|error| error.code())
+        .is_some_and(|code| code == "57014")
 }

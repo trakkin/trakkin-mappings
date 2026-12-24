@@ -129,7 +129,7 @@ async fn endpoint_evidence(
                      SELECT 1 FROM ingestion.acquisitions AS work
                      WHERE
                          work.source = r.source AND work.pending
-                         AND work.root IN (r.key, r.metadata ->> 'parent')
+                         AND work.root = r.key
                  ) AS pending
              FROM UNNEST($1::text[]) AS requested (root)
              JOIN ingestion.native_projection AS p

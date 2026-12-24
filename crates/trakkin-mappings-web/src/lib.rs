@@ -1,21 +1,24 @@
 mod admin;
 mod auth;
 mod author;
+mod catalog;
 mod changelog;
-mod explore;
+mod entry;
 #[cfg(feature = "bundled")]
 mod frontend;
 mod github;
 mod health;
+mod mappings;
 mod openapi;
+mod places;
 mod presentation;
 mod publication;
 mod record;
 mod response;
-mod review;
 mod search;
 mod server;
 mod state;
+mod suggestions;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 

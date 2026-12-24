@@ -51,43 +51,19 @@ CREATE TABLE corpus.assertion (
     source BYTEA NOT NULL,
     payload TEXT NOT NULL,
     statement TEXT NOT NULL,
-    authored_statement TEXT NOT NULL,
-    statement_terms TSVECTOR GENERATED ALWAYS AS (
-        to_tsvector('simple', statement)
-    ) STORED,
     operator TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    left_sources TEXT[] NOT NULL,
-    right_sources TEXT[] NOT NULL,
-    shapes TEXT[] NOT NULL,
-    targets TEXT[] NOT NULL,
+    sources TEXT[] NOT NULL,
     PRIMARY KEY (generation, id)
 );
 
-CREATE INDEX assertion_path ON corpus.assertion (generation, path);
 CREATE INDEX assertion_meaning ON corpus.assertion (generation, meaning, id);
 CREATE INDEX assertion_operator ON corpus.assertion (generation, operator, id);
-CREATE INDEX assertion_mode ON corpus.assertion (generation, mode, id);
-CREATE INDEX assertion_statement ON corpus.assertion USING gin (
-    statement_terms
-);
-CREATE INDEX assertion_left_sources ON corpus.assertion USING gin (
-    left_sources
-);
-CREATE INDEX assertion_right_sources ON corpus.assertion USING gin (
-    right_sources
-);
-CREATE INDEX assertion_shapes ON corpus.assertion USING gin (shapes);
-CREATE INDEX assertion_targets ON corpus.assertion USING gin (targets);
 
 CREATE TABLE corpus.native_reference (
     generation BIGINT NOT NULL,
-    reference TEXT NOT NULL,
+    reference TEXT COLLATE "C" NOT NULL,
     reference_hash TEXT NOT NULL,
-    native_key_hash TEXT NOT NULL,
-    native_leaf_hash TEXT NOT NULL,
-    authored BOOLEAN NOT NULL,
-    whole BOOLEAN NOT NULL,
+    mapped_sources TEXT[],
     id TEXT COLLATE "C" NOT NULL,
     PRIMARY KEY (generation, reference_hash, id),
     FOREIGN KEY (generation, id)
@@ -97,33 +73,23 @@ CREATE TABLE corpus.native_reference (
 CREATE INDEX native_reference_assertion ON corpus.native_reference (
     generation, id
 );
-CREATE INDEX native_reference_key ON corpus.native_reference (
-    generation, native_key_hash, id
-);
-CREATE INDEX native_reference_leaf ON corpus.native_reference (
-    generation, native_leaf_hash, id
-);
-CREATE INDEX native_reference_coverage ON corpus.native_reference (
-    generation, reference_hash
-) WHERE whole;
+CREATE INDEX native_reference_mapped ON corpus.native_reference (
+    generation, reference
+) INCLUDE (mapped_sources) WHERE mapped_sources IS NOT NULL;
 
-CREATE TABLE corpus.anonymous_interval (
-    generation BIGINT NOT NULL,
-    id TEXT COLLATE "C" NOT NULL,
-    root_hash TEXT NOT NULL,
-    axis_hash TEXT NOT NULL,
-    lower_n NUMERIC NOT NULL,
-    lower_d NUMERIC NOT NULL,
-    upper_n NUMERIC,
-    upper_d NUMERIC,
-    CHECK ((upper_n IS NULL) = (upper_d IS NULL)),
-    FOREIGN KEY (generation, id)
-    REFERENCES corpus.assertion(generation, id) ON DELETE CASCADE
+CREATE TABLE corpus.coverage (
+    source TEXT NOT NULL,
+    type TEXT NOT NULL,
+    other TEXT NOT NULL,
+    entries BIGINT NOT NULL,
+    PRIMARY KEY (source, type, other)
 );
 
-CREATE INDEX anonymous_interval_axis ON corpus.anonymous_interval (
-    generation, root_hash, axis_hash, id
-);
-CREATE INDEX anonymous_interval_assertion ON corpus.anonymous_interval (
-    generation, id
-);
+CREATE VIEW corpus.mapped_entry AS
+SELECT reference, mapped_sources AS sources
+FROM corpus.native_reference
+WHERE
+    mapped_sources IS NOT NULL
+    AND generation = (
+        SELECT generation FROM corpus.state WHERE visible IS NOT NULL
+    );

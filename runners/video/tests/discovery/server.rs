@@ -106,12 +106,10 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
             .unwrap()
     }
 
-    pub(super) async fn accept(&self, proposals: Value) -> reqwest::Response {
+    pub(super) async fn decide(&self, action: &str, proposals: Value) -> reqwest::Response {
         self.post(
-            "/contribute",
-            json!({
-                "csrf": "fixture", "action": "accept", "version": 0, "proposals": proposals
-            }),
+            "/suggestions",
+            json!({"csrf": "fixture", "action": action, "version": 0, "proposals": proposals}),
         )
         .await
     }
@@ -183,43 +181,30 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
             "all",
             &[("co.anilist.episode_duration_minutes", "eq", &["9999"])],
         );
-        for (path, context, field) in [
-            ("/explore", ("context", "mappings"), "Mapping operator"),
-            ("/explore", ("context", "catalog"), "Native ID"),
-            ("/contribute", ("queue", "suggestions"), "Discovery rule"),
-            ("/contribute", ("queue", "unmapped"), "Native ID"),
+        for (path, list, field) in [
+            ("/entries", "entries", "id"),
+            ("/suggestions", "pairs", "rule"),
         ] {
-            let page = self.page(path, &[context, ("filter", &filter)]).await;
+            let page = self.page(path, &[("filter", &filter)]).await;
             let fields = page["search_hints"]["fields"].as_array().unwrap();
-            assert!(
-                fields.iter().any(|item| item["label"] == field),
-                "{}",
-                context.1
-            );
             for name in [
+                field,
                 "co.anilist.episode_duration_minutes",
                 "net.myanimelist.title",
             ] {
-                assert!(fields.iter().any(|item| item["name"] == name));
+                assert!(fields.iter().any(|item| item["name"] == name), "{name}");
             }
-            assert_eq!(page["rows"], json!([]), "{}", context.1);
+            assert_eq!(page[list], json!([]), "{path}");
             assert!(page["error"].is_null());
-            if path == "/contribute" {
-                assert_eq!(page["statuses"], json!([]));
-            }
         }
     }
 
-    pub(super) async fn open(&self, revision: &str, version: &str) {
+    pub(super) async fn open(&self, version: &str) {
         let session = self.page("/session", &[]).await;
         assert_eq!(session["runner"], "Video");
-        let page = self
-            .page("/contribute", &[("revision", revision), ("item", version)])
-            .await;
-        assert_eq!(page["kind"], "suggestions");
-        assert_eq!(page["selected"], version);
-        assert_eq!(page["acceptable"], true);
-        assert!(page["view"].is_object());
+        let opened = self.page("/suggestion", &[("proposals", version)]).await;
+        assert_eq!(opened["mappings"][0]["proposal"], version);
+        assert_eq!(opened["mappings"][0]["current"], true);
     }
 }
 

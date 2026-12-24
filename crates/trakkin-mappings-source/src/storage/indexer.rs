@@ -12,12 +12,13 @@ use super::{
     records::Page,
     session::{Session, Transaction},
 };
+use crate::registry::SourceDefinition;
 
 const ITEM_STATEMENTS: [&str; 5] = [
     "INSERT INTO ingestion.item(source,key,revision,digest,reference,kind,media_class,shape,
-        parent,first_date,last_date,structure_hash,facts)
+        first_date,last_date,structure_hash,facts)
      SELECT $1,input.key,input.revision,input.digest,f->>'reference',f->>'kind',f->>'media_class',f->>'shape',
-        f->>'parent',(f->>'first_date')::date,(f->>'last_date')::date,f->>'structure_hash',f->'facts'
+        (f->>'first_date')::date,(f->>'last_date')::date,f->>'structure_hash',f->'facts'
      FROM jsonb_to_recordset($2) AS input(key text,revision bigint,digest text,item jsonb),
         LATERAL (SELECT input.item AS f) item",
     "INSERT INTO ingestion.item_title(source,key,position,kind,title,normalized,media_class,first_date)
@@ -156,15 +157,17 @@ fn project_through(
     if !rebuilding && (after_revision > head || (after_revision == head && after_key.is_none())) {
         return Ok(true);
     }
+    let domains = definition.root_domains().collect::<Vec<_>>();
     let Page { records, complete } = transaction.projection_page(
         source,
+        &domains,
         after_revision,
         after_key.as_deref(),
         head,
         batch_size,
     )?;
     if !records.is_empty() {
-        store_batch(transaction, source, &records)?;
+        store_batch(transaction, definition, &records)?;
     }
     let (revision, key) = if complete {
         (head, None)
@@ -218,11 +221,16 @@ fn register_fields(
     Ok(())
 }
 
-fn store_batch(transaction: &mut Transaction<'_>, source: &str, records: &[Record]) -> Result<()> {
+fn store_batch(
+    transaction: &mut Transaction<'_>,
+    definition: &SourceDefinition,
+    records: &[Record],
+) -> Result<()> {
+    let source = definition.namespace;
     let mut encoder = Encoder::new()?;
     let rows = records
         .iter()
-        .map(|record| materialize(source, record, &mut encoder))
+        .map(|record| materialize(definition, record, &mut encoder))
         .collect::<Result<Vec<_>>>()?;
     let documents = rows
         .iter()
@@ -234,23 +242,24 @@ fn store_batch(transaction: &mut Transaction<'_>, source: &str, records: &[Recor
 WITH input AS MATERIALIZED (
     SELECT * FROM ROWS FROM (
         jsonb_to_recordset($2) AS (
-            key text, revision bigint, state text, display_title text, media_class text,
+            key text, revision bigint, state text, type text, first_date date, display_title text,
             search_text text, fields jsonb
         )
     ) WITH ORDINALITY
 ), documents AS (
     INSERT INTO ingestion.projections AS p (
-        source, key, revision, document, state, display_title, media_class, search_terms, field_set_id
+        source, key, revision, document, state, type, first_date, display_title, search_terms, field_set_id
     )
     SELECT $1, i.key, i.revision, body.bytes, i.state,
-           i.display_title, i.media_class, strip(to_tsvector('simple', i.search_text)), s.id
+           i.type, i.first_date, i.display_title, strip(to_tsvector('simple', i.search_text)), s.id
     FROM input i
     LEFT JOIN unnest($3::bytea[]) WITH ORDINALITY AS body(bytes, ordinality) USING (ordinality)
     LEFT JOIN ingestion.field_sets s ON s.field_types=ingestion.field_types(i.fields)
     ON CONFLICT (source, key) DO UPDATE SET
         revision = excluded.revision,
-        document = excluded.document, state = excluded.state, display_title = excluded.display_title,
-        media_class = excluded.media_class, search_terms = excluded.search_terms,
+        document = excluded.document, state = excluded.state, type = excluded.type,
+        first_date = excluded.first_date, display_title = excluded.display_title,
+        search_terms = excluded.search_terms,
         field_set_id = excluded.field_set_id
     RETURNING key, projection_id
 ), removed AS (
@@ -307,9 +316,9 @@ fn store_items(
     if !stale.is_empty() {
         transaction.execute(
             "INSERT INTO ingestion.retired_item (
-                source, revision, key, reference, parent, media_class, first_date, shape, titles, relatives
+                source, revision, key, reference, media_class, first_date, shape, titles, relatives
              )
-             SELECT i.source, p.revision, i.key, i.reference, i.parent, i.media_class, i.first_date, i.shape,
+             SELECT i.source, p.revision, i.key, i.reference, i.media_class, i.first_date, i.shape,
                     ARRAY(SELECT t.normalized FROM ingestion.item_title t WHERE t.source=i.source AND t.key=i.key),
                     ARRAY(SELECT r.reference FROM ingestion.item_relation r WHERE r.source=i.source AND r.key=i.key AND r.kind IN ('sequel','prequel'))
              FROM ingestion.item i JOIN ingestion.native_projection p USING(source,key)
@@ -351,7 +360,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        storage::{Commit, PostgresStore, Update, catalog::Catalog},
+        storage::{Commit, PostgresStore, Update},
         testing::{Database, publish},
     };
 
@@ -522,7 +531,8 @@ mod tests {
             let mut session = Session::read_only(url).unwrap();
             session
                 .query_one(
-                    "SELECT count(*) FROM ingestion.current_field WHERE source=$1",
+                    "SELECT count(*) FROM ingestion.field_values JOIN ingestion.projections
+                     USING (projection_id) WHERE source=$1",
                     &[&source],
                 )
                 .unwrap()
@@ -550,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn indexer_materializes_items_with_native_documents() {
+    fn indexer_materializes_entries_but_not_the_records_inside_them() {
         crate::testing::fixture::install();
         let database = Database::start();
         let url = database.url.as_str();
@@ -582,7 +592,7 @@ mod tests {
                 &mut projector,
                 "SELECT array_agg(key ORDER BY key) FROM ingestion.native_projection WHERE source=$1"
             ),
-            ["item:1", "part:2"]
+            ["item:1"]
         );
         let item = projector
             .client
@@ -593,43 +603,6 @@ mod tests {
             .unwrap();
         assert_eq!(item.get::<String, _>(0), "example.left://item/1");
         assert_eq!(item.get::<String, _>(1), "series");
-        writer.finish().unwrap();
-    }
-
-    #[test]
-    fn catalog_hashes_follow_the_projected_revision() {
-        crate::testing::fixture::install();
-        let database = Database::start();
-        let url = database.url.as_str();
-        let source = "example.left";
-        let mut writer = PostgresStore::connect(url, source, &["item"]).unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let catalog = Catalog::new(runtime.block_on(sqlx::PgPool::connect(url)).unwrap());
-        writer.begin().unwrap();
-        for title in ["First Sky", "Second Sky"] {
-            let payload = json!({"id":1,"kind":"film","title":title,"first_date":"2023-01-02"});
-            let hash = crate::content_hash(&payload).unwrap();
-            publish(&mut writer, &[("item:1", payload, json!({}))]);
-            assert!(
-                runtime
-                    .block_on(catalog.search("Sky", 1))
-                    .unwrap()
-                    .is_empty()
-            );
-            index_native(url, source).unwrap();
-            runtime.block_on(async {
-                let results = catalog.search("Sky", 1).await.unwrap();
-                let record = &results[0];
-                assert_eq!(record.hash, hash);
-                assert_eq!(record.title(), title);
-                assert_eq!(record.year, Some(2023));
-                let entry = catalog.inspect(&record.reference).await.unwrap();
-                assert_eq!(entry.document.unwrap().hash, hash);
-            });
-        }
         writer.finish().unwrap();
     }
 
@@ -661,11 +634,10 @@ mod tests {
             )
             .unwrap();
         let projection = |client: &mut Session| {
-            let query =
-                "SELECT revision, document, hash FROM ingestion.current_native WHERE source=$1";
+            let query = "SELECT revision, document FROM ingestion.projections WHERE source=$1";
             let row = client.query_one(query, &[&source]).unwrap();
             let document = crate::storage::documents::Decoder::default()
-                .decode(row.get(1), row.get(2))
+                .decode(row.get(1))
                 .unwrap();
             (row.get::<i64, _>(0), document.image_url)
         };

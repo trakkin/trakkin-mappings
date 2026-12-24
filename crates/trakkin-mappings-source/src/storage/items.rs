@@ -18,7 +18,6 @@ pub(crate) async fn read_items(conn: &mut PgConnection, source: &str) -> Result<
              kind,
              media_class,
              shape,
-             parent,
              first_date::text AS first_date,
              last_date::text AS last_date,
              structure_hash,
@@ -119,10 +118,6 @@ fn item(row: &PgRow) -> Result<Item> {
         kind: row.try_get("kind")?,
         media_class: variant(row.try_get("media_class")?)?,
         shape: variant(row.try_get("shape")?)?,
-        parent: row
-            .try_get::<Option<String>, _>("parent")?
-            .map(|parent| parent.parse())
-            .transpose()?,
         first_date: row.try_get("first_date")?,
         last_date: row.try_get("last_date")?,
         structure_hash: row.try_get("structure_hash")?,

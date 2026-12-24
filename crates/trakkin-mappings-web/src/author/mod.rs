@@ -14,13 +14,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
+use trakkin_mappings_index::LINKS;
 use trakkin_mappings_language::{
     Composition, Digest, ExpressionForm, Identifier, NativeRef, Operator, Polarity, Relation,
     SelectionForm, StatementForm, apply_form, replace_statement,
 };
 use trakkin_mappings_source::{
     projection::{alignment, domains},
-    storage::{filters::search_term, with_observations},
+    storage::{filters::search_term, search::Search, with_observations},
 };
 
 use self::{
@@ -34,8 +35,8 @@ use crate::{
     auth,
     record::{RECORD_LIMITS, parse_record},
     response::{WebError, WebResult, index_error},
-    review,
     state::{App, WebState},
+    suggestions,
 };
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -65,14 +66,12 @@ pub(crate) struct ComposeQuery {
     #[param(value_type = Option<String>)]
     #[schema(value_type = Option<String>)]
     pub(crate) staged: Option<Digest>,
+    /// The side to start with, as in a mapping statement.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[param(value_type = Option<String>)]
-    #[schema(value_type = Option<String>)]
-    pub(crate) root: Option<NativeRef>,
+    pub(crate) left: Option<String>,
+    /// The other side to start with.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[param(value_type = Option<String>)]
-    #[schema(value_type = Option<String>)]
-    pub(crate) counterpart: Option<NativeRef>,
+    pub(crate) right: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[param(value_type = Option<String>)]
     #[schema(value_type = Option<String>)]
@@ -139,8 +138,12 @@ pub async fn picker(
             .filter_map(|entry| entry.document)
             .collect()
     } else {
-        let term = search_term(&query.q).map_err(WebError::bad)?;
-        app.catalog.search(term, 12).await?
+        let search = Search {
+            term: search_term(&query.q).map_err(WebError::bad)?,
+            links: LINKS,
+            ..Search::default()
+        };
+        app.catalog.search(&search, None, 12).await?.entries
     };
     Ok(Json(matches.iter().map(mapping_entry).collect()))
 }
@@ -230,7 +233,7 @@ pub async fn compose(
         context.expected = Some(assertion.record_token);
         text = assertion.source;
     } else if let Some(key) = query.suggestion {
-        let mut proposals = review::current(&app, std::slice::from_ref(&key)).await?;
+        let mut proposals = suggestions::current(&app, std::slice::from_ref(&key)).await?;
         text = proposals.pop().expect("one requested suggestion").statement;
         if query.negative == Some(true) {
             let record = parse_record(&text)?;
@@ -241,25 +244,17 @@ pub async fn compose(
         context.suggestion = Some(key);
     }
     let form = if text.trim().is_empty() {
-        (query.root.is_some() || query.counterpart.is_some()).then(|| {
-            let side = |reference: Option<NativeRef>| ExpressionForm {
-                mode: Composition::Single,
-                selections: vec![SelectionForm {
-                    reference: reference
-                        .map(|reference| reference.to_string())
-                        .unwrap_or_default(),
-                    ..Default::default()
-                }],
-            };
-            StatementForm {
+        let sides = (query.left.is_some() || query.right.is_some()).then(|| {
+            Ok::<_, WebError>(StatementForm {
                 operator: Operator {
                     relation: Relation::Eq,
                     polarity: Polarity::Assert,
                 },
-                left: side(query.root),
-                right: side(query.counterpart),
-            }
-        })
+                left: side(query.left)?,
+                right: side(query.right)?,
+            })
+        });
+        sides.transpose()?
     } else {
         parse_record(&text)
             .ok()
@@ -338,6 +333,17 @@ pub async fn edit(
     }
 }
 
+fn side(expression: Option<String>) -> WebResult<ExpressionForm> {
+    let Some(expression) = expression else {
+        return Ok(ExpressionForm {
+            mode: Composition::Single,
+            selections: vec![SelectionForm::default()],
+        });
+    };
+    let record = parse_record(&format!("{expression} <=> {expression}"))?;
+    Ok(ExpressionForm::from(&record.statement().left))
+}
+
 async fn reviewed_removal(app: &App, context: &EditContext) -> WebResult<DraftItem> {
     let id = context
         .original
@@ -382,4 +388,21 @@ pub async fn remove(
     edits.retain(|edit| edit.key != form.key);
     save(&app, &user, version, edits).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_mapping_starts_with_the_chosen_parts() {
+        let several = "[example.left://item/1 :: episode(episode=1..3), example.left://item/2]";
+        let form = side(Some(several.into())).unwrap();
+        assert_eq!(form.mode, Composition::Ordered);
+        assert_eq!(form.selections[0].target, "episode");
+        assert_eq!(form.selections[1].reference, "example.left://item/2");
+
+        assert_eq!(side(None).unwrap().selections, [SelectionForm::default()]);
+        assert!(side(Some("example.left://item/1 <=> x".into())).is_err());
+    }
 }

@@ -91,6 +91,24 @@ impl Projection for NativeProjection {
         Ok(())
     }
 
+    fn type_label(&self, kind: &str) -> &'static str {
+        if kind == "movie" { "Film" } else { "Show" }
+    }
+
+    fn coordinate_name(&self, dimension: &str, value: &str) -> Option<&'static str> {
+        Some(match (dimension, value) {
+            ("season", "0") => "Specials",
+            ("order", "official") => "Official order",
+            ("order", "dvd") => "DVD order",
+            ("order", "absolute") => "Absolute order",
+            ("order", "alternate") => "Alternative order",
+            ("order", "regional") => "Regional order",
+            ("order", "altdvd") => "Alternative DVD order",
+            ("order", "alttwo") => "Second alternative order",
+            _ => return None,
+        })
+    }
+
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
         matches!(kind, "series" | "movie").then(|| "video".parse().unwrap())
     }

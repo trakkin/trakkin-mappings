@@ -25,7 +25,9 @@ impl Projection for NativeProjection {
         } else {
             obs.validate_id(id, payload["id"].as_u64())?;
         }
-        obs.source_url = source_url(kind, obs, payload);
+        if matches!(kind, "movie" | "tv") {
+            obs.source_url = Some(format!("https://www.themoviedb.org/{kind}/{id}"));
+        }
         obs.status = payload["status"].as_str();
         for (id, field) in [
             (&payload["external_ids"]["imdb_id"], "external_ids.imdb_id"),
@@ -96,8 +98,16 @@ impl Projection for NativeProjection {
         Ok(())
     }
 
+    fn type_label(&self, kind: &str) -> &'static str {
+        if kind == "movie" { "Film" } else { "Show" }
+    }
+
+    fn coordinate_name(&self, dimension: &str, value: &str) -> Option<&'static str> {
+        (dimension == "season" && value == "0").then_some("Specials")
+    }
+
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
-        matches!(kind, "tv" | "movie" | "episode_group").then(|| "video".parse().unwrap())
+        matches!(kind, "tv" | "movie").then(|| "video".parse().unwrap())
     }
 
     fn date_meaning(&self, kind: &str) -> DateMeaning {
@@ -349,39 +359,6 @@ impl Projection for NativeProjection {
 
 fn entries(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
-}
-
-fn source_url(kind: &str, obs: &Observation<'_>, payload: &Value) -> Option<String> {
-    const SITE: &str = "https://www.themoviedb.org";
-    let id = obs.native_id;
-    if matches!(kind, "movie" | "tv") {
-        return Some(format!("{SITE}/{kind}/{id}"));
-    }
-
-    let show = match &obs.metadata["parent"] {
-        Value::Null => payload["show_id"].as_u64().filter(|&id| id > 0)?,
-        _ => obs
-            .parent
-            .as_ref()?
-            .opaque()
-            .strip_prefix("tv/")?
-            .parse::<u64>()
-            .ok()?,
-    };
-    if !payload["show_id"].is_null() && payload["show_id"].as_u64() != Some(show) {
-        return None;
-    }
-    let season = payload["season_number"].as_u64();
-    match kind {
-        "episode_group" => Some(format!("{SITE}/tv/{show}/episode_group/{id}")),
-        "season" => Some(format!("{SITE}/tv/{show}/season/{}", season?)),
-        "episode" => Some(format!(
-            "{SITE}/tv/{show}/season/{}/episode/{}",
-            season?,
-            payload["episode_number"].as_u64()?
-        )),
-        _ => None,
-    }
 }
 
 fn poster_url(path: &str) -> Option<String> {

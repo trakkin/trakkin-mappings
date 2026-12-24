@@ -3,12 +3,11 @@ use serde_json::Value;
 use zstd::bulk::{Compressor, Decompressor};
 
 use super::catalog::NativeDocument;
-use crate::projection::State;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 // This dictionary is part of the stored document format.
-const DICTIONARY: &[u8] = br#"{"counts":{},"display_title":"","image_url":null,"kind":"","links":[{"field":"","reference":""}],"media_class":"","parent":null,"reference":"://","relations":[],"released":{},"revision":0,"source_url":"https://","state":"present","status":null,"targets":[],"titles":[""],"year":null}"#;
+const DICTIONARY: &[u8] = br#"{"counts":{},"display_title":"","image_url":null,"kind":"","links":[{"field":"","reference":""}],"media_class":"","reference":"://","relations":[],"released":{},"revision":0,"source_url":"https://","state":"present","status":null,"targets":[],"titles":[""],"year":null}"#;
 
 pub(super) struct Encoder(Compressor<'static>);
 
@@ -43,7 +42,7 @@ impl Encoder {
 }
 
 impl Decoder {
-    pub fn decode(&mut self, bytes: &[u8], hash: &[u8]) -> Result<NativeDocument> {
+    pub fn decode(&mut self, bytes: &[u8]) -> Result<NativeDocument> {
         let raw;
         let json = if bytes.starts_with(b"{") {
             bytes
@@ -51,11 +50,7 @@ impl Decoder {
             raw = self.decompress(bytes)?;
             &raw
         };
-        let mut document: NativeDocument = serde_json::from_slice(json)?;
-        if document.state != State::Invalid {
-            document.hash = hex::encode(hash);
-        }
-        Ok(document)
+        Ok(serde_json::from_slice(json)?)
     }
 
     fn decompress(&mut self, bytes: &[u8]) -> Result<Vec<u8>> {

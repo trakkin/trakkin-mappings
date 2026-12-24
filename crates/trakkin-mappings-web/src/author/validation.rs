@@ -14,8 +14,8 @@ use super::{
 use crate::{
     record::{RECORD_LIMITS, parse_record},
     response::{WebError, WebResult, index_error},
-    review,
     state::App,
+    suggestions,
 };
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -167,7 +167,7 @@ pub(super) async fn validate_edit(
     context: &EditContext,
     text: &str,
 ) -> WebResult<DraftItem> {
-    review::current(app, context.suggestion.as_slice()).await?;
+    suggestions::current(app, context.suggestion.as_slice()).await?;
     validate(
         app,
         text,

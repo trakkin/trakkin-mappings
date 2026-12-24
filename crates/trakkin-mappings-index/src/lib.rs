@@ -1,20 +1,23 @@
 mod compact;
+mod connections;
 mod error;
 mod read;
-mod search;
 
 pub use compact::Projection;
+pub use connections::{Connection, Span};
 pub use error::{Error, Result};
-pub use read::{Browse, BrowsePage, BrowseRow, MappingCounts, MappingCoverage};
-pub use search::mapping_fields;
+pub use read::{Coverage, MappingCounts};
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use trakkin_mappings_corpus::{Agreement, Commit, Evaluated, Location, indexed_references};
-use trakkin_mappings_language::{Digest, EVALUATION_REVISION, NativeRef};
+use trakkin_mappings_language::{
+    Digest, EVALUATION_REVISION, NativeRef, Polarity, Selection, Statement,
+};
+use trakkin_mappings_source::storage::filters::Links;
 
-const REFERENCE_JOIN: &str =
-    "r.reference_hash = 'sha256:' || encode(sha256(convert_to(p.reference, 'UTF8')), 'hex')
-    AND r.reference = p.reference";
+pub const LINKS: Links = Links::new("corpus.mapped_entry");
 
 pub struct Index {
     pool: PgPool,
@@ -489,74 +492,81 @@ impl Index {
         rows: &[(&Digest, &Evaluated)],
     ) -> Result<()> {
         let mut query = QueryBuilder::new(
-            "INSERT INTO corpus.assertion (generation, id, record_token, meaning, path, source, payload,
-             statement, authored_statement, operator, mode, left_sources, right_sources, shapes, targets) ",
+            "INSERT INTO corpus.assertion (
+                 generation, id, record_token, meaning, path, source, payload, statement, operator,
+                 sources
+             ) ",
         );
-        let facets: Vec<_> = rows
-            .iter()
-            .map(|(_, evaluated)| read::Facets::new(evaluated))
-            .collect();
-        query.push_values(
-            rows.iter().zip(&facets),
-            |mut row, ((id, evaluated), facets)| {
-                let assertion = &evaluated.assertion;
-                row.push_bind(generation)
-                    .push_bind(id.to_string())
-                    .push_bind(assertion.record.revision().to_string())
-                    .push_bind(evaluated.fingerprint.to_string())
-                    .push_bind(&assertion.path)
-                    .push_bind(assertion.text.as_bytes())
-                    .push_bind(evaluated.meaning.canonical_json())
-                    .push_bind(assertion.record.canonical_statement())
-                    .push_bind(assertion.record.authored_statement())
-                    .push_bind(assertion.record.statement().operator.as_str())
-                    .push_bind(facets.mode)
-                    .push_bind(&facets.left)
-                    .push_bind(&facets.right)
-                    .push_bind(&facets.shapes)
-                    .push_bind(&facets.targets);
-            },
-        );
+        query.push_values(rows, |mut row, (id, evaluated)| {
+            let assertion = &evaluated.assertion;
+            let statement = assertion.record.statement();
+            row.push_bind(generation)
+                .push_bind(id.to_string())
+                .push_bind(assertion.record.revision().to_string())
+                .push_bind(evaluated.fingerprint.to_string())
+                .push_bind(&assertion.path)
+                .push_bind(assertion.text.as_bytes())
+                .push_bind(evaluated.meaning.canonical_json())
+                .push_bind(assertion.record.canonical_statement())
+                .push_bind(statement.operator.as_str())
+                .push_bind(sources(statement.selections()));
+        });
         query.build().execute(&mut **transaction).await?;
-        let mut references = Vec::new();
-        for ((id, evaluated), facets) in rows.iter().zip(&facets) {
-            let id = id.to_string();
-            let indexed = indexed_references(&evaluated.assertion.record);
-            references.extend(indexed.into_iter().map(|reference| {
-                let authored = facets.roots.contains(reference);
-                let whole = facets.whole.contains(reference);
-                (id.clone(), reference, authored, whole)
-            }));
-        }
+        let references = rows
+            .iter()
+            .flat_map(|(id, evaluated)| {
+                let record = &evaluated.assertion.record;
+                let mapped = mapped_sources(record.statement());
+                indexed_references(record)
+                    .into_iter()
+                    .map(|reference| (*id, reference, mapped.get(reference).cloned()))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
         for batch in references.chunks(1024) {
             let mut query = QueryBuilder::new(
-                "INSERT INTO corpus.native_reference (generation, id, reference, reference_hash, native_key_hash, native_leaf_hash, authored, whole) ",
+                "INSERT INTO corpus.native_reference (
+                     generation, id, reference, reference_hash, mapped_sources
+                 ) ",
             );
-            query.push_values(batch, |mut row, (id, reference, authored, whole)| {
+            query.push_values(batch, |mut row, (id, reference, mapped)| {
                 row.push_bind(generation)
-                    .push_bind(id)
+                    .push_bind(id.to_string())
                     .push_bind(reference.as_str())
                     .push_bind(reference_hash(reference))
-                    .push_bind(Digest::of_bytes(reference.opaque().as_bytes()).to_string())
-                    .push_bind(
-                        Digest::of_bytes(
-                            reference
-                                .opaque()
-                                .rsplit('/')
-                                .next()
-                                .unwrap_or(reference.opaque())
-                                .as_bytes(),
-                        )
-                        .to_string(),
-                    )
-                    .push_bind(authored)
-                    .push_bind(whole);
+                    .push_bind(mapped);
             });
             query.build().execute(&mut **transaction).await?;
         }
-        read::insert_axes(generation, rows, transaction).await?;
         Ok(())
     }
+}
+
+fn sources<'a>(selections: impl IntoIterator<Item = &'a Selection>) -> Vec<&'a str> {
+    selections
+        .into_iter()
+        .map(|selection| selection.root.namespace())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn mapped_sources(statement: &Statement) -> BTreeMap<&NativeRef, Vec<&str>> {
+    let mut mapped = BTreeMap::new();
+    if statement.operator.polarity == Polarity::Reject {
+        return mapped;
+    }
+    let sides = [&statement.left, &statement.right].map(|side| &side.selections);
+    for (side, other) in [(sides[0], sides[1]), (sides[1], sides[0])] {
+        for selection in side {
+            let mut others = sources(other);
+            others.retain(|source| *source != selection.root.namespace());
+            if !others.is_empty() {
+                mapped.insert(&selection.root, others);
+            }
+        }
+    }
+    mapped
 }
 
 fn record_source(bytes: Vec<u8>) -> Result<String> {

@@ -1,7 +1,6 @@
 CREATE TABLE ingestion.sources (
     source text PRIMARY KEY,
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
-    item_count bigint NOT NULL DEFAULT 0 CHECK (item_count >= 0),
     history_floor bigint NOT NULL DEFAULT 0 CHECK (
         history_floor >= 0 AND history_floor <= revision
     )
@@ -247,14 +246,15 @@ CREATE TABLE ingestion.field_sets (
     field_types text[] NOT NULL UNIQUE
 );
 
+-- Entries only. The records inside them stay in ingestion.records.
 CREATE TABLE ingestion.projections (
     projection_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
     source text NOT NULL,
     key text NOT NULL,
-    domain text GENERATED ALWAYS AS (split_part(key, ':', 1)) STORED,
     revision bigint NOT NULL,
     state text NOT NULL,
-    media_class text,
+    type text,
+    first_date date,
     display_title text,
     field_set_id integer NOT NULL REFERENCES ingestion.field_sets(id),
     search_terms tsvector NOT NULL,
@@ -269,28 +269,54 @@ CREATE INDEX projection_changes
 ON ingestion.projections (source, revision);
 CREATE INDEX invalid_projections ON ingestion.projections (source)
 WHERE state = 'invalid';
+CREATE INDEX untitled_projections ON ingestion.projections (projection_id)
+WHERE state = 'present' AND display_title IS NULL;
+CREATE INDEX projections_recent ON ingestion.projections (
+    first_date DESC NULLS LAST, projection_id DESC
+) WHERE state = 'present';
+CREATE INDEX projections_source_recent ON ingestion.projections (
+    source, first_date DESC NULLS LAST, projection_id DESC
+) WHERE state = 'present';
 
 CREATE FUNCTION ingestion.native_reference(source text, key text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT source || '://' || overlay(key PLACING '/' FROM strpos(key, ':') FOR 1)
 $$;
 
+CREATE FUNCTION ingestion.native_id(key text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT substr(key, strpos(key, ':') + 1)
+$$;
+
 CREATE VIEW ingestion.native_projection AS
 SELECT
     p.*,
     ingestion.native_reference(source, key) AS reference,
-    substr(key, strpos(key, ':') + 1) AS native_id
+    ingestion.native_id(key) AS native_id
 FROM ingestion.projections p;
+
+CREATE INDEX native_projection_ref ON ingestion.projections (
+    ingestion.native_reference(source, key)
+);
+CREATE INDEX native_projection_id ON ingestion.projections (
+    ingestion.native_id(key)
+);
+
+CREATE FUNCTION ingestion.prefix_query(term text) RETURNS tsquery
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT string_agg(
+        '''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || ''':*', ' & '
+    )::tsquery
+    FROM unnest(to_tsvector('simple', term))
+$$;
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE INDEX native_projection_terms ON ingestion.projections USING gin (
     search_terms
 );
-CREATE INDEX native_projection_ref ON ingestion.projections (
-    ingestion.native_reference(source, key)
-);
-CREATE INDEX native_projection_reference_components
-ON ingestion.projections (
-    source, domain, substr(key, strpos(key, ':') + 1)
+CREATE INDEX native_projection_title ON ingestion.projections USING gin (
+    lower(display_title) gin_trgm_ops
 );
 
 CREATE FUNCTION ingestion.field_types(fields jsonb) RETURNS text[]
@@ -299,10 +325,8 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     FROM jsonb_each(fields)
 $$;
 CREATE INDEX native_projection_field_types ON ingestion.projections (
-    source, domain, field_set_id
+    source, type, field_set_id
 );
-
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE ingestion.field_names (
     field_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -329,6 +353,8 @@ CREATE INDEX native_field_number ON ingestion.field_values (
 CREATE INDEX native_field_pattern ON ingestion.field_values USING gin (
     lower(content) gin_trgm_ops
 ) WHERE content IS NOT NULL;
+CREATE STATISTICS ingestion.native_field_content (MCV)
+ON field_id, (lower(content)) FROM ingestion.field_values;
 
 CREATE TABLE ingestion.item (
     source text NOT NULL,
@@ -338,7 +364,6 @@ CREATE TABLE ingestion.item (
     kind text NOT NULL,
     media_class text NOT NULL,
     shape text NOT NULL,
-    parent text,
     first_date date,
     last_date date,
     digest text NOT NULL,
@@ -351,7 +376,6 @@ CREATE TABLE ingestion.item (
 
 CREATE INDEX item_revision ON ingestion.item (source, revision);
 CREATE INDEX item_reference ON ingestion.item (reference);
-CREATE INDEX item_parent ON ingestion.item (parent) WHERE parent IS NOT NULL;
 CREATE INDEX item_first_date ON ingestion.item (media_class, first_date);
 
 CREATE TABLE ingestion.item_title (
@@ -436,7 +460,6 @@ CREATE TABLE ingestion.retired_item (
     reference text COLLATE "C" NOT NULL,
     media_class text NOT NULL,
     shape text NOT NULL,
-    parent text,
     first_date date,
     titles text[] NOT NULL,
     relatives text[] NOT NULL,
@@ -446,20 +469,3 @@ CREATE TABLE ingestion.retired_item (
 CREATE INDEX retired_item_reference ON ingestion.retired_item (
     source, reference, revision
 );
-
-CREATE VIEW ingestion.current_native AS
-SELECT projection.*, current.hash
-FROM ingestion.native_projection projection
-JOIN LATERAL (
-    SELECT r.hash FROM ingestion.records r
-    WHERE
-        (r.source, r.key, r.revision)
-        = (projection.source, projection.key, projection.revision)
-        AND NOT r.deleted
-    LIMIT 1
-) current ON TRUE;
-
-CREATE VIEW ingestion.current_field AS
-SELECT p.reference, p.source, f.field_id, f.content, f.amount
-FROM ingestion.field_values f
-INNER JOIN ingestion.current_native p USING (projection_id);

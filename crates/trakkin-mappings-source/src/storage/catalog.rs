@@ -1,37 +1,22 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use trakkin_mappings_language::NativeRef;
 
 use super::{
-    filters::{Field, PageQuery, search_term},
-    native_search::{NativeSearch, SearchCursor},
+    filters::Field,
+    search::{Search, SearchCursor, SearchPage},
 };
 use crate::{
     projection::{Link, Released, State, domains, observation_key, public_https_url},
     registry::{definition, registered},
 };
 
-#[derive(Default, Serialize)]
-pub struct NativePage {
-    pub records: Vec<NativeDocument>,
-    pub next: Option<SearchCursor>,
-    pub total: Option<i64>,
-}
-
-#[derive(sqlx::FromRow)]
-pub struct NativeHit {
-    document: Vec<u8>,
-    hash: Vec<u8>,
-    source: String,
-    key: String,
-}
-
 #[derive(Default)]
 pub struct ObservedFields {
-    pub domains: Vec<String>,
+    pub types: Vec<String>,
     pub metadata: Vec<Field>,
 }
 
@@ -40,18 +25,10 @@ pub struct Catalog {
     pool: PgPool,
 }
 
-#[derive(Default)]
-pub struct SourceStats {
-    pub items: i64,
-    pub published: bool,
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NativeDocument {
     pub reference: NativeRef,
     pub revision: i64,
-    #[serde(default)]
-    pub hash: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
     pub state: State,
@@ -70,7 +47,6 @@ pub struct NativeDocument {
     pub counts: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub released: Option<Released>,
-    pub parent: Option<NativeRef>,
     #[serde(default)]
     pub relations: Vec<NativeRelation>,
     #[serde(default)]
@@ -92,48 +68,17 @@ pub struct NativeEntry {
     pub metadata: Vec<(String, String)>,
 }
 
-impl NativePage {
-    pub const MAX_SIZE: u32 = 100;
-
-    pub async fn fetch(
-        page: PageQuery,
-        connection: &mut PgConnection,
-        limit: u32,
-    ) -> Result<Self, sqlx::Error> {
-        let rows = page.finish().build_query_as().fetch_all(connection).await?;
-        Self::from_rows(rows, limit)
-    }
-
-    pub fn from_rows(rows: Vec<NativeHit>, limit: u32) -> Result<Self, sqlx::Error> {
-        let limit = limit.clamp(1, Self::MAX_SIZE) as usize;
-        let next = (rows.len() > limit).then(|| {
-            let hit = &rows[limit - 1];
-            SearchCursor(hit.source.clone(), hit.key.clone())
-        });
-        let mut decoder = super::documents::Decoder::default();
-        let records = rows
-            .into_iter()
-            .take(limit)
-            .map(|hit| {
-                decoder
-                    .decode(&hit.document, &hit.hash)
-                    .map_err(|error| sqlx::Error::Decode(error.into()))
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            records,
-            next,
-            total: None,
-        })
-    }
-}
-
 impl NativeDocument {
     pub fn title(&self) -> &str {
         self.display_title
             .as_deref()
             .or_else(|| self.titles.first().map(String::as_str))
             .unwrap_or_else(|| self.reference.opaque())
+    }
+
+    pub fn type_label(&self) -> Option<&'static str> {
+        let source = definition(self.reference.namespace())?;
+        Some(source.projection.type_label(self.kind.as_deref()?))
     }
 
     pub fn source_link(&self) -> Option<String> {
@@ -222,7 +167,6 @@ impl Catalog {
                 "SELECT
                      v.ordinality,
                      r.deleted,
-                     r.hash,
                      CASE WHEN p.revision = r.revision THEN p.document END AS document,
                      CASE WHEN $4 AND p.revision = r.revision THEN (
                          SELECT
@@ -260,7 +204,7 @@ impl Catalog {
                     Some(true) => "Deleted upstream",
                     Some(false) => match row.try_get::<Option<&[u8]>, _>("document")? {
                         Some(bytes) => {
-                            let document = decoder.decode(bytes, row.try_get("hash")?)?;
+                            let document = decoder.decode(bytes)?;
                             let state = if document.state == State::Present {
                                 let fields: Option<sqlx::types::Json<BTreeMap<String, String>>> =
                                     row.try_get("fields")?;
@@ -285,157 +229,97 @@ impl Catalog {
 
     pub async fn observed_fields(&self) -> Result<ObservedFields> {
         let mut tx = self.read().await?;
-        let mut domains = std::collections::BTreeSet::new();
-        let mut projected = BTreeMap::new();
-        if installed(&mut tx).await? {
-            let shapes: Vec<(String, String, Vec<String>)> = sqlx::query_as(
-                r#"
-WITH RECURSIVE shapes (source, domain, field_set_id) AS (
-    (
-        SELECT source, domain, field_set_id
-        FROM ingestion.current_native
-        WHERE state <> 'deleted'
-        ORDER BY 1, 2, 3 LIMIT 1
-    )
-    UNION ALL
-    SELECT n.* FROM shapes s CROSS JOIN LATERAL (
-        SELECT p.source, p.domain, p.field_set_id
-        FROM ingestion.current_native p
-        WHERE
-            p.state <> 'deleted'
-            AND (p.source, p.domain, p.field_set_id)
-            > (s.source, s.domain, s.field_set_id)
-        ORDER BY 1, 2, 3 LIMIT 1
-    ) n
-)
+        if !installed(&mut tx).await? {
+            return Ok(ObservedFields::default());
+        }
+        let names: BTreeMap<(String, String), i32> =
+            sqlx::query_as("SELECT source, name, field_id FROM ingestion.field_names")
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .map(|(source, name, id)| ((source, name), id))
+                .collect();
+        let shapes: Vec<(String, Option<String>, Vec<String>)> = sqlx::query_as(
+            "WITH RECURSIVE shapes (source, type, field_set_id) AS (
+                     (
+                         SELECT source, type, field_set_id FROM ingestion.projections
+                         ORDER BY 1, 2, 3 LIMIT 1
+                     )
+                     UNION ALL
+                     SELECT next.* FROM shapes CROSS JOIN LATERAL (
+                         SELECT entry.source, entry.type, entry.field_set_id
+                         FROM ingestion.projections entry
+                         WHERE
+                             (entry.source, entry.type, entry.field_set_id)
+                             > (shapes.source, shapes.type, shapes.field_set_id)
+                         ORDER BY 1, 2, 3 LIMIT 1
+                     ) next
+                 )
 
-SELECT s.source, s.domain, f.field_types
-FROM shapes s JOIN ingestion.field_sets f ON f.id = s.field_set_id
-ORDER BY 1, 2, 3
-"#,
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .context("Loading catalog filter fields")?;
-            for (source, domain, types) in shapes {
-                domains.insert(domain);
-                for entry in types {
-                    if let Some((kind, key)) = entry.split_once(':') {
-                        projected.insert((source.clone(), key.to_owned()), kind == "number");
-                    }
+                 SELECT shapes.source, shapes.type, fields.field_types
+                 FROM shapes JOIN ingestion.field_sets fields ON fields.id = shapes.field_set_id",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .context("Loading catalog filter fields")?;
+        tx.commit().await?;
+        let mut types = BTreeSet::new();
+        let mut metadata = BTreeMap::new();
+        for (source, label, fields) in shapes {
+            types.extend(label);
+            for field in fields {
+                if let Some((kind, name)) = field.split_once(':') {
+                    metadata.insert((source.clone(), name.to_owned()), kind == "number");
                 }
             }
         }
-        tx.commit().await?;
-        let fields = projected
-            .into_iter()
-            .map(|((source, key), number)| Field::metadata(source, key, number))
-            .collect();
         Ok(ObservedFields {
-            domains: domains.into_iter().collect(),
-            metadata: fields,
+            types: types.into_iter().collect(),
+            metadata: metadata
+                .into_iter()
+                .filter_map(|((source, name), number)| {
+                    let id = *names.get(&(source.clone(), name.clone()))?;
+                    Some(Field::metadata(source, id, &name, number))
+                })
+                .collect(),
         })
     }
 
-    pub async fn search(&self, query: &str, limit: u32) -> Result<Vec<NativeDocument>> {
-        let term = search_term(query).map_err(anyhow::Error::msg)?;
-        Ok(self
-            .search_page(&NativeSearch::plain(term), None, limit)
-            .await?
-            .records)
-    }
-
-    pub async fn search_page(
+    pub async fn search(
         &self,
-        query: &NativeSearch<'_>,
-        after: Option<&SearchCursor>,
-        limit: u32,
-    ) -> Result<NativePage> {
-        anyhow::ensure!((1..=100).contains(&limit), "invalid native search limit");
+        search: &Search<'_>,
+        after: Option<SearchCursor>,
+        size: u32,
+    ) -> Result<SearchPage> {
         let mut tx = self.read_with_timeout("15s").await?;
         let page = if installed(&mut tx).await? {
-            let page = query.page_query(after, limit).map_err(anyhow::Error::msg)?;
-            let mut page = NativePage::fetch(page, &mut tx, limit).await?;
-            if query.is_unfiltered() {
-                page.total = sqlx::query_scalar(
-                    "SELECT
-                         CASE WHEN bool_and(
-                             p.revision IS NOT DISTINCT FROM s.revision
-                             AND p.key IS NULL AND NOT p.rebuilding
-                         ) THEN sum(s.item_count)::bigint END
-                     FROM ingestion.sources s
-                     LEFT JOIN ingestion.projection_cursor p USING (source)
-                     WHERE s.item_count > 0",
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-            }
-            page
+            search.page(&mut tx, after, size).await?
         } else {
-            NativePage::default()
+            SearchPage::default()
         };
         tx.commit().await?;
         Ok(page)
     }
 
-    pub async fn source_stats(&self) -> Result<BTreeMap<String, SourceStats>> {
+    pub async fn entry_counts(&self) -> Result<BTreeMap<String, BTreeMap<String, i64>>> {
         let mut tx = self.read().await?;
-        let mut sources = BTreeMap::new();
+        let mut sources: BTreeMap<String, BTreeMap<String, i64>> = registered()
+            .iter()
+            .map(|source| (source.namespace.to_owned(), BTreeMap::new()))
+            .collect();
         if installed(&mut tx).await? {
-            let rows: Vec<(String, i64, bool)> = sqlx::query_as(
-                "SELECT s.source, s.item_count, p.revision IS NOT NULL AS published
-                 FROM ingestion.sources s
-                 LEFT JOIN ingestion.projection_cursor p USING (source)",
+            let rows: Vec<(String, String, i64)> = sqlx::query_as(
+                "SELECT source, type, count(*) AS entries FROM ingestion.projections
+                 WHERE type IS NOT NULL GROUP BY source, type",
             )
             .fetch_all(&mut *tx)
             .await?;
-            for (source, items, published) in rows {
-                sources.insert(source, SourceStats { items, published });
+            for (source, label, count) in rows {
+                sources.entry(source).or_default().insert(label, count);
             }
         }
         tx.commit().await?;
-        for source in registered() {
-            sources.entry(source.namespace.into()).or_default();
-        }
         Ok(sources)
-    }
-
-    pub async fn children(&self, parent: &NativeRef, limit: u32) -> Result<Vec<NativeRef>> {
-        let mut tx = self.read().await?;
-        let children = if installed(&mut tx).await? {
-            sqlx::query_as::<_, (String, Option<String>)>(
-                "SELECT r.key, p.reference
-                 FROM ingestion.parents r
-                 LEFT JOIN ingestion.native_projection p USING (source, key, revision)
-                 WHERE
-                     r.source = $1
-                     AND r.parent = coalesce(
-                         $2,
-                         (
-                             SELECT key FROM ingestion.native_projection
-                             WHERE source = $1 AND reference = $3
-                         )
-                     )
-                 ORDER BY r.key LIMIT $4",
-            )
-            .bind(parent.namespace())
-            .bind(observation_key(parent).ok())
-            .bind(parent.as_str())
-            .bind(i64::from(limit.clamp(1, 100)))
-            .fetch_all(&mut *tx)
-            .await?
-        } else {
-            Vec::new()
-        };
-        tx.commit().await?;
-        let source = definition(parent.namespace());
-        Ok(children
-            .into_iter()
-            .filter_map(|(key, reference)| match reference {
-                Some(reference) => reference.parse().ok(),
-                None => source?.reference_for_key(&key).ok(),
-            })
-            .collect())
     }
 
     async fn read(&self) -> Result<Transaction<'_, Postgres>> {

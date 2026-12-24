@@ -7,12 +7,8 @@ use trakkin_mappings_corpus::{
     Agreement, Corpus, Error,
     testing::{MANIFEST, Repository},
 };
-use trakkin_mappings_index::{Browse, Index, MappingCoverage, mapping_fields};
-use trakkin_mappings_language::{Digest, contradicts, evaluate, parse};
-use trakkin_mappings_source::{
-    storage::{catalog::Catalog, filters::Filters},
-    testing::filter_query,
-};
+use trakkin_mappings_index::{Index, Span};
+use trakkin_mappings_language::{Digest, Interval, contradicts, evaluate, parse};
 
 const A: &str = "a://1 <=> b://1\n";
 const B: &str = "a://2 => b://2\n";
@@ -29,27 +25,40 @@ fn shard(records: &[&str]) -> String {
     records.join("\n")
 }
 
+async fn mapped(index: &Index) -> Vec<String> {
+    let references = ["a://1", "b://1", "a://2", "b://2"].map(|value| value.parse().unwrap());
+    index
+        .mapped_sources(&references)
+        .await
+        .unwrap()
+        .into_keys()
+        .collect()
+}
+
 #[test]
-fn coverage_classifies_each_endpoint_not_the_assertion_shape() {
+fn connections_follow_positions_through_one_other_entry() {
     with_index(async |index, _| {
         let repo = Repository::example();
+        repo.write("manifest.toml", format!("{MANIFEST}c = {{}}\n"));
         repo.write(
             SHARD,
             shard(&[
-                "a://9 :: episode(episode=2) <=> b://9\n",
-                "a://10 :: episode(episode=0..) <=> b://10 :: episode(episode=-5..)\n",
-                "# Different entries\na://8 !<=> b://8\n",
-                "a://season :: episode(episode=1..12) <=> b://season :: episode(episode=1..12)\n",
-                "# Disputed seventh episode\na://7 !<=> b://7\n",
+                "a://1 :: episode(episode=1..12) <=> b://1 :: episode(episode=5..16, season=2)\n",
+                "a://2 <=> b://1 :: episode(episode=1, season=0)\n",
+                "# Different entries\na://1 !<=> b://2\n",
+            ]),
+        );
+        repo.write(
+            "mappings/b+c/12/3.trk",
+            shard(&[
+                "b://1 :: episode(episode=1..8, season=2) <=> c://1 :: episode(episode=1..8)\n",
+                "b://1 :: episode(episode=9.., season=2) <=> c://2 :: episode(episode=1..)\n",
+                "b://2 <=> c://1\n",
             ]),
         );
         repo.write(
             "mappings/a/12/3.trk",
-            "a://7 <=> a://season :: episode(episode=7)\n",
-        );
-        repo.write(
-            "mappings/b/12/3.trk",
-            "b://7 <=> b://season :: episode(episode=7)\n",
+            "a://1 <=> a://9 :: episode(episode=7)\n",
         );
         let revision = repo.commit();
         let mut corpus = Corpus::local(repo.git.clone(), "refs/heads/main", "example").unwrap();
@@ -59,136 +68,58 @@ fn coverage_classifies_each_endpoint_not_the_assertion_shape() {
             .await
             .unwrap();
         index.rebuild_compact(&corpus, &plan, None).await.unwrap();
-        let counts = index.mapping_counts().await.unwrap().unwrap();
-        assert_eq!(counts.total, 7);
-        assert_eq!(counts.by_source, [("a".into(), 6), ("b".into(), 6)].into());
-        for (reference, start) in [("a://10", 0), ("b://10", -5)] {
-            let root = reference.parse().unwrap();
-            for (position, count) in [(start - 1, 0), (start, 1), (50_000, 1)] {
-                let page = index
-                    .browse(
-                        &Browse {
-                            expected: Some(&revision),
-                            axis: Some((&root, "episode", position)),
-                            ..Browse::default()
-                        },
-                        10,
-                    )
-                    .await
-                    .unwrap();
-                assert_eq!(page.rows.len(), count, "{reference} at {position}");
-            }
-        }
-        let references = [
-            "a://9",
-            "b://9",
-            "a://8",
-            "b://8",
-            "a://missing",
-            "a://7",
-            "b://7",
-            "b://season",
-        ]
-        .map(|key| key.parse().unwrap());
-        let coverage = index
-            .mapping_coverage(&revision, &references)
+
+        let sources = index
+            .mapped_sources(
+                &["a://1", "a://9", "b://1", "b://2", "c://1"].map(|key| key.parse().unwrap()),
+            )
             .await
             .unwrap();
+        let expected = [
+            ("a://1", vec!["b"]),
+            ("b://1", vec!["a", "c"]),
+            ("b://2", vec!["c"]),
+            ("c://1", vec!["b"]),
+        ];
         assert_eq!(
-            coverage,
-            [
-                ("a://9".into(), MappingCoverage::Structural),
-                ("b://9".into(), MappingCoverage::Direct),
-                ("a://7".into(), MappingCoverage::Review),
-                ("b://7".into(), MappingCoverage::Review),
-                ("b://season".into(), MappingCoverage::Structural)
-            ]
-            .into()
+            sources,
+            expected
+                .map(|(key, sources)| (key.into(), sources.into_iter().map(Into::into).collect()))
+                .into()
         );
 
-        fs::remove_file(repo.path(SHARD)).unwrap();
-        fs::remove_file(repo.path("mappings/b/12/3.trk")).unwrap();
-        repo.commit();
-        let delta = corpus.compact_revision(Some(&revision), None).unwrap();
-        index.publish_compact(&corpus, &delta).await.unwrap();
-        let counts = index.mapping_counts().await.unwrap().unwrap();
-        assert_eq!(counts.total, 1);
-        assert_eq!(counts.by_source, [("a".into(), 1)].into());
-    });
-}
-
-#[test]
-fn source_metadata_filters_apply_to_authored_endpoints_before_pagination() {
-    with_index(async |index, pool| {
-        trakkin_mappings_source::storage::install(&pool)
+        let connections = index
+            .connections(&"a://1".parse().unwrap(), Some(&revision))
             .await
             .unwrap();
-        sqlx::raw_sql(r#"
-INSERT INTO ingestion.sources (source, revision) VALUES ('a', 1), ('b', 1);
-INSERT INTO ingestion.payloads(source, hash, raw_size, payload)
-SELECT source, sha256('{}'), 2, '{}' FROM ingestion.sources;
-INSERT INTO ingestion.records (source, key, revision, hash, deleted, metadata)
-SELECT source, 'media:' || i, 1, sha256('{}'), false, '{}'
-FROM ingestion.sources CROSS JOIN generate_series(1, 2) i;
-INSERT INTO ingestion.field_sets(field_types) VALUES (ARRAY['string:format', 'number:year']);
-INSERT INTO ingestion.projections (source, key, revision, document, state, search_terms, field_set_id)
-SELECT source, key, revision,
-       '{}', 'present', '', (SELECT id FROM ingestion.field_sets)
-FROM ingestion.records;
-INSERT INTO ingestion.field_names (source, name)
-SELECT source, name FROM ingestion.sources CROSS JOIN (VALUES ('format'), ('year')) f(name);
-INSERT INTO ingestion.field_values (projection_id, field_id, content, amount)
-SELECT projection_id, field_id,
-       CASE WHEN name='format' THEN CASE WHEN source='a' THEN 'Movie' ELSE 'Special' END END,
-       CASE WHEN name='year' THEN 2000 + split_part(key, ':', 2)::integer END
-FROM ingestion.native_projection JOIN ingestion.field_names USING (source);
-"#).execute(&pool).await.unwrap();
-        let repo = Repository::example();
-        repo.write(
-            SHARD,
-            shard(&[
-                "a://media/1 <=> b://media/2\n",
-                "a://media/2 <=> b://media/1\n",
-            ]),
-        );
-        let revision = repo.commit();
-        let mut corpus = Corpus::local(repo.git.clone(), "refs/heads/main", "example").unwrap();
-        let plan = corpus.compact_revision(None, None).unwrap();
-        index
-            .bind("example", &corpus.location(), false)
-            .await
-            .unwrap();
-        index.rebuild_compact(&corpus, &plan, None).await.unwrap();
-        let mut fields = mapping_fields(&[]);
-        fields.extend(
-            Catalog::new(pool.clone())
-                .observed_fields()
-                .await
-                .unwrap()
-                .metadata,
-        );
-        let raw = filter_query(
-            "all",
-            &[
-                ("a.format", "eq", &["movie"]),
-                ("b.year", "ge", &["2002"]),
-                ("shape", "eq", &["direct"]),
-            ],
-        );
-        let browse = Browse {
-            expected: Some(&revision),
-            filters: Filters::parse(&raw, &fields).unwrap(),
-            ..Default::default()
+        let bounds = |interval: &Interval| {
+            let upper = interval.upper.as_ref().map(ToString::to_string);
+            format!("{}..{}", interval.lower, upper.unwrap_or_default())
         };
-        let page = index.browse(&browse, 1).await.unwrap();
-        assert_eq!(page.rows.len(), 1);
-        assert_eq!(page.rows[0].source, "a://media/1 <=> b://media/2");
-        assert!(page.next.is_none());
-        sqlx::query("UPDATE ingestion.records SET deleted = TRUE WHERE source = 'b'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert!(index.browse(&browse, 1).await.unwrap().rows.is_empty());
+        let mut found = connections
+            .iter()
+            .map(|connection| {
+                let Span::Positional(fragment) = &connection.span else {
+                    panic!("positional mappings stay positional");
+                };
+                (
+                    connection.reference.as_str(),
+                    connection.via.as_ref().map(|via| via.as_str()),
+                    bounds(&fragment.origin),
+                    bounds(&fragment.target),
+                )
+            })
+            .collect::<Vec<_>>();
+        found.sort_unstable();
+        assert_eq!(
+            found,
+            [
+                ("a://9", None, "0..1".into(), "7..8".into()),
+                ("b://1", None, "1..13".into(), "5..17".into()),
+                ("c://1", Some("b://1"), "1..5".into(), "5..9".into()),
+                ("c://2", Some("b://1"), "5..13".into(), "1..9".into()),
+            ]
+        );
     });
 }
 
@@ -270,106 +201,7 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
             .rebuild_compact(&corpus, &initial, None)
             .await
             .unwrap();
-        let page = index
-            .browse(
-                &Browse {
-                    expected: Some(&first),
-                    query: "b://1",
-                    ..Browse::default()
-                },
-                10,
-            )
-            .await
-            .unwrap();
-        assert_eq!(page.rows.len(), 1);
-        assert_eq!(page.rows[0].source, A.trim_end());
-        let fields = mapping_fields(&[]);
-        for (query, filters, count) in [
-            (
-                "",
-                filter_query(
-                    "all",
-                    &[
-                        ("leftNamespace", "eq", &["a"]),
-                        ("rightNamespace", "eq", &["b"]),
-                    ],
-                ),
-                1,
-            ),
-            (
-                "",
-                filter_query(
-                    "all",
-                    &[
-                        ("statement", "ct", &["a://1"]),
-                        ("leftNamespace", "ni", &["b", "c"]),
-                    ],
-                ),
-                1,
-            ),
-            (
-                "a://1",
-                filter_query("all", &[("shape", "il", &["direct", "slice"])]),
-                1,
-            ),
-            (
-                "",
-                filter_query(
-                    "all",
-                    &[("rightNamespace", "eq", &["a"]), ("target", "nl", &[])],
-                ),
-                0,
-            ),
-            (
-                "",
-                filter_query(
-                    "any",
-                    &[
-                        ("rightNamespace", "eq", &["a"]),
-                        ("statement", "ol", &["a://?*"]),
-                    ],
-                ),
-                1,
-            ),
-            (
-                "b://2",
-                filter_query(
-                    "any",
-                    &[("leftNamespace", "ol", &["a*"]), ("target", "nl", &[])],
-                ),
-                0,
-            ),
-            (
-                "",
-                filter_query("all", &[("reference", "ol", &["a://?"])]),
-                1,
-            ),
-            (
-                "",
-                filter_query("all", &[("reference", "ol", &["a://*b://*"])]),
-                0,
-            ),
-            (
-                "",
-                filter_query("all", &[("reference", "ni", &["b://1", "b://2"])]),
-                0,
-            ),
-            (A, String::new(), 1),
-        ] {
-            let page = index
-                .browse(
-                    &Browse {
-                        expected: Some(&first),
-                        query,
-                        filters: Filters::parse(&filters, &fields).unwrap(),
-                        ..Browse::default()
-                    },
-                    10,
-                )
-                .await
-                .unwrap();
-            assert_eq!(page.rows.len(), count, "{query} {filters}");
-        }
+        assert_eq!(mapped(&index).await, ["a://1", "b://1"]);
         let detail = index.get(&id(A), Some(&first)).await.unwrap().1.unwrap();
         assert_eq!(
             detail.meaning,
@@ -392,18 +224,7 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
         );
         let delta = corpus.compact_revision(Some(base.commit()), None).unwrap();
         index.publish_compact(&corpus, &delta).await.unwrap();
-        assert!(
-            index
-                .browse(
-                    &Browse {
-                        expected: Some(&first),
-                        ..Browse::default()
-                    },
-                    10
-                )
-                .await
-                .is_err()
-        );
+        assert!(index.get(&id(A), Some(&first)).await.is_err());
         assert!(index.get(&id(A), Some(&second)).await.unwrap().1.is_none());
         assert_eq!(
             index
@@ -464,32 +285,10 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
         let staged = restarted.staged_rebuild().await.unwrap().unwrap();
         assert_eq!(staged.target(), &third);
         assert_eq!(staged.expected(), Some(&second));
-        let old_page = restarted
-            .browse(
-                &Browse {
-                    expected: Some(&second),
-                    ..Browse::default()
-                },
-                10,
-            )
-            .await
-            .unwrap();
-        assert_eq!(old_page.rows.len(), 1);
-        assert_eq!(old_page.rows[0].source, B.trim_end());
+        assert_eq!(mapped(&restarted).await, ["a://2", "b://2"]);
         let counts = restarted.mapping_counts().await.unwrap().unwrap();
         assert_eq!(counts.total, 1);
         assert_eq!(counts.by_source, [("a".into(), 1), ("b".into(), 1)].into());
-        let references =
-            ["a://1", "b://1", "a://2", "b://2", "a://missing"].map(|value| value.parse().unwrap());
-        assert_eq!(
-            restarted
-                .mapping_coverage(&second, &references)
-                .await
-                .unwrap(),
-            ["a://2", "b://2"]
-                .map(|key| (key.into(), MappingCoverage::Direct))
-                .into()
-        );
         assert!(
             restarted
                 .rebuild_step(&corpus, &third_plan, &staged)
@@ -503,29 +302,12 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
                 .unwrap()
         );
         assert!(restarted.staged_rebuild().await.unwrap().is_none());
-        let published = restarted
-            .browse(
-                &Browse {
-                    expected: Some(&third),
-                    ..Browse::default()
-                },
-                10,
-            )
-            .await
-            .unwrap();
-        assert_eq!(published.rows.len(), 2);
         let counts = restarted.mapping_counts().await.unwrap().unwrap();
         assert_eq!(counts.total, 2);
         assert_eq!(counts.by_source, [("a".into(), 2), ("b".into(), 2)].into());
         assert_eq!(
-            restarted
-                .mapping_coverage(&third, &references)
-                .await
-                .unwrap(),
-            references[..4]
-                .iter()
-                .map(|key| (key.to_string(), MappingCoverage::Direct))
-                .collect()
+            mapped(&restarted).await,
+            ["a://1", "a://2", "b://1", "b://2"]
         );
         assert_eq!(restarted.retire().await.unwrap(), 1);
         assert_eq!(restarted.retire().await.unwrap(), 0);
@@ -547,21 +329,7 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
                 .is_err()
         );
         assert_eq!(restarted.retire().await.unwrap(), 2);
-        assert_eq!(
-            restarted
-                .browse(
-                    &Browse {
-                        expected: Some(&third),
-                        ..Browse::default()
-                    },
-                    10
-                )
-                .await
-                .unwrap()
-                .rows
-                .len(),
-            2
-        );
+        assert_eq!(mapped(&restarted).await.len(), 4);
 
         let revised_a = format!("# Updated provenance\n{A}");
         repo.write(MOVED, shard(&[&revised_a, B]));

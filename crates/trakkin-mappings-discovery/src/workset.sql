@@ -29,13 +29,7 @@ seeds AS (
 ),
 
 neighbors AS (
-    SELECT parent AS reference FROM wave
-    UNION ALL
-    SELECT parent FROM retired
-    UNION ALL
     SELECT unnest(relatives) AS reference FROM retired
-    UNION ALL
-    SELECT reference FROM ingestion.item WHERE parent = any($1)
     UNION ALL
     SELECT l.reference FROM ingestion.item_link AS l
     INNER JOIN wave USING (source, key)
@@ -79,9 +73,7 @@ neighbors AS (
         ON
             i.media_class = d.media_class
             AND i.first_date BETWEEN d.first_date - 2 AND d.first_date + 2
-    WHERE
-        i.parent IS null
-        AND jsonb_exists_any(i.facts -> 'tags', $4::text[])
+    WHERE jsonb_exists_any(i.facts -> 'tags', $4::text[])
     UNION ALL
     SELECT unnest(other.roots) AS reference
     FROM discovery.selected AS prior

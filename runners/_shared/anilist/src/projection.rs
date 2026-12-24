@@ -142,6 +142,13 @@ impl Projection for Media {
         Ok(())
     }
 
+    fn type_label(&self, _kind: &str) -> &'static str {
+        match self {
+            Self::Anime => "Anime",
+            Self::Manga => "Manga",
+        }
+    }
+
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
         match (self, kind) {
             (Self::Anime, "ANIME") => "video".parse().ok(),

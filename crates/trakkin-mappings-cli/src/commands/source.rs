@@ -10,6 +10,7 @@ use clap::{
     builder::{PossibleValuesParser, TypedValueParser},
 };
 use serde_json::json;
+use trakkin_mappings_index::Index;
 use trakkin_mappings_language::NativeRef;
 use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::{
@@ -237,6 +238,15 @@ pub(super) fn index(
         eprintln!("Indexed {}", source.namespace);
         progress.set(format!("Indexed {}", source.namespace));
     }
+    progress.set("Counting coverage");
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let pool = sqlx::PgPool::connect(url).await?;
+            Index::install(&pool).await?;
+            Index::new(pool).count_coverage().await
+        })?;
     Ok(())
 }
 
@@ -270,17 +280,18 @@ fn search(
 ) -> Result<()> {
     use trakkin_mappings_source::storage::{
         catalog::Catalog,
-        filters::search_term,
-        native_search::{NativeSearch, SearchCursor},
+        filters::{Filters, search_term},
+        search::Search,
     };
-    let query = NativeSearch::plain(search_term(query).map_err(anyhow::Error::msg)?)
-        .in_namespace(namespace);
+    let search = Search {
+        term: search_term(query).map_err(anyhow::Error::msg)?,
+        filters: Filters::default().from_source(namespace.to_owned()),
+        ..Search::default()
+    };
     let url = database_url(url)?;
-    let after: Option<SearchCursor> = if after.is_empty() {
-        None
-    } else {
-        Some(serde_json::from_str(after)?)
-    };
+    let after = (!after.is_empty())
+        .then(|| after.parse().map_err(anyhow::Error::msg))
+        .transpose()?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -288,9 +299,9 @@ fn search(
             let pool = sqlx::PgPool::connect(&url).await?;
             let catalog = Catalog::new(pool);
             let page = catalog
-                .search_page(&query, after.as_ref(), u32::try_from(limit)?)
+                .search(&search, after, u32::try_from(limit)?)
                 .await?;
-            let next = page.next.as_ref().map(serde_json::to_string).transpose()?;
-            write_json(&json!({"records":page.records,"next":next}))
+            let next = page.next.map(|cursor| cursor.to_string());
+            write_json(&json!({"entries": page.entries, "next": next}))
         })
 }

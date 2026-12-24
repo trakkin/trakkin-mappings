@@ -34,7 +34,8 @@ impl Catalog {
                 self.sync(source, progress)?;
                 Handle::current().block_on(async {
                     let pool = PgPool::connect(&self.url).await?;
-                    self.record(&pool, source).await
+                    self.record(&pool, source).await?;
+                    Ok(Index::new(pool).count_coverage().await?)
                 })
             }
             Job::Index => {
@@ -47,7 +48,10 @@ impl Catalog {
                     storage::index_native(&self.url, name)?;
                     progress.source(name, "Indexed");
                 }
-                Ok(())
+                Handle::current().block_on(async {
+                    let pool = PgPool::connect(&self.url).await?;
+                    Ok(Index::new(pool).count_coverage().await?)
+                })
             }
             Job::Corpus | Job::Discovery => {
                 let mut checkout = corpus::checkout(&self.root)?;
@@ -106,6 +110,7 @@ impl Catalog {
                 .record_mappings(&history, target)
                 .await?;
         }
+        index.count_coverage().await?;
         progress.set(format!("{} assertions", status.assertion_count));
         Ok(())
     }

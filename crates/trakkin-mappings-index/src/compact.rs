@@ -23,8 +23,8 @@ pub enum Projection {
 }
 
 impl Pending {
-    fn count_sources<'a>(&mut self, sources: impl Iterator<Item = &'a str>, change: i64) {
-        for source in sources.collect::<BTreeSet<_>>() {
+    fn count_sources<'a>(&mut self, sources: impl IntoIterator<Item = &'a str>, change: i64) {
+        for source in sources {
             let count = self.source_counts.entry(source.to_owned()).or_default();
             *count += change;
             if *count == 0 {
@@ -174,7 +174,7 @@ CREATE TEMP TABLE compact_removed (
                      WHERE
                          a.generation = $1
                          AND (a.id, a.path, a.record_token) = (old.id, old.path, old.token)
-                     RETURNING a.id, a.statement, a.left_sources || a.right_sources AS sources
+                     RETURNING a.id, a.statement, a.sources
                  ),
 
                  saved AS (
@@ -454,7 +454,7 @@ UPDATE corpus.state SET
             };
             pending.intervals += meaning.left.len() + meaning.right.len() + fragments;
             let statement = evaluated.assertion.record.statement();
-            pending.count_sources(statement.selections().map(|s| s.root.namespace()), 1);
+            pending.count_sources(super::sources(statement.selections()), 1);
             pending.rows.push((id, evaluated));
             count += 1;
             if pending.rows.len() == 64 || pending.intervals >= 64_000 {

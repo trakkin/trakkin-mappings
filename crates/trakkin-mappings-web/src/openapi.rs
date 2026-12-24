@@ -1,7 +1,7 @@
 use trakkin_mappings_changelog::Change;
 use utoipa::OpenApi;
 
-use crate::{admin, auth, author, changelog, explore, publication, review};
+use crate::{admin, auth, author, catalog, changelog, entry, mappings, publication, suggestions};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -14,14 +14,15 @@ use crate::{admin, auth, author, changelog, explore, publication, review};
         admin::admin,
         admin::jobs::jobs,
         admin::jobs::manage,
-        explore::explore,
-        explore::entity,
-        explore::mapping,
-        explore::sources,
+        catalog::entries,
+        catalog::sources,
+        entry::entry,
+        mappings::mappings,
         changelog::changelog,
         changelog::mappings,
-        review::queue,
-        review::decide,
+        suggestions::suggestions,
+        suggestions::suggestion,
+        suggestions::decide,
         author::picker,
         author::compose,
         author::edit,

@@ -1,20 +1,17 @@
-mod endpoints;
-mod metadata;
-mod schema;
-mod sql;
+mod field;
+mod operator;
+mod predicate;
 
-pub use endpoints::{EndpointPage, SearchPath, SearchScope};
-pub use schema::{Field, Schema};
-pub use sql::PageQuery;
+pub use field::{Field, Kind, Schema};
+pub use operator::Operator;
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use sift_query::Operator;
 use sqlx::{Postgres, QueryBuilder};
 
-use metadata::{Attribute, Predicate};
-use schema::{Arity, Target};
+use field::Target;
+use predicate::Predicate;
 
 const LIMITS: Limits = Limits {
     bytes: 4096,
@@ -30,9 +27,10 @@ struct Limits {
     values: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Match {
+    #[default]
     All,
     Any,
 }
@@ -49,16 +47,47 @@ struct Selection {
 #[serde(deny_unknown_fields)]
 struct Chip {
     field: String,
-    op: String,
+    op: Operator,
     values: Vec<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Filters {
-    entries: Vec<(String, String)>,
-    attributes: Vec<Attribute>,
-    required_sources: BTreeSet<String>,
-    any: bool,
+    scope: Vec<Predicate>,
+    mode: Match,
+    predicates: Vec<Predicate>,
+}
+
+/// A table of the `sources` that each `reference` is mapped to. A reference can have several rows.
+#[derive(Clone, Copy, Debug)]
+pub struct Links(pub(super) &'static str);
+
+pub fn fields(sources: &[String], types: &[String]) -> Vec<Field> {
+    use Operator as O;
+    let catalog = |name, label, kind, operators, target| {
+        Field::new(name, "Catalog", label, kind, operators, target)
+    };
+    let identifier = |name, label, column| {
+        let target = Target::Entry(column);
+        Field::new(name, "Identifiers", label, Kind::Text, O::TEXT, target)
+    };
+    let source = Target::Entry("entry.source");
+    vec![
+        catalog("title", "Title", Kind::Text, O::TEXT, Target::Title),
+        catalog(
+            "type",
+            "Type",
+            Kind::Text,
+            O::CHOICE,
+            Target::Entry("entry.type"),
+        )
+        .suggestions(types),
+        catalog("year", "Year", Kind::Integer, O::NUMBER, Target::Year),
+        catalog("source", "Source", Kind::Text, O::CHOICE, source).suggestions(sources),
+        catalog("mapped", "Mapped to", Kind::Text, O::LINK, Target::Links).suggestions(sources),
+        identifier("id", "Native ID", "entry.native_id"),
+        identifier("reference", "Reference", "entry.reference"),
+    ]
 }
 
 pub fn search_term(text: &str) -> Result<&str, &'static str> {
@@ -66,19 +95,6 @@ pub fn search_term(text: &str) -> Result<&str, &'static str> {
         return Err("Search is too long or contains an invalid character.");
     }
     Ok(text.trim())
-}
-
-pub fn push_text_match(sql: &mut QueryBuilder<Postgres>, column: &'static str, term: &str) {
-    sql.push(column)
-        .push(
-            r#" @@ (
-                SELECT string_agg(
-                    '''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || ''':*', ' & '
-                )::tsquery
-                FROM unnest(to_tsvector('simple', "#,
-        )
-        .push_bind(term)
-        .push(")))");
 }
 
 impl Filters {
@@ -99,11 +115,8 @@ impl Filters {
             return Err(format!("Choose up to {} filter values.", LIMITS.values));
         }
         let mut seen = BTreeSet::new();
-        let mut filters = Self {
-            any: count > 1 && matches!(selection.mode, Match::Any),
-            ..Self::default()
-        };
-        for (index, chip) in selection.filters.into_iter().enumerate() {
+        let mut predicates = Vec::with_capacity(count);
+        for chip in selection.filters {
             let field = fields
                 .iter()
                 .find(|field| field.name == chip.field)
@@ -111,112 +124,125 @@ impl Filters {
             if !seen.insert(&field.name) {
                 return Err(format!("Duplicate filter: {}.", field.label));
             }
-            filters.push(index, field, chip)?;
-        }
-        if filters.any {
-            if filters.attributes.len() != count {
-                filters.attributes.clear();
+            if !field.operators.contains(&chip.op) {
+                return Err("Unsupported filter operator.".into());
             }
-            let groups = (0..count)
-                .map(|index| format!("f{index}"))
-                .collect::<Vec<_>>();
-            filters.entries.push(("gexpr".into(), groups.join("|")));
+            if !chip.op.accepts(chip.values.len())
+                || chip.values.iter().any(|value| !field.accepts(value))
+            {
+                return Err(format!("Invalid values for {}.", field.label));
+            }
+            predicates.push(Predicate {
+                target: field.target.clone(),
+                kind: field.kind,
+                operator: chip.op,
+                values: chip.values,
+            });
         }
-        Ok(filters)
+        Ok(Self {
+            scope: Vec::new(),
+            mode: selection.mode,
+            predicates,
+        })
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+    pub fn from_source(mut self, source: String) -> Self {
+        self.scope.push(Predicate {
+            target: Target::Entry("entry.source"),
+            kind: Kind::Text,
+            operator: Operator::Is,
+            values: vec![source],
+        });
+        self
     }
 
-    pub fn required_sources(&self) -> impl Iterator<Item = &str> {
-        self.required_sources.iter().map(String::as_str)
+    pub fn unmapped(mut self, source: Option<String>) -> Self {
+        self.scope.push(Predicate {
+            target: Target::Links,
+            kind: Kind::Text,
+            operator: if source.is_some() {
+                Operator::IsNot
+            } else {
+                Operator::Missing
+            },
+            values: source.into_iter().collect(),
+        });
+        self
     }
 
-    fn push(&mut self, index: usize, field: &Field, chip: Chip) -> Result<(), String> {
-        let op = Operator::parse(&chip.op)
-            .filter(|op| field.operators.contains(op))
-            .ok_or("Unsupported filter operator.")?;
-        let mut values = chip.values;
-        let arity = Arity::from(op);
-        let valid = match arity {
-            Arity::None => values.is_empty(),
-            Arity::One => values.len() == 1,
-            Arity::Pair => values.len() == 2,
-            Arity::List => !values.is_empty(),
+    pub fn is_empty(&self) -> bool {
+        self.scope.is_empty() && self.predicates.is_empty()
+    }
+
+    pub(super) fn push(&self, sql: &mut QueryBuilder<Postgres>, links: Links) {
+        self.push_all(sql, |sql, predicate| predicate.push(sql, links));
+    }
+
+    pub(super) fn push_pair(
+        &self,
+        sql: &mut QueryBuilder<Postgres>,
+        links: Links,
+        sides: [&str; 2],
+    ) {
+        self.push_all(sql, |sql, predicate| predicate.push_pair(sql, links, sides));
+    }
+
+    /// PostgreSQL can't combine the indexes of filters joined by OR, so each one searches on its own.
+    pub(super) fn push_indexed(&self, sql: &mut QueryBuilder<Postgres>, links: Links) {
+        if self.mode == Match::All || self.predicates.is_empty() {
+            return self.push(sql, links);
+        }
+        for predicate in &self.scope {
+            sql.push(" AND ");
+            predicate.push(sql, links);
+        }
+        sql.push(" AND entry.projection_id IN (");
+        for (index, predicate) in self.predicates.iter().enumerate() {
+            if index > 0 {
+                sql.push(" UNION ALL ");
+            }
+            sql.push(
+                "SELECT entry.projection_id FROM ingestion.native_projection entry
+                 WHERE entry.state = 'present' AND ",
+            );
+            predicate.push(sql, links);
+        }
+        sql.push(")");
+    }
+
+    fn push_all(
+        &self,
+        sql: &mut QueryBuilder<Postgres>,
+        push: impl Fn(&mut QueryBuilder<Postgres>, &Predicate),
+    ) {
+        for predicate in &self.scope {
+            sql.push(" AND ");
+            push(sql, predicate);
+        }
+        let separator = match self.mode {
+            Match::All => " AND ",
+            Match::Any => " OR ",
         };
-        if !valid || values.iter().any(|value| !field.accepts(value)) {
-            return Err(format!("Invalid values for {}.", field.label));
+        for (index, predicate) in self.predicates.iter().enumerate() {
+            sql.push(if index == 0 { " AND (" } else { separator });
+            push(sql, predicate);
         }
-        if op == Operator::OrLike {
-            values[0] = wildcard_pattern(&values[0]);
-        }
-        let (column, operation) = match &field.target {
-            Target::Metadata { key } => {
-                if op == Operator::Contain {
-                    values[0] = contains_pattern(&values[0]);
-                }
-                if !self.any {
-                    self.required_sources.insert(field.group.clone());
-                }
-                values.splice(..0, [field.group.clone(), key.clone()]);
-                let predicate = Predicate::lookup(field.kind, op)?;
-                let packed = pack(&values);
-                self.attributes.extend(predicate.attribute(values));
-                values = packed;
-                ("attribute", predicate.name.into())
-            }
-            Target::Tags if !matches!(arity, Arity::None) => {
-                if matches!(arity, Arity::List) {
-                    values = pack(&values);
-                }
-                (field.name.as_str(), format!("tag_{}", op.short_name()))
-            }
-            _ => (field.name.as_str(), op.short_name().into()),
-        };
-        let key = format!("f{index}.{column}");
-        self.entries.push((format!("{key}-op"), operation));
-        self.entries
-            .extend(values.into_iter().map(|value| (key.clone(), value)));
-        Ok(())
-    }
-}
-
-fn pack(values: &[String]) -> Vec<String> {
-    vec![serde_json::to_string(values).expect("strings serialize")]
-}
-
-fn push_literal(pattern: &mut String, ch: char) {
-    if matches!(ch, '%' | '_' | '\\') {
-        pattern.push('\\');
-    }
-    pattern.push(ch);
-}
-
-fn contains_pattern(input: &str) -> String {
-    let mut pattern = String::from("%");
-    for ch in input.chars() {
-        push_literal(&mut pattern, ch);
-    }
-    pattern.push('%');
-    pattern
-}
-
-fn wildcard_pattern(input: &str) -> String {
-    let mut pattern = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '*' => pattern.push('%'),
-            '?' => pattern.push('_'),
-            '\\' => {
-                let escaped = chars.next_if(|next| matches!(next, '*' | '?' | '\\'));
-                push_literal(&mut pattern, escaped.unwrap_or('\\'));
-            }
-            _ => push_literal(&mut pattern, ch),
+        if !self.predicates.is_empty() {
+            sql.push(")");
         }
     }
-    pattern
+}
+
+impl Links {
+    pub const fn new(table: &'static str) -> Self {
+        Self(table)
+    }
+}
+
+impl Default for Links {
+    fn default() -> Self {
+        Self("(SELECT NULL AS reference, NULL::text[] AS sources WHERE FALSE)")
+    }
 }
 
 #[cfg(test)]
@@ -226,24 +252,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn contains_is_literal_and_only_matches_interprets_wildcards() {
-        assert_eq!(wildcard_pattern(r"id_*\?100%?\*"), r"id\_%?100\%_*");
-        assert_eq!(wildcard_pattern("a\\b\\"), r"a\\b\\");
-        assert_eq!(wildcard_pattern(r"a\\*?"), r"a\\%_");
-        assert_eq!(contains_pattern(r"id_*\?100%"), r"%id\_*\\?100\%%");
-    }
-
-    #[test]
     fn filters_only_accept_the_advertised_fields_types_and_arity() {
-        let mut fields = crate::storage::native_search::fields(&[], &[]);
-        fields.push(Field::metadata("co.example".into(), "year".into(), true));
+        let mut fields = fields(&["co.example".into()], &[]);
+        fields.push(Field::metadata("co.example".into(), 1, "year", true));
         for (field, op, values) in [
             ("size", "eq", vec!["100"]),
+            ("title", "like", vec!["a"]),
             ("title", "ol", vec!["a", "b"]),
             ("title", "il", vec![]),
             ("title", "il", vec!["a"; 101]),
             ("title", "ct", vec!["a\0"]),
-            ("medium", "eq", vec!["unknown"]),
+            ("year", "eq", vec!["20.5"]),
+            ("year", "ct", vec!["20"]),
+            ("mapped", "ct", vec!["example"]),
             ("co.example.year", "ct", vec!["2000"]),
             ("co.example.year", "bt", vec!["10", "bad"]),
             ("co.example.year", "il", vec!["1e300000"]),

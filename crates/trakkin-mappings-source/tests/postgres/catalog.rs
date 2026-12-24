@@ -1,234 +1,393 @@
-use std::collections::BTreeMap;
-
-use serde_json::json;
+use serde_json::{Value, json};
 use trakkin_mappings_source::{
     Mode, SyncOptions,
+    projection::{Outline, coords},
     storage::{
-        Update,
         catalog::Catalog,
-        filters::Filters,
-        native_search::{self, NativeSearch},
+        filters::{self, Field, Filters, Links},
+        search::Search,
+        with_observations,
     },
-    testing::{filter_query, publish},
+    testing::{Database, filter_query, fixture, publish_source},
 };
 
-use super::{Fixture, commit, database, inspection_connection, reopen};
+use super::{Fixture, database, reopen};
+
+fn catalog(sources: &[(&str, &[(&str, Value)])]) -> (Database, tokio::runtime::Runtime, Catalog) {
+    fixture::install();
+    let database = Database::start();
+    let url = database.url.as_str();
+    for (source, records) in sources {
+        let records = records
+            .iter()
+            .map(|(key, payload)| (*key, payload.clone(), json!({})))
+            .collect::<Vec<_>>();
+        publish_source(url, source, &["item", "part"], &records);
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let catalog = Catalog::new(runtime.block_on(sqlx::PgPool::connect(url)).unwrap());
+    (database, runtime, catalog)
+}
+
+async fn ids(catalog: &Catalog, search: &Search<'_>, size: u32) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut after = None;
+    loop {
+        let page = catalog.search(search, after, size).await.unwrap();
+        ids.extend(page.entries.iter().map(|entry| {
+            let reference = entry.reference.as_str();
+            reference.rsplit_once('/').unwrap().1.to_owned()
+        }));
+        after = page.next;
+        if after.is_none() {
+            return ids;
+        }
+    }
+}
 
 #[test]
-fn catalog_reads_all_published_sources_without_local_adapters() {
-    let (db, source, mut writer) = database("catalog");
-    let (runtime, mut connection) = inspection_connection(&db);
-    let pool = runtime
-        .block_on(sqlx::PgPool::connect(db.url.as_str()))
-        .unwrap();
-    let catalog = Catalog::new(pool);
-    assert!(runtime.block_on(catalog.search("", 10)).unwrap().is_empty());
-
-    writer.begin().unwrap();
-    publish(
-        &mut writer,
+fn searches_rank_titles_before_words_and_mapped_entries_before_others() {
+    let film = |id: u32, title: &str, date: &str| json!({"id":id,"kind":"film","title":title,"first_date":date});
+    let (_database, runtime, catalog) = catalog(&[(
+        "example.left",
         &[
-            ("media:1", json!({}), json!({})),
-            ("episode:2", json!({}), json!({"parent":"media:1"})),
+            ("item:1", film(1, "The Blue Sky", "2025-01-01")),
+            ("item:2", film(2, "Blue Sky Returns", "2020-01-01")),
+            ("item:3", film(3, "Blue: Sky", "2001-01-01")),
+            ("item:4", film(4, "Blue Sky", "1999-01-01")),
+            ("item:5", film(5, "Blue Skies", "2021-01-01")),
+            ("item:6", film(6, "Sky", "2021-01-01")),
+            (
+                "item:7",
+                json!({"id":7,"kind":"film","title":"Aoi Sora","native_title":"\u{9752}\u{3044}\u{7a7a}"}),
+            ),
         ],
-    );
-    writer
-        .remember_parent_hints(&[
-            ("episode:2".into(), "media:other".into()),
-            ("episode:3".into(), "media:1".into()),
-        ])
-        .unwrap();
-    writer.finish().unwrap();
-    let mut other = reopen(&db, "test.other", &["media"]);
-    other.begin().unwrap();
-    publish(&mut other, &[("media:1", json!({}), json!({}))]);
-    other.finish().unwrap();
-
+    )]);
     runtime.block_on(async {
-        sqlx::query(
-            "WITH empty_set AS (
-                 INSERT INTO ingestion.field_sets (field_types)
-                 VALUES ('{}') RETURNING id
-             )
-
-             INSERT INTO ingestion.projections (
-                 source, key, revision, document, state,
-                 search_terms, field_set_id
-             )
-             SELECT
-                 source,
-                 key,
-                 revision,
-                 convert_to(json_build_object(
-                     'reference', ingestion.native_reference(source, key),
-                     'revision', revision,
-                     'state', 'present'
-                 )::text, 'UTF8') AS document,
-                 'present' AS state,
-                 strip(to_tsvector('simple', 'blue sky')) AS search_terms,
-                 (SELECT id FROM empty_set) AS field_set_id
-             FROM ingestion.records",
-        )
-        .execute(&mut connection)
-        .await
-        .unwrap();
-        assert_eq!(
-            catalog.sources().await.unwrap(),
-            ["test.catalog", "test.other"]
-        );
-        let stats = catalog.source_stats().await.unwrap();
-        assert_eq!(stats["test.catalog"].items, 2);
-        assert_eq!(stats["test.other"].items, 1);
-        assert!(!stats["test.catalog"].published);
-        assert_eq!(catalog.search("sky", 10).await.unwrap().len(), 3);
-        assert_eq!(catalog.search("Bl sk", 10).await.unwrap().len(), 3);
-        assert!(catalog.search("sky blues", 10).await.unwrap().is_empty());
-        sqlx::query(r#"
-WITH media_set AS (
-    INSERT INTO ingestion.field_sets (field_types)
-    VALUES (ingestion.field_types('{"format":"TV_100%", "episodes":12}'))
-    RETURNING id
-)
-
-UPDATE ingestion.projections SET field_set_id = (SELECT id FROM media_set)
-WHERE domain = 'media'
-"#)
-            .execute(&mut connection).await.unwrap();
-        sqlx::query(r#"
-WITH names AS (
-    INSERT INTO ingestion.field_names (source, name)
-    SELECT source, name FROM ingestion.sources
-    CROSS JOIN (VALUES ('format'), ('episodes')) f (name)
-    RETURNING *
-)
-
-INSERT INTO ingestion.field_values (projection_id, field_id, content, amount)
-SELECT
-    p.projection_id,
-    f.field_id,
-    CASE WHEN f.name = 'format' THEN 'TV_100%' END AS content,
-    CASE WHEN f.name = 'episodes' THEN 12 END AS amount
-FROM ingestion.native_projection p JOIN names f USING (source)
-WHERE p.domain = 'media'
-"#).execute(&mut connection).await.unwrap();
-        let observed = catalog.observed_fields().await.unwrap();
-        assert_eq!(observed.domains, ["episode", "media"]);
-        let mut fields = native_search::fields(&catalog.sources().await.unwrap(), &observed.domains);
-        fields.extend(observed.metadata);
-        assert!(fields.iter().any(|field| field.name == "test.catalog.episodes" && field.group == "test.catalog"));
-        for (field, op, values, expected) in [
-            ("reference", "ol", vec!["test.catalog://*/?"], 2),
-            ("domain", "il", vec!["media", "episode"], 3),
-            ("id", "eq", vec!["1"], 2),
-            ("test.catalog.format", "eq", vec!["tv_100%"], 1),
-            ("test.catalog.format", "nl", vec![], 1),
-            ("test.catalog.format", "ct", vec!["_100%"], 1),
-            ("test.catalog.format", "ol", vec!["tv_1??%"], 1),
-            ("test.catalog.format", "il", vec!["movie", "tv_100%"], 1),
-            ("test.catalog.format", "ni", vec!["movie"], 1),
-            ("test.catalog.episodes", "eq", vec!["12.0"], 1),
-            ("test.catalog.episodes", "ge", vec!["13"], 0),
-            ("test.catalog.episodes", "bt", vec!["9", "12"], 1),
-            ("test.catalog.episodes", "il", vec!["10", "12"], 1),
-            ("test.catalog.episodes", "ni", vec!["10", "12"], 0),
-        ] {
-            let raw = filter_query("all", &[(field, op, &values)]);
-            let query = NativeSearch::plain("sky").with_filters(Filters::parse(&raw, &fields).unwrap());
-            let page = catalog.search_page(&query, None, 10).await.unwrap();
-            assert_eq!(page.records.len(), expected, "{raw}");
+        let mut search = Search {
+            term: "blue sky",
+            ..Default::default()
+        };
+        for size in [1, 2, 10] {
+            assert_eq!(ids(&catalog, &search, size).await, ["3", "4", "2", "1"]);
         }
-        let raw = filter_query("all", &[
-            ("domain", "eq", &["media"]),
-            ("test.catalog.format", "eq", &["tv_100%"]),
-            ("test.catalog.episodes", "ge", &["12"]),
-        ]);
-        let query = NativeSearch::plain("sky").with_filters(Filters::parse(&raw, &fields).unwrap());
-        let page = catalog.search_page(&query, None, 10).await.unwrap();
-        assert_eq!(page.records.len(), 1);
-        assert_eq!(page.records[0].reference.as_str(), "test.catalog://media/1");
-        let raw = filter_query("any", &[
-            ("test.catalog.episodes", "nn", &[]),
-            ("test.other.episodes", "nn", &[]),
-        ]);
-        let query = NativeSearch::plain("").with_filters(Filters::parse(&raw, &fields).unwrap());
-        let first = catalog.search_page(&query, None, 1).await.unwrap();
-        let next = catalog.search_page(&query, Some(first.next.as_ref().unwrap()), 1).await.unwrap();
-        assert_ne!(first.records[0].reference, next.records[0].reference);
-        assert!(next.next.is_none());
-        let parent = "test.catalog://media/1".parse().unwrap();
-        let entry = catalog.inspect(&parent).await.unwrap();
-        assert_eq!(entry.state, "Present");
-        assert_eq!(entry.metadata, [("episodes".into(), "12".into()), ("format".into(), "TV_100%".into())]);
-        assert_eq!(entry.document.unwrap().reference, parent);
-        let children = catalog.children(&parent, 10).await.unwrap();
-        assert_eq!(children, ["test.catalog://episode/2".parse().unwrap()]);
-        let other = "test.catalog://media/other".parse().unwrap();
-        assert!(catalog.children(&other, 10).await.unwrap().is_empty());
-        let query = NativeSearch::plain("sky").in_namespace(&source);
-        let page = catalog.search_page(&query, None, 10).await.unwrap();
-        assert_eq!(page.records.len(), 2);
-        assert!(
-            page.records
-                .iter()
-                .all(|doc| doc.reference.namespace() == source)
+        assert_eq!(
+            catalog.search(&search, None, 1).await.unwrap().total,
+            Some(4)
         );
-        let (reference, native_id): (String, String) = sqlx::query_as(
-            "UPDATE ingestion.native_projection SET key = 'media:region:42'
-             WHERE source = 'test.other' RETURNING reference, native_id",
-        )
-        .fetch_one(&mut connection).await.unwrap();
-        assert_eq!(reference, "test.other://media/region:42");
-        assert_eq!(native_id, "region:42");
+        search.links = Links::new(
+            "(SELECT 'example.left://item/4' AS reference, ARRAY['example.right'] AS sources)",
+        );
+        assert_eq!(ids(&catalog, &search, 10).await, ["4", "3", "2", "1"]);
+        for (term, expected) in [
+            ("BL sk", vec!["5", "2", "1", "3", "4"]),
+            ("sky blues", vec![]),
+            ("\u{9752}\u{3044}", vec!["7"]),
+            ("4", vec!["4"]),
+            ("example.left://item/6", vec!["6"]),
+            ("example.right://item/6", vec![]),
+            ("...", vec![]),
+        ] {
+            let search = Search {
+                term,
+                ..Default::default()
+            };
+            let mut found = ids(&catalog, &search, 10).await;
+            if term == "BL sk" {
+                found.sort_by_key(|id| expected.iter().position(|other| other == id));
+            }
+            assert_eq!(found, expected, "{term}");
+        }
     });
-    writer.begin().unwrap();
-    commit(
-        &mut writer,
-        BTreeMap::from([
-            (
-                "media:1".into(),
-                Update::record(&json!({"updated":true}), json!({})).unwrap(),
-            ),
-            (
-                "episode:2".into(),
-                Update::deletion(&json!({}), json!({})).unwrap(),
-            ),
-        ]),
-    )
-    .unwrap();
-    writer.finish().unwrap();
-    let stats = runtime.block_on(catalog.source_stats()).unwrap();
-    assert_eq!(stats["test.catalog"].items, 1);
-    assert_eq!(stats["test.other"].items, 1);
-    let observed = runtime.block_on(catalog.observed_fields()).unwrap();
-    assert!(observed.domains.is_empty());
-    assert!(observed.metadata.is_empty());
+}
 
-    writer.begin().unwrap();
-    commit(
-        &mut writer,
-        BTreeMap::from([
+#[test]
+fn listings_start_with_the_newest_release_and_end_with_undated_entries() {
+    let film = |id: u32, date: Option<&str>| json!({"id":id,"kind":"film","first_date":date});
+    let (_database, runtime, catalog) = catalog(&[
+        (
+            "example.left",
+            &[
+                ("item:1", film(1, None)),
+                ("item:2", film(2, Some("2001-01-01"))),
+                ("item:3", film(3, Some("9001-01-01"))),
+                ("item:4", film(4, Some("2020-01-01"))),
+            ],
+        ),
+        (
+            "example.right",
+            &[
+                ("item:5", film(5, Some("9000-01-01"))),
+                ("item:6", film(6, Some("2020-01-01"))),
+                ("item:7", film(7, None)),
+                ("part:8", json!({"id":8,"kind":"part"})),
+            ],
+        ),
+    ]);
+    runtime.block_on(async {
+        let search = Search::default();
+        for size in [1, 3, 10] {
+            assert_eq!(
+                ids(&catalog, &search, size).await,
+                ["6", "4", "2", "5", "3", "7", "1"]
+            );
+        }
+        let counts = catalog.entry_counts().await.unwrap();
+        assert_eq!(counts["example.left"]["Film"], 4);
+        assert_eq!(counts["example.right"].len(), 1);
+    });
+}
+
+#[test]
+fn filters_apply_to_listings_and_searches_alike() {
+    let (_database, runtime, catalog) = catalog(&[
+        (
+            "example.left",
+            &[
+                (
+                    "item:1",
+                    json!({"id":1,"kind":"show","title":"Blue Sky","format":"TV_100%","episodes":12,"first_date":"2020-04-01"}),
+                ),
+                (
+                    "item:2",
+                    json!({"id":2,"kind":"film","title":"Blue Sea","format":"Movie","first_date":"2019-12-31"}),
+                ),
+                (
+                    "item:3",
+                    json!({"id":3,"kind":"film","native_title":"Blue"}),
+                ),
+            ],
+        ),
+        (
+            "example.right",
+            &[(
+                "item:4",
+                json!({"id":4,"kind":"show","title":"Blue","episodes":24,"first_date":"2021-01-01"}),
+            )],
+        ),
+    ]);
+    runtime.block_on(async {
+        let sources = catalog.sources().await.unwrap();
+        assert_eq!(sources, ["example.left", "example.right"]);
+        let observed = catalog.observed_fields().await.unwrap();
+        assert_eq!(observed.types, ["Film", "Show"]);
+        let mut fields = filters::fields(&sources, &observed.types);
+        fields.extend(observed.metadata);
+        let offers = |fields: &[Field], name: &str| fields.iter().any(|field| field.name == name);
+        assert!(offers(&fields, "example.right.episode_count"));
+        assert!(!offers(&fields, "example.right.format"));
+        let links = Links::new(
+            "(SELECT * FROM (VALUES
+                 ('example.left://item/1', ARRAY['example.right']),
+                 ('example.right://item/4', ARRAY['example.left'])
+             ) AS links (reference, sources))",
+        );
+        for (mode, chips, expected) in [
+            ("all", vec![("title", "eq", vec!["blue sky"])], vec!["1"]),
             (
-                "media:1".into(),
-                Update {
-                    content: None,
-                    metadata: json!({"seen": true}),
-                },
+                "all",
+                vec![("title", "ne", vec!["blue sky"])],
+                vec!["4", "2", "3"],
+            ),
+            ("all", vec![("title", "ct", vec!["E S"])], vec!["1", "2"]),
+            ("all", vec![("title", "ol", vec!["*se?"])], vec!["2"]),
+            ("all", vec![("type", "eq", vec!["Show"])], vec!["4", "1"]),
+            ("all", vec![("type", "ni", vec!["Show"])], vec!["2", "3"]),
+            ("all", vec![("year", "eq", vec!["2020"])], vec!["1"]),
+            (
+                "all",
+                vec![("year", "il", vec!["2019", "2021"])],
+                vec!["4", "2"],
             ),
             (
-                "episode:2".into(),
-                Update::record(&json!({}), json!({})).unwrap(),
+                "all",
+                vec![("year", "bt", vec!["2019", "2020"])],
+                vec!["1", "2"],
+            ),
+            ("all", vec![("year", "ge", vec!["2020"])], vec!["4", "1"]),
+            (
+                "all",
+                vec![("year", "ne", vec!["2020"])],
+                vec!["4", "2", "3"],
+            ),
+            ("all", vec![("year", "nl", vec![])], vec!["3"]),
+            (
+                "all",
+                vec![("source", "ne", vec!["example.left"])],
+                vec!["4"],
             ),
             (
-                "media:3".into(),
-                Update::deletion(&json!({}), json!({})).unwrap(),
+                "all",
+                vec![("mapped", "eq", vec!["example.right"])],
+                vec!["1"],
             ),
-        ]),
-    )
+            (
+                "all",
+                vec![("mapped", "ne", vec!["example.right"])],
+                vec!["4", "2", "3"],
+            ),
+            ("all", vec![("mapped", "nn", vec![])], vec!["4", "1"]),
+            ("all", vec![("mapped", "nl", vec![])], vec!["2", "3"]),
+            ("all", vec![("id", "il", vec!["1", "4"])], vec!["4", "1"]),
+            (
+                "all",
+                vec![("reference", "ol", vec!["example.left://*/?"])],
+                vec!["1", "2", "3"],
+            ),
+            (
+                "all",
+                vec![("example.left.format", "eq", vec!["tv_100%"])],
+                vec!["1"],
+            ),
+            (
+                "all",
+                vec![("example.left.format", "ct", vec!["_100%"])],
+                vec!["1"],
+            ),
+            (
+                "all",
+                vec![("example.left.format", "ol", vec!["tv_1??%"])],
+                vec!["1"],
+            ),
+            (
+                "all",
+                vec![("example.left.format", "ni", vec!["movie"])],
+                vec!["1"],
+            ),
+            (
+                "all",
+                vec![("example.left.format", "nl", vec![])],
+                vec!["3"],
+            ),
+            (
+                "all",
+                vec![("example.left.episode_count", "eq", vec!["12.0"])],
+                vec!["1"],
+            ),
+            (
+                "all",
+                vec![("example.left.episode_count", "bt", vec!["9", "12"])],
+                vec!["1"],
+            ),
+            (
+                "all",
+                vec![("example.left.episode_count", "ge", vec!["13"])],
+                vec![],
+            ),
+            (
+                "all",
+                vec![
+                    ("type", "eq", vec!["Show"]),
+                    ("example.left.format", "eq", vec!["tv_100%"]),
+                    ("example.left.episode_count", "ge", vec!["12"]),
+                ],
+                vec!["1"],
+            ),
+            (
+                "any",
+                vec![
+                    ("example.left.format", "eq", vec!["movie"]),
+                    ("example.right.episode_count", "nn", vec![]),
+                    ("title", "eq", vec!["nothing"]),
+                ],
+                vec!["4", "2"],
+            ),
+        ] {
+            let chips = chips
+                .iter()
+                .map(|(field, op, values)| (*field, *op, values.as_slice()))
+                .collect::<Vec<_>>();
+            let raw = filter_query(mode, &chips);
+            let mut search = Search {
+                term: "",
+                filters: Filters::parse(&raw, &fields).unwrap(),
+                links,
+            };
+            for size in [1, 10] {
+                assert_eq!(ids(&catalog, &search, size).await, expected, "{raw}");
+            }
+            search.term = "blue";
+            let mut found = ids(&catalog, &search, 1).await;
+            found.sort_by_key(|id| expected.iter().position(|other| other == id));
+            assert_eq!(found, expected, "{raw}");
+        }
+        let any = filter_query(
+            "any",
+            &[("title", "eq", &["blue sky"]), ("id", "il", &["2", "4"])],
+        );
+        let filters = Filters::parse(&any, &fields).unwrap();
+        let left = || filters.clone().from_source("example.left".into());
+        for (filters, expected) in [
+            (filters.clone(), vec!["4", "1", "2"]),
+            (left(), vec!["1", "2"]),
+            (left().unmapped(None), vec!["2"]),
+            (left().unmapped(Some("example.right".into())), vec!["2"]),
+            (
+                left().unmapped(Some("example.other".into())),
+                vec!["1", "2"],
+            ),
+        ] {
+            let search = Search {
+                filters,
+                links,
+                ..Default::default()
+            };
+            assert_eq!(ids(&catalog, &search, 10).await, expected);
+        }
+    });
+}
+
+#[test]
+fn outlines_nest_parts_and_make_room_for_positions_the_source_lacks() {
+    let (database, ..) = catalog(&[(
+        "example.left",
+        &[
+            (
+                "item:1",
+                json!({"id":1,"kind":"series","title":"Sky","parts":[2, 3]}),
+            ),
+            (
+                "part:2",
+                json!({"id":2,"kind":"part","number":0,"episodes":[{"id":4,"number":1}]}),
+            ),
+            (
+                "part:3",
+                json!({"id":3,"kind":"part","number":1,"episodes":[
+                    {"id":5,"number":10,"title":"Last"}, {"id":6,"number":2,"title":"First"}]}),
+            ),
+        ],
+    )]);
+    let reference = "example.left://item/1".parse().unwrap();
+    let mut outline = with_observations(database.url.as_str(), |reader| {
+        Outline::read(reader, &reference, None)
+    })
     .unwrap();
-    writer.finish().unwrap();
-    let stats = runtime.block_on(catalog.source_stats()).unwrap();
-    assert_eq!(stats["test.catalog"].items, 2);
-    assert_eq!(stats["test.other"].items, 1);
+    assert!(!outline.incomplete);
+    assert_eq!(outline.view, coords(&[("order", "official".into())]));
+    let path = |season: &str, episode: &str| {
+        vec![
+            ("season".parse().unwrap(), season.to_owned()),
+            ("episode".parse().unwrap(), episode.to_owned()),
+        ]
+    };
+    assert!(outline.find(&path("2", "1")).is_none());
+    let added = outline.insert(&path("2", "1"));
+    assert_eq!(outline.insert(&path("2", "1")), added);
+    outline.sort();
+    let values = |parts: &[usize]| {
+        parts
+            .iter()
+            .map(|&part| outline.parts[part].value.as_str())
+            .collect::<Vec<_>>()
+    };
+    let roots = outline.roots();
+    assert_eq!(values(&roots), ["1", "2", "0"]);
+    let season = &outline.parts[roots[0]];
+    assert_eq!(values(&season.parts), ["2", "10"]);
+    assert_eq!(outline.parts[season.parts[0]].details.titles, ["First"]);
 }
 
 #[test]

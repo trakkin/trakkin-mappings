@@ -58,7 +58,6 @@ fn all_six_types_are_addressable_but_only_regular_episodes_drive_matching() {
             assert_eq!(reference.as_str(), format!("net.anidb://episode/{eid}"));
             let raw = store.get(&format!("episode:{eid}"))?.unwrap();
             let obs = Observation::project(reference, &raw)?;
-            assert_eq!(obs.parent.as_ref(), Some(&parent));
             assert_eq!(
                 obs.source_url.unwrap(),
                 format!("https://anidb.net/episode/{eid}")

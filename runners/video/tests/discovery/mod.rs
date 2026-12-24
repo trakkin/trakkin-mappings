@@ -10,6 +10,7 @@ use std::path::Path;
 
 use serde_json::json;
 use trakkin_mappings_corpus::testing::Repository;
+use trakkin_mappings_discovery::proposals::{Proposal, Queue, Store};
 use trakkin_mappings_source::testing::publish_source;
 
 use crate::RUNNER;
@@ -26,6 +27,14 @@ fn runtime() -> tokio::runtime::Runtime {
 
 fn rules() -> &'static Path {
     Path::new(RUNNER.directory)
+}
+
+async fn suggestions(store: &Store, revision: &str, queue: &Queue<'_>) -> Vec<Proposal> {
+    let page = store.pairs(revision, queue, 0, 100).await.unwrap().unwrap();
+    page.pairs
+        .into_iter()
+        .flat_map(|pair| pair.proposals)
+        .collect()
 }
 
 fn initialize_collection(fixture: &Repository) -> String {

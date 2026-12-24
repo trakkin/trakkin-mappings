@@ -9,6 +9,7 @@ use trakkin_mappings_corpus::{Commit, Corpus, Edit, Location, Patch, Snapshot, c
 use trakkin_mappings_index::{Error, Index, Projection};
 use trakkin_mappings_language::Digest;
 use trakkin_mappings_maintenance::Job;
+use trakkin_mappings_source::storage;
 
 use super::{
     database_url,
@@ -372,6 +373,7 @@ pub(super) fn index(
         let pool = sqlx::PgPool::connect(url).await?;
         Index::install(&pool).await?;
         Changelog::install(&pool).await?;
+        storage::install(&pool).await?;
         let index = Index::new(pool.clone());
         let coordinator = match index.try_coordinate().await? {
             Some(coordinator) => coordinator,
@@ -394,6 +396,8 @@ pub(super) fn index(
         if let Err(error) = runtime.block_on(changelog.record_mappings(&history, revision)) {
             eprintln!("Could not update the changelog: {error:#}");
         }
+        progress.set("Counting coverage");
+        runtime.block_on(index.count_coverage())?;
     }
     Ok(json!({
         "corpus": status.location.to_string(),

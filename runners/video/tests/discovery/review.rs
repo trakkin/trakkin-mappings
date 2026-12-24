@@ -2,13 +2,13 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::testing::Repository;
-use trakkin_mappings_discovery::proposals::{Filter, Store};
+use trakkin_mappings_discovery::proposals::{Queue, Store};
 use trakkin_mappings_source::{
     storage::PostgresStore,
     testing::{Database, publish},
 };
 
-use super::{SHARD, initialize_collection, publish_catalogs, server::ReviewServer};
+use super::{SHARD, initialize_collection, publish_catalogs, server::ReviewServer, suggestions};
 use crate::RUNNER;
 
 async fn grant_admin(pool: &sqlx::PgPool) {
@@ -94,8 +94,8 @@ fn maintenance_requires_an_admin_and_the_ui_stays_responsive_while_sync_waits() 
 fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
     with_suggestions(false, async |web, pool| {
         grant_admin(&pool).await;
-        let previous = web.page("/contribute", &[]).await;
-        assert!(!previous["selectable"].as_array().unwrap().is_empty());
+        let previous = web.page("/suggestions", &[]).await;
+        assert_ne!(previous["pairs"], json!([]));
         let mut lock = pool.begin().await.unwrap();
         sqlx::query("LOCK TABLE discovery.identifier_pair IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *lock)
@@ -127,8 +127,8 @@ fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
         web.cancel_job(id).await;
         assert!(!waiting().await);
         lock.rollback().await.unwrap();
-        let current = web.page("/contribute", &[]).await;
-        assert_eq!(current["selectable"], previous["selectable"]);
+        let current = web.page("/suggestions", &[]).await;
+        assert_eq!(current["pairs"], previous["pairs"]);
         let retry = web.manage_job(run).await.json::<Value>().await.unwrap();
         web.wait_for_job(&retry["id"], "succeeded").await;
     });
@@ -137,38 +137,44 @@ fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
 #[test]
 fn review_checks_every_selected_version_before_saving_the_draft() {
     with_suggestions(false, async |web, pool| {
-        let page = web.page("/contribute", &[]).await;
-        assert_eq!(page["selectable"], json!([]));
-        let first = &page["rows"][0]["key"];
-        let second = &page["rows"][1]["key"];
-        let accept = async |versions| web.accept(versions).await.status();
-        assert_eq!(accept(json!([first, second])).await, 403);
+        let page = web.page("/suggestions", &[]).await;
+        let pairs = page["pairs"].as_array().unwrap();
+        let versions = |pairs: &[Value]| {
+            json!(
+                pairs
+                    .iter()
+                    .flat_map(|pair| pair["proposals"].as_array().unwrap())
+                    .collect::<Vec<_>>()
+            )
+        };
+        let first = versions(&pairs[..1]);
+        let two = versions(&pairs[..2]);
+        let decide =
+            async |action, proposals: &Value| web.decide(action, proposals.clone()).await.status();
+        assert_eq!(decide("accept", &two).await, 403);
         grant_admin(&pool).await;
         assert_eq!(web.page("/admin/jobs", &[]).await["auto_publish"], false);
-        assert_eq!(accept(json!([first, first])).await, 409);
+        assert_eq!(decide("accept", &json!([first[0], first[0]])).await, 409);
         let retired = format!("sha256:{}", "0".repeat(64));
-        assert_eq!(accept(json!([first, retired])).await, 409);
-        assert_eq!(accept(json!([first, second])).await, 204);
-        assert_eq!(accept(json!([first, second])).await, 409);
+        assert_eq!(decide("accept", &json!([first[0], retired])).await, 409);
+        assert_eq!(decide("accept", &two).await, 204);
+        assert_eq!(decide("accept", &two).await, 409);
+        let staged = two.as_array().unwrap().len();
         let draft = web.page("/changes", &[]).await;
-        assert_eq!(draft["drafts"].as_array().unwrap().len(), 2);
+        assert_eq!(draft["drafts"].as_array().unwrap().len(), staged);
         assert_eq!(draft["version"], 1);
-        let remaining = web.page("/contribute", &[("limit", "2")]).await;
-        assert_eq!(remaining["capacity"], 98);
-        assert_eq!(remaining["rows"][0]["key"], page["rows"][2]["key"]);
-        assert_eq!(remaining["rows"].as_array().unwrap().len(), 2);
-        sqlx::query("INSERT INTO mappings_web.dismissal (account, proposal) VALUES (7, $1)")
-            .bind(remaining["rows"][0]["key"].as_str().unwrap())
-            .execute(&pool)
-            .await
-            .unwrap();
-        let pending = web.page("/contribute", &[("limit", "1")]).await;
-        assert_eq!(pending["rows"][0]["key"], remaining["rows"][1]["key"]);
+        let remaining = web.page("/suggestions", &[("limit", "1")]).await;
+        assert_eq!(remaining["capacity"], 100 - staged);
+        assert_eq!(remaining["total"], pairs.len() - 2);
+        assert_eq!(remaining["pairs"], json!([pairs[2]]));
+        assert_eq!(decide("dismiss", &versions(&pairs[2..3])).await, 204);
+        let pending = web.page("/suggestions", &[("limit", "1")]).await;
+        assert_eq!(pending["pairs"], json!([pairs[3]]));
     });
 }
 
 #[test]
-fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
+fn review_waits_for_pending_acquisitions_of_dependencies() {
     with_suggestions(false, async |web, pool| {
         grant_admin(&pool).await;
         sqlx::query(
@@ -178,7 +184,7 @@ fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
                      'reference', p.reference, 'revision', p.revision
                  ))
              FROM ingestion.native_projection p
-             WHERE p.reference = 'org.themoviedb://season/5'",
+             WHERE p.reference = 'org.themoviedb://tv/4'",
         )
         .execute(&pool)
         .await
@@ -191,17 +197,16 @@ fn review_checks_pending_acquisitions_for_dependencies_and_their_parents() {
         .execute(&pool)
         .await
         .unwrap();
-        for (root, blocked) in [("tv:4", true), ("season:5", true), ("tv:5", false)] {
+        for (root, blocked) in [("tv:4", true), ("tv:5", false)] {
             sqlx::query("UPDATE ingestion.acquisitions SET root = $1")
                 .bind(root)
                 .execute(&pool)
                 .await
                 .unwrap();
-            let page = web.page("/contribute", &[]).await;
-            let rows = page["rows"].as_array().unwrap();
-            assert!(!rows.is_empty());
-            let selectable = page["selectable"].as_array().unwrap();
-            assert_eq!(selectable.len(), if blocked { 0 } else { rows.len() });
+            let page = web.page("/suggestions", &[]).await;
+            let pairs = page["pairs"].as_array().unwrap();
+            assert!(!pairs.is_empty());
+            assert!(pairs.iter().all(|pair| pair["current"] == !blocked));
         }
     });
 }
@@ -217,8 +222,8 @@ fn auto_publish_hides_previously_staged_eligible_suggestions() {
         .unwrap();
         grant_admin(&pool).await;
         assert_eq!(web.page("/admin/jobs", &[]).await["auto_publish"], true);
-        let manual = web.page("/contribute", &[]).await;
-        assert_eq!(manual["rows"], json!([]));
+        let manual = web.page("/suggestions", &[]).await;
+        assert_eq!(manual["pairs"], json!([]));
         assert!(
             manual["search_hints"]["fields"]
                 .as_array()
@@ -226,7 +231,8 @@ fn auto_publish_hides_previously_staged_eligible_suggestions() {
                 .iter()
                 .all(|field| field["name"] != "tier")
         );
-        assert_eq!(web.accept(json!([version])).await.status(), 409);
+        let accepted = web.decide("accept", json!([version])).await;
+        assert_eq!(accepted.status(), 409);
     });
 }
 
@@ -250,17 +256,8 @@ fn review_queue_survives_unrelated_commits_and_retires_changed_evidence() {
             fixture.root().to_str().unwrap(),
         ])
     };
-    let sources = RUNNER
-        .sources
-        .iter()
-        .map(|source| source.namespace.to_owned())
-        .collect::<Vec<_>>();
-    let proposals = |revision: &str| {
-        runtime
-            .block_on(store.list(revision, Filter::default(), &sources, 100))
-            .unwrap()
-            .unwrap()
-    };
+    let proposals =
+        |revision: &str| runtime.block_on(suggestions(&store, revision, &Queue::default()));
 
     index();
     cli(&["discovery", "propose"]);

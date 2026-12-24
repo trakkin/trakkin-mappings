@@ -87,6 +87,23 @@ impl Projection for Fixture {
         Ok(())
     }
 
+    fn type_label(&self, kind: &str) -> &'static str {
+        match kind {
+            "film" => "Film",
+            "book" => "Book",
+            _ => "Show",
+        }
+    }
+
+    fn coordinate_name(&self, dimension: &str, value: &str) -> Option<&'static str> {
+        Some(match (dimension, value) {
+            ("season", "0") => "Specials",
+            ("order", "official") => "Official order",
+            ("order", "absolute") => "Absolute order",
+            _ => return None,
+        })
+    }
+
     fn media_class(&self, kind: &str) -> Option<MediaClass> {
         match kind {
             "film" | "show" | "series" | "programme" => "video".parse().ok(),
@@ -116,7 +133,7 @@ impl Projection for Fixture {
             match (kind, target) {
                 ("show", "episode") => (&[("episode", DimensionRole::Ordinal)], &[]),
                 ("book", "chapter") => (&[("chapter", DimensionRole::Ordinal)], &[]),
-                ("series", "episode") => (
+                ("item" | "series", "episode") => (
                     &[
                         ("order", DimensionRole::View),
                         ("season", DimensionRole::Segment),

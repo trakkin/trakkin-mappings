@@ -2,7 +2,7 @@ use trakkin_mappings_corpus::DISCOVERED;
 use trakkin_mappings_language::{
     Annotation, Argument, Identifier, NativeRef, Polarity, Record, Relation,
 };
-use trakkin_mappings_source::projection::Unit;
+use trakkin_mappings_source::projection::{Unit, capitalized};
 
 pub(crate) fn discovered(
     rule: &Identifier,
@@ -18,6 +18,27 @@ pub(crate) fn discovered(
             .collect(),
     };
     format!("{annotation}\n{left} {operator} {right}\n")
+}
+
+pub fn evidence(record: &Record) -> Vec<String> {
+    let mut words = record
+        .metadata()
+        .annotation(DISCOVERED)
+        .into_iter()
+        .flat_map(|annotation| &annotation.arguments)
+        .map(|argument| match argument {
+            Argument::Identifier(name) => name.as_str(),
+            Argument::Text(text) => text,
+        });
+    let mut evidence = Vec::new();
+    while let Some(word) = words.next() {
+        match word {
+            "structure" | "match" => {}
+            "identifier" => evidence.extend(words.next().map(|field| format!("Same ID: {field}"))),
+            _ => evidence.push(capitalized(word)),
+        }
+    }
+    evidence
 }
 
 pub(crate) fn quote(value: &str) -> String {
@@ -90,4 +111,19 @@ pub(crate) fn owned(record: &Record) -> bool {
     record.statement().operator.relation == Relation::Eq
         && record.statement().operator.polarity == Polarity::Assert
         && record.metadata().annotation(DISCOVERED).is_some()
+}
+
+#[test]
+fn evidence_reads_as_words() {
+    for (annotation, expected) in [
+        ("match title first_release", vec!["Title", "First release"]),
+        (
+            r#"structure identifier "com.imdb" numbering"#,
+            vec!["Same ID: com.imdb", "Numbering"],
+        ),
+    ] {
+        let text = format!("#[discovered {annotation}]\na://1 <=> b://1\n");
+        let record = trakkin_mappings_language::parse_record(&text, Default::default()).unwrap();
+        assert_eq!(evidence(&record), expected);
+    }
 }
