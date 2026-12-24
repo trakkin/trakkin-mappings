@@ -6,7 +6,7 @@ depends = ["//frontend:build"]
 run = "cargo build --locked --workspace --all-features"
 
 [tasks.check]
-depends = [":check:format", "//frontend:build"]
+depends = [":check:format"]
 run = "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -D unsafe-code"
 
 [tasks."check:format"]

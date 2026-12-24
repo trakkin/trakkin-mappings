@@ -3,7 +3,7 @@ depends = ["//frontend:build"]
 run = "cargo build --locked --workspace --all-features"
 
 [tasks.check]
-depends = [":check:format", "//frontend:build"]
+depends = [":check:format"]
 run = "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -D unsafe-code"
 
 [tasks."check:format"]
@@ -14,7 +14,7 @@ run = "cargo clean"
 
 [tasks."export:api"]
 description = "Export the mappings OpenAPI document without bundling the UI"
-run = "cargo run --locked --quiet --no-default-features -p trakkin-mappings-web --bin export_openapi -- ../target/openapi/mappings.openapi.json"
+run = "cargo run --locked --quiet -p trakkin-mappings-web --example export_openapi -- ../target/openapi/mappings.openapi.json"
 
 [tasks.fix]
 run = "cargo clippy --fix --locked --workspace --all-targets --all-features --allow-dirty"

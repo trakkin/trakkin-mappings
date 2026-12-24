@@ -56,7 +56,7 @@ trakkin-mappings-index = { path = "trakkin-mappings-index" }
 trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 trakkin-mappings-maintenance = { path = "trakkin-mappings-maintenance" }
 trakkin-mappings-source = { path = "trakkin-mappings-source" }
-trakkin-mappings-web = { path = "trakkin-mappings-web", default-features = false }
+trakkin-mappings-web = { path = "trakkin-mappings-web" }
 trakkin-web = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 unicode-normalization = "0.1.26"
 url = "2.5.9"

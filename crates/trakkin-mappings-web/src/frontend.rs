@@ -1,15 +1,16 @@
 use axum::{Router, extract::Request, routing::get};
-use rust_embed::Embed;
+use rust_embed::{Embed, EmbeddedFile};
 use trakkin_web::{Frontend, PublicUrl};
 
 use crate::state::WebState;
 
 #[derive(Embed)]
-#[folder = "../../frontend/build/"]
+#[folder = "../../frontend/"]
+#[include = "build/**"]
 struct Assets;
 
 pub(crate) fn mount(router: Router<WebState>, public_url: &PublicUrl) -> Router<WebState> {
-    let frontend = Frontend::new(public_url, Assets::get).expect("bundled index.html");
+    let frontend = Frontend::new(public_url, asset).expect("bundled index.html");
     router.fallback(get(async move |request: Request| {
         frontend.serve(
             asset_name(request.uri().path()),
@@ -17,6 +18,10 @@ pub(crate) fn mount(router: Router<WebState>, public_url: &PublicUrl) -> Router<
             request.headers(),
         )
     }))
+}
+
+fn asset(name: &str) -> Option<EmbeddedFile> {
+    Assets::get(&format!("build/{name}"))
 }
 
 fn asset_name(path: &str) -> &str {
@@ -47,7 +52,7 @@ mod tests {
 
     fn frontend(prefix: &str) -> Frontend {
         let public = PublicUrl::parse(&format!("https://example.test{prefix}")).unwrap();
-        Frontend::new(&public, Assets::get).unwrap()
+        Frontend::new(&public, asset).unwrap()
     }
 
     fn get(index: &Frontend, path: &str, headers: HeaderMap) -> Response {
@@ -92,9 +97,10 @@ mod tests {
     #[tokio::test]
     async fn revalidates_cached_assets_by_content() {
         let index = frontend("");
-        let script = Assets::iter()
-            .find(|name| name.starts_with("_app/immutable/") && name.ends_with(".js"))
+        let file = Assets::iter()
+            .find(|name| name.starts_with("build/_app/immutable/") && name.ends_with(".js"))
             .unwrap();
+        let script = file.strip_prefix("build/").unwrap();
         let path = format!("/{script}");
         let response = get(&index, &path, HeaderMap::new());
         assert_eq!(response.status(), StatusCode::OK);
@@ -109,7 +115,7 @@ mod tests {
             "public, max-age=31536000, immutable"
         );
         let tag = response.headers()[header::ETAG].clone();
-        let head = index.serve(&script, &Method::HEAD, &HeaderMap::new());
+        let head = index.serve(script, &Method::HEAD, &HeaderMap::new());
         assert_eq!(
             head.headers()[header::CONTENT_LENGTH],
             response.headers()[header::CONTENT_LENGTH]
