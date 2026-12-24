@@ -1,6 +1,9 @@
 <script lang="ts">
 import { page } from "$app/state";
-import { Database, GitCompareArrows, ListTree, Network } from "@lucide/svelte";
+import Database from "@lucide/svelte/icons/database";
+import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
+import ListTree from "@lucide/svelte/icons/list-tree";
+import Network from "@lucide/svelte/icons/network";
 import { Button, Chip, Panel, SectionHeading } from "@trakkin/svelte";
 import type { Entity } from "#/lib/api/generated/client.ts";
 import Media from "#/lib/components/catalog/Media.svelte";

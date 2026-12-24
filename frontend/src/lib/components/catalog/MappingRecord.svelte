@@ -1,5 +1,5 @@
 <script lang="ts">
-import { FileCode } from "@lucide/svelte";
+import FileCode from "@lucide/svelte/icons/file-code";
 import { CopyButton, SectionHeading } from "@trakkin/svelte";
 
 type Props = { title: string; text: string; provenance?: string };

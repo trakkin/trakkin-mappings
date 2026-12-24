@@ -1,5 +1,5 @@
 <script lang="ts">
-import { ChevronRight } from "@lucide/svelte";
+import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import { MappingOperator } from "@trakkin/mapping-editor";
 import type { RowContent, SelectionView } from "#/lib/api/generated/client.ts";
 import Media from "#/lib/components/catalog/Media.svelte";

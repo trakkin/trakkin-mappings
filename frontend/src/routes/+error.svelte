@@ -1,7 +1,8 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { CircleAlert, LogIn } from "@lucide/svelte";
+import CircleAlert from "@lucide/svelte/icons/circle-alert";
+import LogIn from "@lucide/svelte/icons/log-in";
 import { Button, EmptyState, PageTitle } from "@trakkin/svelte";
 import { signInHref } from "#/lib/components/account/sign-in.ts";
 

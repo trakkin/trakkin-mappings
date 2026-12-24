@@ -2,7 +2,8 @@
 import { afterNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating } from "$app/state";
-import { GitBranch, Users } from "@lucide/svelte";
+import GitBranch from "@lucide/svelte/icons/git-branch";
+import Users from "@lucide/svelte/icons/users";
 import { Chip, PageFrame, Pagination, SectionHeading, Table, TextInput } from "@trakkin/svelte";
 import Avatar from "#/lib/components/account/Avatar.svelte";
 import Maintenance from "#/routes/admin/Maintenance.svelte";

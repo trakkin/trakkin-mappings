@@ -1,7 +1,8 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import { GitPullRequest, Pencil } from "@lucide/svelte";
+import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
+import Pencil from "@lucide/svelte/icons/pencil";
 import { AlertDialog, Button, Checkbox, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { manageContribution, submitDraft, unstageMapping } from "#/lib/api/generated/client.ts";

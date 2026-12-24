@@ -1,6 +1,8 @@
 <script lang="ts">
 import { afterNavigate, goto } from "$app/navigation";
-import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
+import ChevronLeft from "@lucide/svelte/icons/chevron-left";
+import ChevronRight from "@lucide/svelte/icons/chevron-right";
+import X from "@lucide/svelte/icons/x";
 import { Dialog, IconButton } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
 import { MediaQuery } from "svelte/reactivity";

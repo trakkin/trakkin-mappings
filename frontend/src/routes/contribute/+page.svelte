@@ -2,7 +2,12 @@
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { GitCompareArrows, ListChecks, Pencil, Plus, Unlink, X } from "@lucide/svelte";
+import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
+import ListChecks from "@lucide/svelte/icons/list-checks";
+import Pencil from "@lucide/svelte/icons/pencil";
+import Plus from "@lucide/svelte/icons/plus";
+import Unlink from "@lucide/svelte/icons/unlink";
+import X from "@lucide/svelte/icons/x";
 import { Button, Checkbox, IconButton, Notice, PageFrame, SectionHeading, Tabs } from "@trakkin/svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { decideSuggestion, type SuggestionAction } from "#/lib/api/generated/client.ts";

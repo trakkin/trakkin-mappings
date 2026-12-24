@@ -9,6 +9,18 @@
     "typeAware": true
   },
   "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@lucide/svelte",
+            "message": "This loads every icon. Import from \"@lucide/svelte/icons/<name>\".",
+            "allowTypeImports": true
+          }
+        ]
+      }
+    ],
     "no-undef": "error",
     "typescript/no-deprecated": "error",
     "typescript/no-floating-promises": [

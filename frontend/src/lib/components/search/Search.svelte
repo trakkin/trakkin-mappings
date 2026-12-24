@@ -1,7 +1,11 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { BookOpen, GitCompareArrows, Hash, Link2, Tags } from "@lucide/svelte";
+import BookOpen from "@lucide/svelte/icons/book-open";
+import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
+import Hash from "@lucide/svelte/icons/hash";
+import Link2 from "@lucide/svelte/icons/link-2";
+import Tags from "@lucide/svelte/icons/tags";
 import { FilterSearch, type FilterEditor } from "@trakkin/svelte";
 import type { SearchHints } from "#/lib/api/generated/client.ts";
 import { helpText, prompt, suggestions } from "#/lib/components/search/filter-editor.ts";

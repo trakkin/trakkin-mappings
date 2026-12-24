@@ -1,7 +1,7 @@
 <script lang="ts">
 import { goto, refreshAll } from "$app/navigation";
 import { resolve } from "$app/paths";
-import { GitPullRequest } from "@lucide/svelte";
+import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
 import { Button, Chip, EmptyState, Notice } from "@trakkin/svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { manageContribution, type Contribution, type ContributionAction } from "#/lib/api/generated/client.ts";

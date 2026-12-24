@@ -1,6 +1,7 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import { Pencil, Plus } from "@lucide/svelte";
+import Pencil from "@lucide/svelte/icons/pencil";
+import Plus from "@lucide/svelte/icons/plus";
 import { Button, Notice, PageFrame, Tabs } from "@trakkin/svelte";
 import type { Explore, Session } from "#/lib/api/generated/client.ts";
 import Correspondence from "#/lib/components/catalog/Correspondence.svelte";

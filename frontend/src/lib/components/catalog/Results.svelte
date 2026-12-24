@@ -1,5 +1,5 @@
 <script lang="ts">
-import { SearchX } from "@lucide/svelte";
+import SearchX from "@lucide/svelte/icons/search-x";
 import { Chip, EmptyState } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
 import type { Row } from "#/lib/api/generated/client.ts";

@@ -1,6 +1,8 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import { Database, GitCompareArrows, Layers } from "@lucide/svelte";
+import Database from "@lucide/svelte/icons/database";
+import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
+import Layers from "@lucide/svelte/icons/layers";
 import { Chip, EmptyState, PageFrame, SectionHeading } from "@trakkin/svelte";
 import SourceCard from "#/routes/sources/SourceCard.svelte";
 import type { PageProps as Props } from "./$types";

@@ -1,6 +1,6 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import { ExternalLink } from "@lucide/svelte";
+import ExternalLink from "@lucide/svelte/icons/external-link";
 import { AccountMenu, DropdownMenu } from "@trakkin/svelte";
 import type { SessionAccount } from "#/lib/api/generated/client.ts";
 import Avatar from "#/lib/components/account/Avatar.svelte";

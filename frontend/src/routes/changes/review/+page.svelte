@@ -1,7 +1,7 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { GitPullRequest } from "@lucide/svelte";
+import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
 import { Button, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
 import { pullUrl, statusLabel } from "#/routes/changes/pull.ts";
 import type { PageProps as Props } from "./$types";

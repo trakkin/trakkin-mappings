@@ -1,15 +1,13 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import {
-  Activity,
-  Database,
-  GitPullRequest,
-  History,
-  Play,
-  RefreshCw,
-  Sparkles,
-  type LucideIcon,
-} from "@lucide/svelte";
+import type { LucideIcon } from "@lucide/svelte";
+import Activity from "@lucide/svelte/icons/activity";
+import Database from "@lucide/svelte/icons/database";
+import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
+import History from "@lucide/svelte/icons/history";
+import Play from "@lucide/svelte/icons/play";
+import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+import Sparkles from "@lucide/svelte/icons/sparkles";
 import {
   AlertDialog,
   Button,

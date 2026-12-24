@@ -1,6 +1,8 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import { ArrowRight, Database, ExternalLink } from "@lucide/svelte";
+import ArrowRight from "@lucide/svelte/icons/arrow-right";
+import Database from "@lucide/svelte/icons/database";
+import ExternalLink from "@lucide/svelte/icons/external-link";
 import { Chip, MediaArtwork, Panel } from "@trakkin/svelte";
 import type { SourceSummary } from "#/lib/api/generated/client.ts";
 

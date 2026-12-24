@@ -1,6 +1,6 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import { ArrowRight } from "@lucide/svelte";
+import ArrowRight from "@lucide/svelte/icons/arrow-right";
 import { MappingOperator } from "@trakkin/mapping-editor";
 import { Panel } from "@trakkin/svelte";
 import type { Correspondence, Pair } from "#/lib/api/generated/client.ts";

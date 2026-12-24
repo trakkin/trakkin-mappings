@@ -2,7 +2,13 @@
 import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
-import { Compass, Database, GitCompareArrows, GitPullRequest, LogIn, Plus, Settings } from "@lucide/svelte";
+import Compass from "@lucide/svelte/icons/compass";
+import Database from "@lucide/svelte/icons/database";
+import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
+import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
+import LogIn from "@lucide/svelte/icons/log-in";
+import Plus from "@lucide/svelte/icons/plus";
+import Settings from "@lucide/svelte/icons/settings";
 import icon from "@trakkin/brand/alternate/icon.svg";
 import { Button, IconButton, WorkspaceShell } from "@trakkin/svelte";
 import type { Snippet } from "svelte";

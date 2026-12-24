@@ -1,5 +1,8 @@
 <script lang="ts">
-import { ArrowUpRight, BookOpen, Film, Image } from "@lucide/svelte";
+import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
+import BookOpen from "@lucide/svelte/icons/book-open";
+import Film from "@lucide/svelte/icons/film";
+import Image from "@lucide/svelte/icons/image";
 import { Chip, CopyButton, MediaArtwork } from "@trakkin/svelte";
 import type { Entry } from "#/lib/api/generated/client.ts";
 

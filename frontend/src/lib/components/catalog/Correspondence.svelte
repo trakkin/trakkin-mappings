@@ -1,5 +1,6 @@
 <script lang="ts">
-import { GitCompareArrows, TableProperties } from "@lucide/svelte";
+import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
+import TableProperties from "@lucide/svelte/icons/table-properties";
 import { Button, Notice, SectionHeading, Table } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
 import type { Comparison, Correspondence } from "#/lib/api/generated/client.ts";
