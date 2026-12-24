@@ -4,7 +4,7 @@ use std::{
 };
 
 use aws_lc_rs::hmac;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
 use sqlx::types::Json;
 use trakkin_mappings_corpus::{Commit, Location, testing::git};
@@ -60,17 +60,23 @@ impl TestApp {
         format!("trakkin_session={session}")
     }
 
-    async fn open(&self, account: i64) -> i64 {
-        testing::submit(&self.app, account, TEXT).await.unwrap();
-        self.entry(account).await["id"].as_i64().unwrap()
+    async fn account(&self) -> auth::Account {
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", self.cookie().await.parse().unwrap());
+        auth::required(&self.app, &headers).await.unwrap()
     }
 
-    async fn entry(&self, account: i64) -> Value {
-        let entries = submissions::by_author(&self.app.pool, account, None, 2)
+    async fn open(&self, account: i64) -> i64 {
+        testing::submit(&self.app, account, TEXT).await.unwrap();
+        self.submission(account).await["id"].as_i64().unwrap()
+    }
+
+    async fn submission(&self, account: i64) -> Value {
+        let found = submissions::list(&self.app.pool, account, None, None, 2)
             .await
             .unwrap();
-        assert_eq!(entries.len(), 1);
-        serde_json::to_value(&entries[0]).unwrap()
+        assert_eq!(found.len(), 1);
+        serde_json::to_value(&found[0]).unwrap()
     }
 
     async fn review(&self, repo: &str, valid: bool) -> StatusCode {
@@ -194,7 +200,7 @@ async fn post_webhook(base: &str, event: &str, repo: &str, pull: Value, valid: b
 #[test]
 fn retrying_an_interrupted_submission_preserves_the_patch_and_attribution() {
     with_app(async |test| {
-        let initial = testing::stage(&test.app, 1, TEXT).await.unwrap();
+        let initial = testing::prepare(&test.app, 1, TEXT).await.unwrap();
         let agreement = initial.agreement.as_ref().map(|a| a.url.as_str());
         let submit = async |version, preview: &Digest, accepted: Option<&str>| {
             submissions::submit(&test.app, 1, "reader-1", version, preview, accepted).await
@@ -258,7 +264,7 @@ fn signed_reviews_follow_github_and_block_changes_to_diverged_or_merged_pulls() 
         let manage = |action| submissions::manage(&test.app, 1, id, 1, action);
         let update = async || {
             assert_eq!(test.review(REPOSITORY, true).await, StatusCode::NO_CONTENT);
-            test.entry(1).await["status"].clone()
+            test.submission(1).await["status"].clone()
         };
 
         test.github().pulls.get_mut(&1).unwrap().review = Some("CHANGES_REQUESTED");
@@ -270,7 +276,7 @@ fn signed_reviews_follow_github_and_block_changes_to_diverged_or_merged_pulls() 
             test.review("wrong/repo", true).await,
             StatusCode::NO_CONTENT
         );
-        assert_eq!(test.entry(1).await["status"], "open");
+        assert_eq!(test.submission(1).await["status"], "open");
         assert_eq!(update().await, "changes_requested");
 
         let head = {
@@ -283,7 +289,7 @@ fn signed_reviews_follow_github_and_block_changes_to_diverged_or_merged_pulls() 
 
         test.github().pulls.get_mut(&1).unwrap().head = head;
         manage(Action::Refresh).await.unwrap();
-        assert_eq!(test.entry(1).await["status"], "changes_requested");
+        assert_eq!(test.submission(1).await["status"], "changes_requested");
         test.github().pulls.get_mut(&1).unwrap().review = Some("APPROVED");
         assert_eq!(update().await, "approved");
         test.github().pulls.get_mut(&1).unwrap().state = "MERGED";
@@ -298,7 +304,7 @@ fn signed_reviews_follow_github_and_block_changes_to_diverged_or_merged_pulls() 
 fn revisions_advance_the_same_pull_request_once() {
     with_app(async |test| {
         let app = &test.app;
-        let initial = testing::stage(app, 1, TEXT).await.unwrap();
+        let initial = testing::prepare(app, 1, TEXT).await.unwrap();
         let agreement = initial.agreement.as_ref().map(|a| a.url.as_str());
         let submit = async |version, digest: &Digest| {
             submissions::submit(app, 1, "reader-1", version, digest, agreement).await
@@ -307,22 +313,22 @@ fn revisions_advance_the_same_pull_request_once() {
             submit(1, &initial.digest).await.unwrap(),
             StatusCode::NO_CONTENT
         );
-        let id = test.entry(1).await["id"].as_i64().unwrap();
+        let id = test.submission(1).await["id"].as_i64().unwrap();
         let original_head = test.github().pulls[&1].head.clone();
 
-        submissions::manage(app, 1, id, 1, Action::Edit)
-            .await
-            .unwrap();
-        let (version, _) = author::draft(app, 1).await.unwrap();
-        submissions::manage(app, 1, id, version, Action::Cancel)
+        let edit = async || {
+            submissions::manage(app, 1, id, 1, Action::Edit)
+                .await
+                .unwrap();
+            author::draft(app, 1).await.unwrap()
+        };
+        let (version, _) = edit().await;
+        author::discard(app, &test.account().await, version)
             .await
             .unwrap();
         assert!(author::draft(app, 1).await.unwrap().1.is_empty());
 
-        submissions::manage(app, 1, id, 1, Action::Edit)
-            .await
-            .unwrap();
-        let (version, mut edits) = author::draft(app, 1).await.unwrap();
+        let (version, mut edits) = edit().await;
         assert_eq!(edits.len(), 1);
         assert!(submit(version, &initial.digest).await.is_err());
         edits[0].text = Some(TEXT.replace("Authored title", "Corrected title"));
@@ -338,7 +344,7 @@ fn revisions_advance_the_same_pull_request_once() {
         );
         assert_eq!(first.unwrap(), StatusCode::NO_CONTENT);
         assert_eq!(second.unwrap(), StatusCode::NO_CONTENT);
-        assert_eq!(test.entry(1).await["status"], "open");
+        assert_eq!(test.submission(1).await["status"], "open");
 
         let mock = test.github();
         let pull = &mock.pulls[&1];
@@ -356,7 +362,7 @@ fn revisions_advance_the_same_pull_request_once() {
 fn only_an_app_pull_can_recover_an_interrupted_submission() {
     with_app(async |test| {
         test.github().interrupt = Some("/pulls");
-        let draft = testing::stage(&test.app, 2, TEXT).await.unwrap();
+        let draft = testing::prepare(&test.app, 2, TEXT).await.unwrap();
         let agreement = draft.agreement.as_ref().map(|a| a.url.as_str());
         assert_eq!(
             submissions::submit(&test.app, 2, "reader-2", 1, &draft.digest, agreement)
@@ -375,15 +381,15 @@ fn only_an_app_pull_can_recover_an_interrupted_submission() {
             )
         };
         assert_eq!(opened(999).await, StatusCode::NO_CONTENT);
-        assert_eq!(test.entry(2).await["status"], "opening");
+        assert_eq!(test.submission(2).await["status"], "opening");
         assert_eq!(opened(300).await, StatusCode::NO_CONTENT);
-        assert_eq!(test.entry(2).await["status"], "open");
+        assert_eq!(test.submission(2).await["status"], "open");
         assert_eq!(test.github().pulls.len(), 1);
     });
 }
 
 #[test]
-fn review_requires_a_maintainer_and_withdrawal_requires_the_author() {
+fn reviews_require_a_maintainer_and_withdrawal_requires_the_author() {
     with_app(async |test| {
         let id = test.open(2).await;
         let base = &test.base;
@@ -393,35 +399,41 @@ fn review_requires_a_maintainer_and_withdrawal_requires_the_author() {
                 .await
                 .is_err()
         );
+        let get = async |path: String, cookie: &str| {
+            let request = client.get(format!("{base}/api/{path}"));
+            request.header("cookie", cookie).send().await.unwrap()
+        };
+        let inbox = "submissions?review=true";
         assert_eq!(
-            client
-                .get(format!("{base}/api/changes/review"))
-                .send()
-                .await
-                .unwrap()
-                .status(),
+            get(inbox.into(), "").await.status(),
             StatusCode::UNAUTHORIZED
         );
-        testing::stage(&test.app, 1, TEXT).await.unwrap();
+        testing::prepare(&test.app, 1, TEXT).await.unwrap();
         let cookie = test.cookie().await;
-        let inbox = async || {
-            client
-                .get(format!("{base}/api/changes/review"))
-                .header("cookie", &cookie)
-                .send()
-                .await
-                .unwrap()
-        };
-        assert_eq!(inbox().await.status(), StatusCode::FORBIDDEN);
+        let changes = format!("submission?id={id}");
+        assert_eq!(
+            get(inbox.into(), &cookie).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            get(changes.clone(), &cookie).await.status(),
+            StatusCode::NOT_FOUND
+        );
         sqlx::query("UPDATE mappings_web.account SET role = 'maintainer'")
             .execute(&test.app.pool)
             .await
             .unwrap();
-        let review: Value = inbox().await.json().await.unwrap();
-        assert_eq!(review["pull_number"], 1);
-        assert_eq!(review["id"], id);
+        let review: Value = get(inbox.into(), &cookie).await.json().await.unwrap();
+        assert_eq!(review["submissions"][0]["pull_number"], 1);
+        assert_eq!(review["submissions"][0]["id"], id);
+        let changes: Value = get(changes, &cookie).await.json().await.unwrap();
+        assert_eq!(changes[0]["change"], "added");
+        assert_eq!(
+            changes[0]["comparison"]["left"][0]["entry"]["reference"],
+            "library://episode/1"
+        );
         let response = client
-            .post(format!("{base}/api/changes/manage"))
+            .post(format!("{base}/api/submission"))
             .header("cookie", &cookie)
             .json(&json!({"id": id, "version": 1, "action": "withdraw", "csrf": "bad"}))
             .send()
@@ -432,19 +444,18 @@ fn review_requires_a_maintainer_and_withdrawal_requires_the_author() {
             .await
             .unwrap();
         assert_eq!(test.github().pulls[&1].state, "CLOSED");
-        assert!(inbox().await.json::<Value>().await.unwrap().is_null());
+        let review: Value = get(inbox.into(), &cookie).await.json().await.unwrap();
+        assert_eq!(review["submissions"], json!([]));
     });
 }
 
 #[test]
-fn paged_drafts_preview_and_submit_all_one_hundred_changes() {
+fn a_full_draft_is_listed_previewed_and_submitted() {
     with_app(async |test| {
         let app = &test.app;
-        testing::stage(app, 1, TEXT).await.unwrap();
+        testing::prepare(app, 1, TEXT).await.unwrap();
         let cookie = test.cookie().await;
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("cookie", cookie.parse().unwrap());
-        let user = auth::required(app, &headers).await.unwrap();
+        let user = test.account().await;
         let mut edits = (1..=101)
             .map(|i| {
                 testing::item(&format!(
@@ -463,9 +474,9 @@ fn paged_drafts_preview_and_submit_all_one_hundred_changes() {
         edits.pop();
         author::save(app, &user, 1, edits.clone()).await.unwrap();
         let client = reqwest::Client::new();
-        let get = async |query: &str| {
+        let get = async |path: &str| {
             client
-                .get(format!("{}/api/changes?{query}", test.base))
+                .get(format!("{}/api/draft{path}", test.base))
                 .header("cookie", &cookie)
                 .send()
                 .await
@@ -476,25 +487,27 @@ fn paged_drafts_preview_and_submit_all_one_hundred_changes() {
                 .await
                 .unwrap()
         };
-        let first = get("limit=9").await;
-        assert_eq!(first["draft_count"], 100);
-        assert_eq!(first["drafts"].as_array().unwrap().len(), 9);
-        let last = get("page=11&limit=9").await;
-        assert_eq!(last["drafts"].as_array().unwrap().len(), 1);
-        assert_eq!(last["drafts"][0]["key"], edits[99].key.to_string());
+        let draft = get("").await;
+        assert_eq!(draft["version"], 2);
+        assert_eq!(draft["changes"].as_array().unwrap().len(), 100);
+        let last = &draft["changes"][99];
+        assert_eq!(last["key"], edits[99].key.to_string());
+        assert_eq!(last["change"], "added");
+        assert_eq!(
+            last["pair"]["right"][0]["entry"]["reference"],
+            "example.left://item/100"
+        );
+        let change = get(&format!("/change?key={}", edits[99].key)).await;
+        assert_eq!(change["after"], json!(edits[99].text));
         let preview = build_preview(app, &edits, None).await.unwrap();
-        let patch = get("page=11&limit=9&preview=true").await;
-        assert_eq!(patch["back"], last["back"]);
-        assert_eq!(patch["drafts"], json!([]));
-        assert_eq!(patch["preview"]["token"], preview.digest.to_string());
-        let selected = get(&format!("limit=9&change={}", edits[99].key)).await;
-        assert_eq!(selected["selected"], 0);
-        assert_eq!(selected["drafts"], last["drafts"]);
+        let patch = get("/preview").await;
+        assert_eq!(patch["changes"], 100);
+        assert_eq!(patch["token"], preview.digest.to_string());
         let agreement = preview.agreement.as_ref().map(|a| a.url.as_str());
         submissions::submit(app, 1, "reader-1", 2, &preview.digest, agreement)
             .await
             .unwrap();
-        assert_eq!(test.entry(1).await["edits"], 100);
+        assert_eq!(test.submission(1).await["changes"], 100);
     });
 }
 
@@ -502,7 +515,7 @@ fn paged_drafts_preview_and_submit_all_one_hundred_changes() {
 fn concurrent_retries_count_once_and_the_hourly_limit_preserves_the_draft() {
     with_app(async |test| {
         let app = &test.app;
-        let draft = testing::stage(app, 1, TEXT).await.unwrap();
+        let draft = testing::prepare(app, 1, TEXT).await.unwrap();
         let agreement = draft.agreement.as_ref().map(|a| a.url.as_str());
         let (mut version, edits) = author::draft(app, 1).await.unwrap();
         let submit =
@@ -518,18 +531,16 @@ fn concurrent_retries_count_once_and_the_hourly_limit_preserves_the_draft() {
             StatusCode::TOO_MANY_REQUESTS
         );
         assert_eq!(author::draft(app, 1).await.unwrap().1.len(), 1);
-        assert_eq!(
-            submissions::by_author(&app.pool, 1, None, 100)
+        let list = async |cursor, limit| {
+            submissions::list(&app.pool, 1, None, cursor, limit)
                 .await
                 .unwrap()
-                .len(),
-            10
-        );
-        let page = submissions::by_author(&app.pool, 1, Some(5), 3)
-            .await
-            .unwrap();
+        };
+        let all = list(None, 100).await;
+        assert_eq!(all.len(), 10);
+        let page = list(Some(all[7].id), 3).await;
         assert_eq!(page.len(), 2);
-        assert_eq!(page[1].version, 1);
+        assert_eq!(page[1].id, all[9].id);
         let mock = test.github();
         assert_eq!(mock.commits.len(), 10);
         assert_eq!(mock.pulls.len(), 10);
@@ -616,12 +627,12 @@ fn direct_publication_requires_an_admin_and_preserves_the_draft_on_failure() {
             .await
             .unwrap();
         let queue = Queue::new(test.app.pool.clone());
-        let draft = testing::stage(&test.app, 1, TEXT).await.unwrap();
+        let draft = testing::prepare(&test.app, 1, TEXT).await.unwrap();
         let cookie = test.cookie().await;
         let client = reqwest::Client::new();
         let publish = async |csrf: &str| {
             client
-                .post(format!("{}/api/changes/submit", test.base))
+                .post(format!("{}/api/draft/submit", test.base))
                 .header("cookie", &cookie)
                 .json(
                     &json!({"version":1,"csrf":csrf,"preview":draft.digest,"direct":true,

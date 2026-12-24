@@ -89,10 +89,19 @@ SELECT
     s.originals,
     s.parent,
     s.commit_id,
-    s.delivered
+    s.delivered,
+    s.submitted_at
 FROM mappings_web.contribution AS c
 INNER JOIN LATERAL (
-    SELECT version, login, edits, originals, parent, commit_id, delivered
+    SELECT
+        version,
+        login,
+        edits,
+        originals,
+        parent,
+        commit_id,
+        delivered,
+        submitted_at
     FROM mappings_web.submission
     WHERE contribution = c.id
     ORDER BY version DESC LIMIT 1

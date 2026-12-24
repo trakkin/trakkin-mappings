@@ -16,6 +16,7 @@ import type { Snippet } from "svelte";
 import type { Session } from "#/lib/api/generated/client.ts";
 import { signInHref } from "#/lib/components/account/sign-in.ts";
 import AccountControls from "#/lib/components/layout/AccountControls.svelte";
+import SavedNotice from "#/lib/components/layout/SavedNotice.svelte";
 import { composeLink } from "#/lib/state/compose.ts";
 import { lists, resultsKey, scrollPosition } from "#/lib/state/scroll.ts";
 
@@ -31,7 +32,7 @@ const navigation = $derived([
   ...(account || session.sign_in
     ? [
         { label: "Contribute", href: resolve("contribute"), icon: GitCompareArrows },
-        { label: "Changes", href: resolve("changes"), icon: GitPullRequest },
+        { label: "Changes", href: resolve("changes"), icon: GitPullRequest, count: account?.draft },
       ]
     : []),
   { label: "Sources", href: resolve("sources"), icon: Database },
@@ -45,7 +46,7 @@ const current = $derived.by(() => {
   const route = page.route.id;
   if (route === "/entry") return root;
   if (route?.startsWith("/contribute/")) return resolve("contribute");
-  if (route === "/changes/review") return resolve("changes");
+  if (route?.startsWith("/changes/")) return resolve("changes");
   return page.url.pathname;
 });
 
@@ -120,3 +121,6 @@ afterNavigate(({ from, shallow, to, type }) => {
   {/snippet}
   {@render children()}
 </WorkspaceShell>
+{#if page.state.saved && page.route.id !== "/changes/(draft)"}
+  <SavedNotice />
+{/if}

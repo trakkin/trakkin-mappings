@@ -1,10 +1,10 @@
 import { expect, results, signIn, test } from "#tests/support/app.ts";
 
-test("suggestion tools open a negative assertion without dismissing the match", async ({ page, isMobile }) => {
+test("suggestions can be marked as not equivalent without dismissing the match", async ({ page, isMobile }) => {
   await signIn(page);
   await results(page).first().click();
   const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review suggestion" });
-  await details.getByRole("link", { name: "Create negative assertion" }).first().click();
+  await details.getByRole("link", { name: "Mark as not equivalent" }).first().click();
   const editor = page.getByRole("dialog", { name: "New mapping" });
   await editor.getByRole("tab", { name: "DSL" }).click();
   await expect(editor.getByRole("textbox", { name: "Mapping DSL" })).toHaveValue(/!<=>/);

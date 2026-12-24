@@ -1,4 +1,7 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::RangeInclusive,
+};
 
 use num_traits::{FromPrimitive, ToPrimitive};
 use serde::{Deserialize, Serialize};
@@ -31,8 +34,8 @@ pub(crate) struct Stretch<'a> {
     pub reference: &'a NativeRef,
     pub view: Coordinates,
     pub rank: usize,
+    pub within: Path,
     pub values: Values,
-    within: Path,
     dimension: Identifier,
 }
 
@@ -131,10 +134,18 @@ impl<'a> Stretch<'a> {
             reference,
             view,
             rank,
-            values,
             within,
+            values,
             dimension,
         })
+    }
+
+    /// Whether both differ in nothing but their last coordinate.
+    pub fn beside(&self, other: &Self) -> bool {
+        self.reference == other.reference
+            && self.view == other.view
+            && self.within == other.within
+            && self.dimension == other.dimension
     }
 
     pub fn path(&self, value: &str) -> Path {
@@ -175,6 +186,18 @@ impl<'a> Stretch<'a> {
         Some(Values::Numbers(first, last))
     }
 
+    /// The places of numbers along the last coordinate, joined where they are consecutive.
+    pub fn places(&self, numbers: &BTreeSet<i64>, entries: &Entries) -> Vec<Place> {
+        let numbers = numbers.iter().copied().collect::<Vec<_>>();
+        numbers
+            .chunk_by(|previous, next| previous + 1 == *next)
+            .map(|run| {
+                let values = Values::Numbers(run[0], run.last().copied());
+                self.place(&values, entries)
+            })
+            .collect()
+    }
+
     pub fn place(&self, values: &Values, entries: &Entries) -> Place {
         let label = |(name, value): (&Identifier, &String)| {
             coordinate_label(self.reference, name.as_str(), value)
@@ -199,6 +222,13 @@ impl Values {
         match self {
             Self::One(value) => value.clone(),
             Self::Numbers(first, _) => first.to_string(),
+        }
+    }
+
+    pub fn numbers(&self) -> Option<RangeInclusive<i64>> {
+        match self {
+            Self::One(value) => value.parse().ok().map(|number| number..=number),
+            Self::Numbers(first, last) => last.map(|last| *first..=last),
         }
     }
 }

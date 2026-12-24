@@ -18,7 +18,8 @@ use trakkin_web::{LIVE_PATH, PublicUrl, READY_PATH};
 use crate::{
     admin, auth, author, catalog, changelog, entry,
     github::GitHub,
-    health, mappings, partly_mapped, publication,
+    health, mappings, partly_mapped,
+    publication::{self, draft, submissions},
     state::{App, WebState},
     suggestions,
 };
@@ -60,11 +61,16 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/compose", get(author::compose).post(author::edit))
         .route("/api/compose/positions", get(author::positions))
         .route("/api/picker", get(author::picker))
-        .route("/api/changes", get(publication::changes))
-        .route("/api/changes/review", get(publication::review))
-        .route("/api/changes/manage", post(publication::manage))
-        .route("/api/changes/remove", post(author::remove))
-        .route("/api/changes/submit", post(publication::submit));
+        .route("/api/draft", get(draft::draft))
+        .route("/api/draft/change", get(draft::change))
+        .route("/api/draft/discard", post(draft::discard))
+        .route("/api/draft/preview", get(draft::preview))
+        .route("/api/draft/submit", post(draft::submit))
+        .route("/api/submissions", get(submissions::http::submissions))
+        .route(
+            "/api/submission",
+            get(submissions::http::submission).post(submissions::http::update),
+        );
     #[cfg(feature = "bundled")]
     let router = crate::frontend::mount(router, &app.public_url);
     let router = router.layer(DefaultBodyLimit::max(128 * 1024)).route(

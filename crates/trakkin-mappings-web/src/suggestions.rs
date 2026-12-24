@@ -140,12 +140,12 @@ pub(crate) async fn suggestions(
         page.error = Some("This server hasn't indexed the mapping repository yet.".into());
         return Ok(Json(page));
     };
-    let mut staged = Vec::new();
+    let mut accepted = Vec::new();
     if let Some(user) = &user {
         let (version, draft) = author::draft(&app, user.id).await?;
         page.draft_version = version;
         page.capacity = author::DRAFT_LIMIT.saturating_sub(draft.len());
-        staged = draft.into_iter().filter_map(|item| item.proposal).collect();
+        accepted = draft.into_iter().filter_map(|item| item.proposal).collect();
     }
     let pending = |sql: &mut QueryBuilder<Postgres>| {
         if let Some(user) = &user {
@@ -153,9 +153,9 @@ pub(crate) async fn suggestions(
                 .push_bind(user.id)
                 .push(" AND d.version = proposal.version)");
         }
-        if !staged.is_empty() {
+        if !accepted.is_empty() {
             sql.push(" AND proposal.version <> ALL(")
-                .push_bind(staged.iter().map(ToString::to_string).collect::<Vec<_>>())
+                .push_bind(accepted.iter().map(ToString::to_string).collect::<Vec<_>>())
                 .push(")");
         }
     };
@@ -174,9 +174,6 @@ pub(crate) async fn suggestions(
                 .pairs
                 .iter()
                 .flat_map(|pair| [&pair.root, &pair.counterpart])
-                .cloned()
-                .collect::<BTreeSet<_>>()
-                .into_iter()
                 .collect::<Vec<_>>();
             let entries = app.catalog.lookup(&references).await?;
             page.total = Some(found.total);
@@ -221,10 +218,7 @@ pub(crate) async fn suggestion(
     else {
         return Err(WebError::bad("Choose a suggestion."));
     };
-    let entries = app
-        .catalog
-        .lookup(&[root.clone(), counterpart.clone()])
-        .await?;
+    let entries = app.catalog.lookup(&[root, counterpart]).await?;
     let [left, right] = [root, counterpart].map(|reference| {
         entries
             .get(reference)
@@ -233,7 +227,7 @@ pub(crate) async fn suggestion(
     let facts = facts(left, right);
     let statements = found
         .iter()
-        .map(|proposal| proposal.statement.clone())
+        .map(|proposal| proposal.statement.as_str())
         .collect::<Vec<_>>();
     let comparisons = compare(&app, &statements).await?;
     Ok(Json(Suggestion {
@@ -265,7 +259,7 @@ pub(crate) async fn suggestion(
 #[utoipa::path(
     post, path = "/api/suggestions",
     operation_id = "decideSuggestions",
-    summary = "Stage or dismiss suggestions",
+    summary = "Accept suggestions into the draft or dismiss them",
     request_body = Decision,
     responses(
         (status = 204, description = "Change saved"),
@@ -319,7 +313,7 @@ pub(crate) async fn decide(
             }
             if edits.len() + proposals.len() > author::DRAFT_LIMIT {
                 return Err(WebError::bad(
-                    "Choose fewer suggestions or remove edits from your draft.",
+                    "Choose fewer suggestions or discard changes from your draft.",
                 ));
             }
             for proposal in up_to_date(proposals)? {

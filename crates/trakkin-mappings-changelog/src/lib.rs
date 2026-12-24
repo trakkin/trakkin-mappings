@@ -16,7 +16,7 @@ pub struct Changelog {
     pool: PgPool,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, sqlx::Type, ToSchema)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Change {

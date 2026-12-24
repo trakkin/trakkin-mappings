@@ -96,18 +96,21 @@ async fn web(address: SocketAddr) -> Result<()> {
         get("suggestions").await?["total"].as_i64() > Some(0),
         "Unable to load suggestions"
     );
-    let submission = get("changes/review").await?;
+    let review = get("submissions?review=true").await?;
+    let submissions = review["submissions"]
+        .as_array()
+        .context("Unable to list submissions")?;
     ensure!(
-        submission["pull_number"] == 1
-            && submission["login"] == "reader-100"
-            && submission["status"] == "open",
-        "Unable to inspect the first pull request"
+        submissions
+            .iter()
+            .map(|submission| &submission["pull_number"])
+            .eq([2, 1].iter()),
+        "The demo's pull requests are missing or duplicated"
     );
-    let next = get("changes/review?after=1").await?;
-    ensure!(next["pull_number"] == 2, "Missing the second pull request");
+    let first = &submissions[1];
     ensure!(
-        get("changes/review?after=2").await?.is_null(),
-        "Duplicated demo contributions"
+        first["login"] == "reader-100" && first["status"] == "open",
+        "Unable to inspect the first pull request"
     );
     Ok(())
 }

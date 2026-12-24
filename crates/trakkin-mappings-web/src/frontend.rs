@@ -35,6 +35,8 @@ fn asset_name(path: &str) -> &str {
         | "/contribute/partly-mapped"
         | "/admin"
         | "/changes"
+        | "/changes/preview"
+        | "/changes/submitted"
         | "/changes/review" => "index.html",
         path => path.trim_start_matches('/'),
     }

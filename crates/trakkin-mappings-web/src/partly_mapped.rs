@@ -105,7 +105,9 @@ pub async fn find_partly_mapped(
         references.sort_unstable();
         references.dedup();
         let known = index.connections(&references, None).await?;
-        let entries = catalog.lookup(&references).await?;
+        let entries = catalog
+            .lookup(&references.iter().collect::<Vec<_>>())
+            .await?;
         let (url, pairs) = (database_url.to_owned(), pairs.to_vec());
         let batch = blocking(move || {
             let mut found = Vec::new();
@@ -174,7 +176,7 @@ pub(crate) async fn partly_mapped(
             let references = found
                 .pairs
                 .iter()
-                .flat_map(|pair| [pair.left.clone(), pair.right.clone()])
+                .flat_map(|pair| [&pair.left, &pair.right])
                 .collect::<Vec<_>>();
             let entries = app.catalog.lookup(&references).await?;
             page.total = Some(found.total);

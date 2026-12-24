@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use similar::{Algorithm, DiffOp, DiffTag, TextDiff};
 
-use super::super::PatchFile;
+use super::PatchFile;
 
 const PREVIEW_LINES: usize = 2_000;
 

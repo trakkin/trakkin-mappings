@@ -1,5 +1,4 @@
 <script lang="ts">
-import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { MappingEditor } from "@trakkin/mapping-editor";
 import { AlertDialog, Button } from "@trakkin/svelte";
@@ -7,7 +6,7 @@ import { untrack } from "svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { editMapping, getComposer, type Composer, type SessionAccount } from "#/lib/api/generated/client.ts";
 import { composeSource } from "#/lib/components/compose/source.ts";
-import { closeComposer, composing } from "#/lib/state/compose.ts";
+import { closeComposer, composing, finishComposing } from "#/lib/state/compose.ts";
 
 type Props = { account: SessionAccount };
 
@@ -21,7 +20,7 @@ let pending = $state(false);
 let failure = $state("");
 let unavailable = $state("");
 const source = $derived(composer && composeSource(account.csrf, composer.context));
-const title = $derived(composer?.context.staged || composer?.context.original ? "Edit mapping" : "New mapping");
+const title = $derived(composer?.context.draft || composer?.context.original ? "Edit mapping" : "New mapping");
 
 $effect(() => {
   void key;
@@ -44,19 +43,19 @@ $effect(() => {
   return () => controller.abort();
 });
 
-async function stage(record: string | null) {
+async function save(record: string | null) {
   if (!composer || pending) return;
   pending = true;
   failure = "";
   try {
     await editMapping({
-      action: record === null ? "remove" : "stage",
+      action: record === null ? "remove" : "save",
       csrf: account.csrf,
       context: composer.context,
       text: record ?? "",
     });
     open = false;
-    await goto(resolve("changes"), { replace: true, refreshAll: true });
+    await finishComposing();
   } catch (cause) {
     failure = getErrorMessage(cause);
   } finally {
@@ -88,18 +87,18 @@ async function stage(record: string | null) {
         <Button
           variant="danger"
           disabled={pending}
-          onclick={() => stage(null)}
+          onclick={() => save(null)}
         >
-          Stage removal
+          Remove mapping
         </Button>
       {/if}
       <Button
         variant="primary"
         disabled={!record || checking}
         loading={pending}
-        onclick={() => stage(record)}
+        onclick={() => save(record)}
       >
-        Stage mapping
+        Save to draft
       </Button>
     {/snippet}
   </MappingEditor>

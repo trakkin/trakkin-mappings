@@ -6,13 +6,13 @@ import { sourceOf } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
 import { sideDetail, type Side } from "#/lib/components/mappings/pair.ts";
 
-type Props = { left: Side; right: Side; operator: string; note?: string };
+type Props = { left: Side[]; right: Side[]; operator: string; note?: string };
 
 let { left, right, operator, note }: Props = $props();
 </script>
 
-{#snippet side(shown: Side, position: string)}
-  {const { entry, additional } = $derived(shown)}
+{#snippet side([shown, ...others]: Side[], position: string)}
+  {const { entry } = $derived(shown)}
   {const title = $derived(entry.title || entry.reference)}
   {const detail = $derived(sideDetail(shown))}
   <div class={["flex min-w-0 items-center gap-3", position]}>
@@ -20,27 +20,29 @@ let { left, right, operator, note }: Props = $props();
       {entry}
       class="@max-xl:hidden"
     />
-    <div class="flex min-w-0 items-center gap-x-1.5 @xl:block">
-      <p class="flex min-w-0 items-center gap-1.5 @max-xl:order-2">
+    <div
+      class="grid min-w-0 grow grid-cols-[auto_fit-content(70%)_minmax(0,1fr)] items-center gap-x-1.5 @xl:grid-cols-[auto_minmax(0,1fr)] @xl:gap-y-0.5"
+    >
+      <p class="col-start-2 flex min-w-0 items-center gap-1.5 @xl:col-span-2 @xl:col-start-1">
         <span
           class="truncate font-medium"
           {title}
         >
           {title}
         </span>
-        {#if additional}<Chip size="xs">+{additional}</Chip>{/if}
+        {#if others.length}<Chip size="xs">+{others.length}</Chip>{/if}
       </p>
-      <p class="flex items-center gap-1.5 text-meta text-text-muted tabular-nums @xl:mt-0.5">
+      <span class="col-start-1 row-start-1 flex @xl:row-start-2">
         <SourceTile
           source={sourceOf(entry.reference)}
           size="sm"
         />
-        <span
-          class="truncate @max-xl:hidden"
-          title={detail}
-        >
-          {detail}
-        </span>
+      </span>
+      <p
+        class="truncate text-meta text-text-muted tabular-nums"
+        title={detail}
+      >
+        {detail}
       </p>
     </div>
   </div>

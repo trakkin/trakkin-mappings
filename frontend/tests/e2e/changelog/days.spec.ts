@@ -9,14 +9,14 @@ test("a day opens its changed mappings and their details", async ({ page, isMobi
   await toggle.click();
   await expect(yesterday.getByRole("button", { name: /new$/ })).toHaveAttribute("aria-pressed", "true");
   await expect(yesterday.getByRole("listitem").nth(0)).toContainText("Not equivalent");
-  await expect(yesterday.getByRole("listitem").nth(1)).toContainText("episode 1\u201324");
+  await expect(yesterday.getByRole("listitem").nth(1)).toContainText("1\u201324");
   await yesterday.getByRole("button", { name: /updated$/ }).click();
   await expect(yesterday.getByRole("listitem")).toHaveCount(2);
   await yesterday.getByRole("listitem").first().getByRole("link").click();
   const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Mapping" });
   await expect(details).toContainText("1 / 2");
-  await expect(details).toContainText("+example.tv-tracker://series/3 :: episode(episode=1..24)");
-  await expect(details).toContainText("\u2212example.tv-tracker://series/3 :: episode(episode=1..12)");
+  await expect(details).toContainText(/\+\s*example.tv-tracker:\/\/series\/3 :: episode\(episode=1\.\.24\)/);
+  await expect(details).toContainText(/\u2212\s*example.tv-tracker:\/\/series\/3 :: episode\(episode=1\.\.12\)/);
   await page.keyboard.press("j");
   await expect(details).toContainText("2 / 2");
   await page.reload();

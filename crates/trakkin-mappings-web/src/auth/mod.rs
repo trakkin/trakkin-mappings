@@ -16,6 +16,7 @@ use trakkin_mappings_language::Digest;
 use trakkin_web::PublicUrl;
 
 use crate::{
+    author,
     presentation::{SourceLabel, source_labels},
     response::{WebError, WebResult},
     state::{App, WebState},
@@ -49,6 +50,8 @@ struct SessionAccount {
     login: String,
     can_review: bool,
     can_administer: bool,
+    /// The number of changes in the account's draft.
+    draft: i32,
     csrf: String,
 }
 
@@ -71,13 +74,17 @@ pub(crate) async fn session(
     State(app): State<WebState>,
     headers: HeaderMap,
 ) -> WebResult<Json<Session>> {
-    let account = account(&app, &headers).await?.map(|user| SessionAccount {
-        id: user.id,
-        login: user.login,
-        can_review: user.role.grants(Permission::Review),
-        can_administer: user.role.grants(Permission::Administer),
-        csrf: user.csrf,
-    });
+    let account = match account(&app, &headers).await? {
+        Some(user) => Some(SessionAccount {
+            id: user.id,
+            login: user.login,
+            can_review: user.role.grants(Permission::Review),
+            can_administer: user.role.grants(Permission::Administer),
+            draft: author::draft_size(&app, user.id).await?,
+            csrf: user.csrf,
+        }),
+        None => None,
+    };
     Ok(Json(Session {
         sign_in: app.github.is_some(),
         runner: trakkin_mappings_source::registry::runner(),

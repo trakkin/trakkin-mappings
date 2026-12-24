@@ -5,7 +5,7 @@ import Pencil from "@lucide/svelte/icons/pencil";
 import TableProperties from "@lucide/svelte/icons/table-properties";
 import Unlink from "@lucide/svelte/icons/unlink";
 import { Checkbox, Chip, IconButton, Notice, Panel, SectionHeading } from "@trakkin/svelte";
-import type { ComparedEntry, SuggestedPair, Suggestion } from "#/lib/api/generated/client.ts";
+import type { MappedEntry, SuggestedPair, Suggestion } from "#/lib/api/generated/client.ts";
 import { written } from "#/lib/components/catalog/outline.ts";
 import Facts from "#/lib/components/mappings/Facts.svelte";
 import PairHeader from "#/lib/components/mappings/PairHeader.svelte";
@@ -19,7 +19,7 @@ let { pair, suggestion, accepted = $bindable() }: Props = $props();
 const { mappings, facts, evidence } = $derived(suggestion);
 const several = $derived(mappings.length > 1);
 
-function places(sides: ComparedEntry[]) {
+function places(sides: MappedEntry[]) {
   return sides.map(({ places }) => written(places)).join(", ");
 }
 
@@ -95,7 +95,7 @@ function toggle(proposal: string, on: boolean) {
               icon={Unlink}
               size="sm"
               variant="ghost"
-              label="Create negative assertion"
+              label="Mark as not equivalent"
               {...composeLink(deny)}
             />
           {/if}

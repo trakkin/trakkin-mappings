@@ -3,11 +3,12 @@ import FileDiff from "@lucide/svelte/icons/file-diff";
 import Layers from "@lucide/svelte/icons/layers";
 import { SectionHeading } from "@trakkin/svelte";
 import type { Change, ChangedMapping } from "#/lib/api/generated/client.ts";
+import { written } from "#/lib/components/catalog/outline.ts";
+import ChangedRecords from "#/lib/components/mappings/ChangedRecords.svelte";
+import { describe } from "#/lib/components/mappings/pair.ts";
 import PairHeader from "#/lib/components/mappings/PairHeader.svelte";
 
 type Props = { mapping: ChangedMapping; change: Change };
-
-const labels = { added: "New", updated: "Updated", removed: "Removed" } satisfies Record<Change, string>;
 
 let { mapping, change }: Props = $props();
 
@@ -15,11 +16,10 @@ const largest = $derived(Math.max(...mapping.coverage.map(({ linked }) => linked
 </script>
 
 <PairHeader
-  left={[mapping.pair.left]}
-  right={[mapping.pair.right]}
+  {...describe(mapping.pair)}
   operator={mapping.pair.operator}
-  label={labels[change]}
-  relation={mapping.relation}
+  relation={mapping.pair.relation}
+  {change}
 />
 {#if mapping.coverage.length > 1}
   <section class="space-y-3">
@@ -54,7 +54,9 @@ const largest = $derived(Math.max(...mapping.coverage.map(({ linked }) => linked
         </div>
       {/each}
     </div>
-    <p class="text-label text-text-secondary first-letter:uppercase">{mapping.detail}</p>
+    {#if mapping.places.length}
+      <p class="text-label text-text-secondary">{written(mapping.places)}</p>
+    {/if}
   </section>
 {/if}
 <section class="space-y-2">
@@ -64,18 +66,8 @@ const largest = $derived(Math.max(...mapping.coverage.map(({ linked }) => linked
   >
     What changed
   </SectionHeading>
-  <div
-    class="overflow-hidden rounded-control border border-border-subtle bg-surface-canvas py-1 font-mono text-label text-text-secondary"
-  >
-    {#each mapping.added as statement}
-      <p class="flex gap-2 bg-success/10 px-2.5 py-0.5">
-        <span class="text-success">+</span><span class="wrap-anywhere">{statement}</span>
-      </p>
-    {/each}
-    {#each mapping.removed as statement}
-      <p class="flex gap-2 bg-danger/10 px-2.5 py-0.5">
-        <span class="text-danger">&minus;</span><span class="wrap-anywhere">{statement}</span>
-      </p>
-    {/each}
-  </div>
+  <ChangedRecords
+    removed={mapping.removed}
+    added={mapping.added}
+  />
 </section>

@@ -1,12 +1,11 @@
-pub(crate) mod http;
-pub(crate) mod inbox;
-mod submissions;
+mod changes;
+mod diff;
+pub(crate) mod draft;
+pub(crate) mod submissions;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod webhook;
 
-pub(crate) use http::{changes, manage, submit};
-pub(crate) use inbox::review;
 pub(crate) use webhook::webhook;
 
 use std::{
@@ -155,7 +154,9 @@ impl Checkout {
             }
         }
         if plan.files.is_empty() {
-            return Err(WebError::bad("The staged changes produce an empty patch."));
+            return Err(WebError::bad(
+                "The mapping repository already contains these changes.",
+            ));
         }
         let paths: Vec<_> = plan.files.iter().map(|file| file.path.clone()).collect();
         let mut before = self.corpus.patch_inputs(&revision, &paths)?;
@@ -170,7 +171,7 @@ impl Checkout {
         }
         if files.len() > 128 || serde_json::to_vec(&files)?.len() > 16 * 1024 * 1024 {
             return Err(WebError::bad(
-                "This patch is too large to submit here. Stage fewer changes.",
+                "This patch is too large to submit here. Keep fewer changes in your draft.",
             ));
         }
         let digest = submission.digest(&self.location, &manifest, &revision, scope.as_ref())?;
@@ -264,7 +265,7 @@ async fn build_preview(
     editing: Option<&submissions::Editing>,
 ) -> WebResult<Preview> {
     if items.is_empty() {
-        return Err(WebError::bad("There are no staged changes."));
+        return Err(WebError::bad("Your draft is empty."));
     }
     let keys = items
         .iter()

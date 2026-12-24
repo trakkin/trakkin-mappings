@@ -1,18 +1,17 @@
 <script lang="ts">
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
-import Database from "@lucide/svelte/icons/database";
-import { Chip, MediaArtwork, Notice, Pagination, Select } from "@trakkin/svelte";
+import { Chip } from "@trakkin/svelte";
 import { cubicOut } from "svelte/easing";
 import { prefersReducedMotion } from "svelte/motion";
 import { slide } from "svelte/transition";
-import { getErrorMessage } from "#/lib/api/client.ts";
-import { listChangedMappings, type ChangelogSources, type Day } from "#/lib/api/generated/client.ts";
-import Artwork from "#/lib/components/catalog/Artwork.svelte";
+import type { Day } from "#/lib/api/generated/client.ts";
+import { sourceName } from "#/lib/state/sources.ts";
 import { countMappings, type Loaded, type Request, type View } from "#/routes/changelog/changes.ts";
+import DayEntries from "#/routes/changelog/DayEntries.svelte";
+import DayMappings from "#/routes/changelog/DayMappings.svelte";
 
 type Props = {
   day: Day;
-  sources: ChangelogSources;
   columns: number;
   size: number;
   selected?: number;
@@ -25,7 +24,7 @@ type Props = {
 
 const dayLength = 86_400_000;
 
-let { day, sources, columns, size, selected, view, loaded, link, onview, onload }: Props = $props();
+let { day, columns, size, selected, view, loaded, link, onview, onload }: Props = $props();
 
 const id = $props.id();
 const date = $derived(new Date(day.day));
@@ -47,54 +46,8 @@ const totals = $derived([
   },
 ] as const);
 
-const change = $derived(view?.change === "entries" ? undefined : view?.change);
-const pair = $derived(view?.sources);
-const offset = $derived(view && size ? Math.floor(view.offset / size) * size : 0);
-const total = $derived(change ? countMappings(day, change, pair) : 0);
-const paged = $derived(!!change && countMappings(day, change) > size);
-const height = $derived(Math.ceil((paged ? size : total) / columns));
-const pairs = $derived(
-  change
-    ? day.mappings
-        .filter((changes) => changes[change])
-        .toSorted((a, b) => b[change] - a[change])
-        .map((changes) => ({
-          label: `${changes.sources.split("+").map(source).join(" and ")} \u00b7 ${changes[change].toLocaleString()}`,
-          value: changes.sources,
-        }))
-    : [],
-);
-const request = $derived<Request | undefined>(
-  change && size ? { change, sources: pair, offset, limit: size } : undefined,
-);
-const loading = $derived(loaded?.request !== request);
-const results = $derived(loaded?.request.change === change ? loaded : undefined);
-const rows = $derived(
-  results?.mappings.map((mapping, i) => {
-    const item = results.request.offset + i;
-    return { ...mapping, item, href: link(results.request, item) };
-  }),
-);
-
-$effect(() => {
-  if (!request) return;
-  const current = request;
-  const controller = new AbortController();
-  listChangedMappings(day.day, current, { signal: controller.signal }).then(
-    (mappings) => onload({ request: current, mappings }),
-    (error) => {
-      if (!controller.signal.aborted) onload({ request: current, mappings: [], failure: getErrorMessage(error) });
-    },
-  );
-  return () => controller.abort();
-});
-
 function format(options: Intl.DateTimeFormatOptions) {
   return date.toLocaleDateString(undefined, { ...options, timeZone: "UTC" });
-}
-
-function source(namespace: string) {
-  return sources[namespace]?.name ?? namespace;
 }
 
 function toggle() {
@@ -144,10 +97,10 @@ function toggle() {
           tone="warning"
           status
           class="min-w-0 shrink!"
-          title={incomplete.map((entries) => source(entries.source)).join(", ")}
+          title={incomplete.map(({ source }) => sourceName(source)).join(", ")}
         >
           <span class="truncate">
-            {incomplete.length === 1 ? source(incomplete[0].source) : `${incomplete.length} sources`} incomplete
+            {incomplete.length === 1 ? sourceName(incomplete[0].source) : `${incomplete.length} sources`} incomplete
           </span>
         </Chip>
       {/if}
@@ -193,125 +146,21 @@ function toggle() {
   {#if view}
     <div transition:slide={{ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut }}>
       {#if view.change === "entries"}
-        <dl class="page-gutter grid grid-cols-2 gap-x-6 gap-y-4 py-4 @2xl:grid-cols-5">
-          {#each day.entries as entries (entries.source)}
-            {const icon = $derived(sources[entries.source]?.icon_url)}
-            <div class="min-w-0">
-              <dt class="flex min-w-0 items-center gap-2 text-label font-medium text-text-secondary">
-                <MediaArtwork
-                  shape="square"
-                  frame="thumbnail"
-                  images={icon ? [{ src: icon, fit: "contain" }] : []}
-                  class="size-5 shrink-0 [&_img]:p-[10%]"
-                >
-                  {#snippet placeholder()}
-                    <Database
-                      size={11}
-                      aria-hidden="true"
-                    />
-                  {/snippet}
-                </MediaArtwork>
-                <span class="truncate">{source(entries.source)}</span>
-              </dt>
-              <dd class="mt-1 flex flex-wrap gap-x-2.5 text-label tabular-nums">
-                {#if entries.added}
-                  <span
-                    title="Added"
-                    class="text-success"
-                  >
-                    +{entries.added.toLocaleString()}
-                  </span>
-                {/if}
-                {#if entries.updated}
-                  <span
-                    title="Updated"
-                    class="text-text-muted"
-                  >
-                    ~{entries.updated.toLocaleString()}
-                  </span>
-                {/if}
-                {#if entries.removed}
-                  <span
-                    title="Removed"
-                    class="text-danger"
-                  >
-                    &minus;{entries.removed.toLocaleString()}
-                  </span>
-                {/if}
-                {#if !entries.complete}<span class="text-warning">Incomplete</span>{/if}
-              </dd>
-            </div>
-          {/each}
-        </dl>
+        <DayEntries changes={day.entries} />
       {:else}
-        <div class="page-gutter @container py-2.5">
-          {#if results?.failure}
-            <Notice>{results.failure}</Notice>
-          {:else}
-            <ul
-              aria-busy={loading}
-              class="-mx-1.5 grid content-start gap-x-1"
-              style:grid-template-columns={`repeat(${columns},minmax(0,1fr))`}
-              style:min-height={`${height * 3.25}rem`}
-            >
-              {#each rows as { key, entry, detail, item, href } (key)}
-                {const removed = $derived(change === "removed")}
-                <li
-                  class={[
-                    "relative flex h-13 min-w-0 items-center gap-2.5 rounded-control px-1.5 transition-colors duration-(--motion-fast)",
-                    item === selected ? "bg-accent/8" : "hover:bg-white/4",
-                  ]}
-                >
-                  <Artwork
-                    {entry}
-                    class={removed ? "opacity-50 grayscale" : undefined}
-                  />
-                  <div class="min-w-0">
-                    <a
-                      {href}
-                      data-sveltekit-reset="false"
-                      aria-current={item === selected ? "true" : undefined}
-                      title={entry.title || entry.reference}
-                      class={[
-                        "block scroll-mt-16 scroll-mb-8 truncate text-label font-medium outline-none after:absolute after:inset-0 after:rounded-control focus-visible:after:ring-2 focus-visible:after:ring-accent",
-                        removed ? "text-text-muted" : "text-text-primary",
-                      ]}
-                    >
-                      {entry.title || entry.reference}
-                    </a>
-                    <p class="truncate text-meta text-text-muted">{detail}</p>
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#if paged}
-            <div class="mt-1.5 flex items-center gap-x-3 text-meta text-text-muted">
-              <span class="whitespace-nowrap tabular-nums">
-                {(offset + 1).toLocaleString()}&ndash;{Math.min(offset + size, total).toLocaleString()} of {total.toLocaleString()}
-              </span>
-              {#if pairs.length > 1}
-                <Select
-                  ariaLabel="Sources"
-                  controlSize="sm"
-                  class="max-w-56 min-w-0 flex-1"
-                  value={pair ?? "*"}
-                  items={[{ label: "All sources", value: "*" }, ...pairs]}
-                  onValueChange={(value) => onview({ ...view, sources: value === "*" ? undefined : value, offset: 0 })}
-                />
-              {/if}
-              <Pagination
-                label={`${name} changes`}
-                class="ml-auto"
-                pageIndex={offset / size}
-                {loading}
-                hasNext={offset + size < total}
-                onprevious={() => onview({ ...view, offset: offset - size })}
-                onnext={() => onview({ ...view, offset: offset + size })}
-              />
-            </div>
-          {/if}
-        </div>
+        <DayMappings
+          {day}
+          {name}
+          change={view.change}
+          {view}
+          {columns}
+          {size}
+          {selected}
+          {loaded}
+          {link}
+          {onview}
+          {onload}
+        />
       {/if}
     </div>
   {/if}

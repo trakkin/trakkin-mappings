@@ -3,7 +3,7 @@ mod editor;
 mod validation;
 
 pub(crate) use self::{
-    drafts::{DRAFT_LIMIT, DraftItem, draft, save},
+    drafts::{DRAFT_LIMIT, DraftItem, discard, draft, draft_size, save},
     validation::{Validation, validate},
 };
 
@@ -62,10 +62,11 @@ pub(crate) struct ComposeQuery {
     #[param(value_type = Option<String>)]
     #[schema(value_type = Option<String>)]
     pub(crate) edit: Option<Digest>,
+    /// The key of a change in your draft.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[param(value_type = Option<String>)]
     #[schema(value_type = Option<String>)]
-    pub(crate) staged: Option<Digest>,
+    pub(crate) draft: Option<Digest>,
     /// The side to start with, as in a mapping statement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) left: Option<String>,
@@ -91,7 +92,7 @@ pub(crate) struct Composer {
 #[serde(rename_all = "lowercase")]
 enum Action {
     Check,
-    Stage,
+    Save,
     Remove,
 }
 
@@ -103,14 +104,6 @@ pub(crate) struct Edit {
     #[serde(default)]
     text: String,
     form: Option<StatementForm>,
-}
-
-#[derive(Deserialize, utoipa::ToSchema)]
-pub struct Remove {
-    csrf: String,
-    #[schema(value_type = String)]
-    key: Digest,
-    version: i64,
 }
 
 #[utoipa::path(
@@ -131,7 +124,7 @@ pub async fn picker(
     auth::required(&app, &headers).await?;
     let matches = if let Ok(reference) = query.q.parse::<NativeRef>() {
         app.catalog
-            .lookup(&[reference])
+            .lookup(&[&reference])
             .await?
             .into_values()
             .filter(|entry| entry.state == "Present")
@@ -196,10 +189,10 @@ pub async fn positions(
 #[utoipa::path(
     get, path = "/api/compose",
     operation_id = "getComposer",
-    summary = "Open a draft, suggestion or reviewed mapping for editing",
+    summary = "Open a changed, suggested or reviewed mapping for editing",
     params(ComposeQuery),
     responses(
-        (status = 200, description = "Open a draft, suggestion or reviewed mapping for editing", body = Composer),
+        (status = 200, description = "Open a changed, suggested or reviewed mapping for editing", body = Composer),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
@@ -215,20 +208,23 @@ pub async fn compose(
         ..Default::default()
     };
     let mut text = String::new();
-    if let Some(key) = query.staged {
-        let item = edits
-            .iter()
-            .find(|item| item.key == key)
-            .ok_or_else(|| WebError::new(StatusCode::NOT_FOUND, "Draft item not found."))?;
+    if let Some(key) = query.draft {
+        let item = edits.iter().find(|item| item.key == key).ok_or_else(|| {
+            WebError::new(
+                StatusCode::NOT_FOUND,
+                "This change is no longer in your draft.",
+            )
+        })?;
         context.original = item.original.clone();
         context.expected = item.expected.clone();
         text = item.text.clone().unwrap_or_default();
-        context.staged = Some(key);
+        context.draft = Some(key);
         context.suggestion = item.proposal.clone();
     } else if let Some(id) = query.edit {
         let (_, assertion) = app.index.get(&id, None).await.map_err(index_error)?;
-        let assertion = assertion
-            .ok_or_else(|| WebError::new(StatusCode::NOT_FOUND, "Reviewed assertion not found."))?;
+        let assertion = assertion.ok_or_else(|| {
+            WebError::new(StatusCode::NOT_FOUND, "This mapping no longer exists.")
+        })?;
         context.original = Some(id);
         context.expected = Some(assertion.record_token);
         text = assertion.source;
@@ -277,7 +273,7 @@ pub async fn compose(
 #[utoipa::path(
     post, path = "/api/compose",
     operation_id = "editMapping",
-    summary = "Check a mapping, or stage an edit or removal",
+    summary = "Check a mapping, or save its change or removal to your draft",
     request_body = Edit,
     responses(
         (status = 200, description = "Check result", body = MappingCheck),
@@ -298,7 +294,7 @@ pub async fn edit(
             let checked = check_edit(&app, &context, &edit.text, edit.form.as_ref()).await?;
             Ok(Json(checked).into_response())
         }
-        Action::Stage => {
+        Action::Save => {
             let text = match &edit.form {
                 Some(form) => apply_form(&edit.text, form, RECORD_LIMITS).map_err(WebError::bad)?,
                 None => edit.text,
@@ -306,14 +302,16 @@ pub async fn edit(
             let item = validate_edit(&app, &context, &text).await?;
             let (version, mut edits) = draft(&app, user.id).await?;
             if context.version != version {
-                return Err(WebError::conflict("The draft changed. Reopen this editor."));
+                return Err(WebError::conflict(
+                    "Your draft changed. Reopen this editor.",
+                ));
             }
             edits.retain(|edit| {
-                Some(&edit.key) != context.staged.as_ref() && edit.identity() != item.identity()
+                Some(&edit.key) != context.draft.as_ref() && edit.identity() != item.identity()
             });
             if edits.iter().any(|edit| edit.key == item.key) {
                 return Err(WebError::conflict(
-                    "Another edit in your draft already changes this mapping.",
+                    "Another change in your draft already covers this mapping.",
                 ));
             }
             edits.push(item);
@@ -324,7 +322,7 @@ pub async fn edit(
             let (_, mut edits) = draft(&app, user.id).await?;
             let item = reviewed_removal(&app, &context).await?;
             edits.retain(|other| {
-                other.identity() != item.identity() && Some(&other.key) != context.staged.as_ref()
+                other.identity() != item.identity() && Some(&other.key) != context.draft.as_ref()
             });
             edits.push(item);
             save(&app, &user, context.version, edits).await?;
@@ -348,7 +346,7 @@ async fn reviewed_removal(app: &App, context: &EditContext) -> WebResult<DraftIt
     let id = context
         .original
         .clone()
-        .ok_or_else(|| WebError::bad("No reviewed assertion selected."))?;
+        .ok_or_else(|| WebError::bad("Choose a mapping to remove."))?;
     let expected = context
         .expected
         .clone()
@@ -362,32 +360,6 @@ async fn reviewed_removal(app: &App, context: &EditContext) -> WebResult<DraftIt
         findings: Vec::new(),
         proposal: None,
     })
-}
-
-#[utoipa::path(
-    post, path = "/api/changes/remove",
-    operation_id = "unstageMapping",
-    summary = "Remove one edit from the current draft",
-    request_body = Remove,
-    responses(
-        (status = 204, description = "Change saved"),
-        (status = "default", description = "Request failed", body = crate::response::Problem)
-    )
-)]
-pub async fn remove(
-    State(app): State<WebState>,
-    headers: HeaderMap,
-    Json(form): Json<Remove>,
-) -> WebResult<StatusCode> {
-    let user = auth::required(&app, &headers).await?;
-    auth::check_csrf(&user, &form.csrf)?;
-    let (version, mut edits) = draft(&app, user.id).await?;
-    if form.version != version {
-        return Err(WebError::conflict("The draft changed. Reload Changes."));
-    }
-    edits.retain(|edit| edit.key != form.key);
-    save(&app, &user, version, edits).await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

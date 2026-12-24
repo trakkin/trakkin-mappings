@@ -10,7 +10,10 @@ export const lists: Partial<Record<RouteId, string[]>> = {
   "/contribute/(suggestions)": search,
   "/contribute/partly-mapped": search,
   "/contribute/not-mapped": search,
-  "/changes": ["preview", "file", "submitted", "page", "cursor"],
+  "/changes/(draft)": ["page"],
+  "/changes/preview": ["file"],
+  "/changes/submitted": ["cursor"],
+  "/changes/review": ["cursor"],
   "/changelog": ["date"],
 };
 

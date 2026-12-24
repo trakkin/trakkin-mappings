@@ -20,7 +20,7 @@ pub(crate) struct EditContext {
     #[schema(value_type = Option<String>, required = true)]
     pub(super) expected: Option<Digest>,
     #[schema(value_type = Option<String>, required = true)]
-    pub(super) staged: Option<Digest>,
+    pub(super) draft: Option<Digest>,
     #[schema(value_type = Option<String>, required = true)]
     pub(super) suggestion: Option<Digest>,
 }
@@ -164,11 +164,11 @@ pub(super) async fn entries<'a>(
 ) -> WebResult<BTreeMap<String, MappingEntry>> {
     let references = references
         .into_iter()
-        .filter_map(|reference| reference.parse().ok())
-        .collect::<Vec<NativeRef>>();
+        .filter_map(|reference| reference.parse::<NativeRef>().ok())
+        .collect::<Vec<_>>();
     Ok(app
         .catalog
-        .lookup(&references)
+        .lookup(&references.iter().collect::<Vec<_>>())
         .await?
         .into_values()
         .filter_map(|entry| entry.document)

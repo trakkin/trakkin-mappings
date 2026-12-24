@@ -19,7 +19,7 @@ const rows = {
   entry: { controls: [197, 229], row: 44 },
   contribute: { controls: [232, 300], row: 56 },
   draft: { controls: [200, 260], row: 56 },
-  submitted: { controls: [155, 187], row: 65 },
+  submissions: { controls: [187, 219], row: 56 },
 };
 
 function isPosition(value: unknown): value is Position {

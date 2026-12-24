@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     slice,
 };
 
@@ -108,20 +108,19 @@ pub(crate) async fn entry(
     };
     let references = connections
         .iter()
-        .map(|connection| connection.reference.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
+        .map(|connection| &connection.reference)
         .collect::<Vec<_>>();
     let entries = app.catalog.lookup(&references).await?;
     let document = found.document.as_ref();
     let (outline, compared) = if document.is_some_and(|document| !document.targets.is_empty()) {
-        let compared = references
-            .into_iter()
-            .filter(|reference| query.compare.as_deref() == Some(reference.namespace()))
-            .filter(|reference| {
-                let entry = entries[reference].document.as_ref();
-                entry.is_some_and(|document| !document.targets.is_empty())
+        let compared = entries
+            .values()
+            .filter(|entry| query.compare.as_deref() == Some(entry.reference.namespace()))
+            .filter(|entry| {
+                let document = entry.document.as_ref();
+                document.is_some_and(|document| !document.targets.is_empty())
             })
+            .map(|entry| entry.reference.clone())
             .collect();
         outlines(&app, reference, query.view, compared).await?
     } else {

@@ -2,12 +2,12 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import type { ComposeQuery, GetComposerParams } from "#/lib/api/generated/client.ts";
 
-const keys = ["create", "edit", "staged", "left", "right", "suggestion", "negative"] as const;
+const keys = ["create", "edit", "draft", "left", "right", "suggestion", "negative"] as const;
 
 function parameters(query: ComposeQuery): GetComposerParams {
   return {
     edit: query.edit ?? undefined,
-    staged: query.staged ?? undefined,
+    draft: query.draft ?? undefined,
     left: query.left ?? undefined,
     right: query.right ?? undefined,
     suggestion: query.suggestion ?? undefined,
@@ -30,7 +30,7 @@ export function composing(): GetComposerParams | null {
   if (!keys.some((key) => searchParams.has(key))) return null;
   return parameters({
     edit: searchParams.get("edit"),
-    staged: searchParams.get("staged"),
+    draft: searchParams.get("draft"),
     left: searchParams.get("left"),
     right: searchParams.get("right"),
     suggestion: searchParams.get("suggestion"),
@@ -46,6 +46,11 @@ export function openComposer(query: ComposeQuery) {
 export function closeComposer() {
   if (page.state.compose) history.back();
   else void goto(composeUrl(null), { replace: true, reset: false });
+}
+
+/** Closes the composer and shows the page with the saved change. */
+export function finishComposing() {
+  return goto(composeUrl(null), { replace: true, reset: false, refreshAll: true, state: { saved: true } });
 }
 
 export function composeLink(query: ComposeQuery) {

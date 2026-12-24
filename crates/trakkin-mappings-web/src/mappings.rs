@@ -6,15 +6,15 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{
-    Alignment, Coordinates, Digest, EvaluationBudget, Expression, Interval, Meaning, NativeRef,
-    Record, evaluate,
+    Alignment, Coordinates, Digest, EvaluationBudget, Interval, Meaning, NativeRef, Record,
+    evaluate,
 };
 use trakkin_mappings_source::{projection::Outline, storage::with_observations};
 
 use crate::{
     author::ComposeQuery,
     places::{Entries, Place, Stretch, Values},
-    presentation::{Entry, relationship},
+    presentation::Pair,
     record::parse_record,
     response::{WebError, WebResult},
     state::{App, WebState},
@@ -39,18 +39,10 @@ pub(crate) struct Mapping {
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Comparison {
-    pub operator: &'static str,
-    pub relation: &'static str,
-    left: Vec<ComparedEntry>,
-    right: Vec<ComparedEntry>,
+    #[serde(flatten)]
+    pub pair: Pair,
     positions: Vec<Aligned>,
     record: String,
-}
-
-#[derive(Serialize, utoipa::ToSchema)]
-struct ComparedEntry {
-    entry: Entry,
-    places: Vec<Place>,
 }
 
 #[derive(Default, Serialize, utoipa::ToSchema)]
@@ -68,6 +60,12 @@ struct Position {
     title: Option<String>,
     #[schema(required = true)]
     date: Option<String>,
+}
+
+struct Known {
+    records: Vec<Record>,
+    meanings: Vec<Option<Meaning>>,
+    entries: Entries,
 }
 
 #[derive(Default)]
@@ -99,6 +97,7 @@ pub(crate) async fn mappings(
         .into_iter()
         .filter_map(|id| records.remove_entry(&id))
         .unzip();
+    let records = records.iter().map(String::as_str).collect::<Vec<_>>();
     let comparisons = compare(&app, &records).await?;
     Ok(Json(
         ids.into_iter()
@@ -115,69 +114,55 @@ pub(crate) async fn mappings(
     ))
 }
 
-pub(crate) async fn compare(app: &App, records: &[String]) -> WebResult<Vec<Comparison>> {
-    let parsed = records
-        .iter()
-        .map(|text| parse_record(text))
-        .collect::<WebResult<Vec<_>>>()?;
-    let references = parsed
-        .iter()
-        .flat_map(|record| record.statement().selections())
-        .map(|selection| selection.root.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let entries = app.catalog.lookup(&references).await?;
-    let meanings = parsed
-        .iter()
-        .map(|record| evaluate(record, &mut EvaluationBudget::default()).ok())
-        .collect::<Vec<_>>();
-    let outlines = Outlines::read(app, &meanings, &entries).await?;
-    Ok(parsed
-        .iter()
-        .zip(&meanings)
-        .map(|(record, meaning)| Comparison::new(record, meaning.as_ref(), &entries, &outlines))
+pub(crate) async fn pairs(app: &App, records: &[&str]) -> WebResult<Vec<Pair>> {
+    Ok(Known::read(app, records).await?.pairs().collect())
+}
+
+pub(crate) async fn compare(app: &App, records: &[&str]) -> WebResult<Vec<Comparison>> {
+    let known = Known::read(app, records).await?;
+    let outlines = Outlines::read(app, &known.meanings, &known.entries).await?;
+    Ok(known
+        .pairs()
+        .zip(&known.records)
+        .zip(&known.meanings)
+        .map(|((pair, record), meaning)| Comparison {
+            pair,
+            positions: meaning
+                .as_ref()
+                .map_or_else(Vec::new, |meaning| outlines.align(meaning, &known.entries)),
+            record: record.authored_statement(),
+        })
         .collect())
 }
 
-impl Comparison {
-    fn new(
-        record: &Record,
-        meaning: Option<&Meaning>,
-        entries: &Entries,
-        outlines: &Outlines,
-    ) -> Self {
-        let statement = record.statement();
-        let operator = statement.operator.as_str();
-        let side = |expression: &Expression, intervals: Option<&Vec<Interval>>| {
-            let mut sides = Vec::<ComparedEntry>::new();
-            for selection in &expression.selections {
-                if sides
-                    .iter()
-                    .any(|side| side.entry.reference == selection.root)
-                {
-                    continue;
-                }
-                sides.push(ComparedEntry {
-                    entry: Entry::resolve(&selection.root, entries),
-                    places: intervals
-                        .into_iter()
-                        .flatten()
-                        .filter(|interval| interval.domain.root() == &selection.root)
-                        .filter_map(|interval| Place::new(interval, entries))
-                        .collect(),
-                });
-            }
-            sides
-        };
-        Self {
-            operator,
-            relation: relationship(operator),
-            left: side(&statement.left, meaning.map(|meaning| &meaning.left)),
-            right: side(&statement.right, meaning.map(|meaning| &meaning.right)),
-            positions: meaning.map_or_else(Vec::new, |meaning| outlines.align(meaning, entries)),
-            record: record.authored_statement(),
-        }
+impl Known {
+    async fn read(app: &App, records: &[&str]) -> WebResult<Self> {
+        let records = records
+            .iter()
+            .map(|text| parse_record(text))
+            .collect::<WebResult<Vec<_>>>()?;
+        let references = records
+            .iter()
+            .flat_map(|record| record.statement().selections())
+            .map(|selection| &selection.root)
+            .collect::<Vec<_>>();
+        let entries = app.catalog.lookup(&references).await?;
+        let meanings = records
+            .iter()
+            .map(|record| evaluate(record, &mut EvaluationBudget::default()).ok())
+            .collect();
+        Ok(Self {
+            records,
+            meanings,
+            entries,
+        })
+    }
+
+    fn pairs(&self) -> impl Iterator<Item = Pair> {
+        self.records
+            .iter()
+            .zip(&self.meanings)
+            .map(|(record, meaning)| Pair::new(record.statement(), meaning.as_ref(), &self.entries))
     }
 }
 
@@ -342,7 +327,7 @@ mod tests {
             let Json(found) = mappings(State(app), Query(query)).await.unwrap();
             assert_eq!(found[0].id, id);
             let comparison = &found[0].comparison;
-            assert_eq!(comparison.right[0].entry.title, "Sky");
+            assert_eq!(comparison.pair.right[0].entry.title, "Sky");
             let shown = |position: &Option<Position>| {
                 let position = position.as_ref().unwrap();
                 (position.place.first.clone(), position.title.clone())

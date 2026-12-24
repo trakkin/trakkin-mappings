@@ -159,12 +159,12 @@ fn review_checks_every_selected_version_before_saving_the_draft() {
         assert_eq!(decide("accept", &json!([first[0], retired])).await, 409);
         assert_eq!(decide("accept", &two).await, 204);
         assert_eq!(decide("accept", &two).await, 409);
-        let staged = two.as_array().unwrap().len();
-        let draft = web.page("/changes", &[]).await;
-        assert_eq!(draft["drafts"].as_array().unwrap().len(), staged);
+        let accepted = two.as_array().unwrap().len();
+        let draft = web.page("/draft", &[]).await;
+        assert_eq!(draft["changes"].as_array().unwrap().len(), accepted);
         assert_eq!(draft["version"], 1);
         let remaining = web.page("/suggestions", &[("limit", "1")]).await;
-        assert_eq!(remaining["capacity"], 100 - staged);
+        assert_eq!(remaining["capacity"], 100 - accepted);
         assert_eq!(remaining["total"], pairs.len() - 2);
         assert_eq!(remaining["pairs"], json!([pairs[2]]));
         assert_eq!(decide("dismiss", &versions(&pairs[2..3])).await, 204);

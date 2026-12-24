@@ -84,7 +84,6 @@ function show(day: string, view?: View) {
       {#each data.days as day (day.day)}
         <DaySection
           {day}
-          sources={data.sources}
           {columns}
           size={width && columns * rows}
           selected={selection?.day === day.day ? selection.item : undefined}

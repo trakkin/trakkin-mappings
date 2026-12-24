@@ -1,9 +1,11 @@
 mod create;
+pub(crate) mod http;
 
 pub(super) use create::{publish, submit};
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, QueryBuilder};
 use trakkin_mappings_corpus::Commit;
 
 use super::{Upstream, github};
@@ -13,24 +15,27 @@ use crate::{
     state::{App, Indexed},
 };
 
+/// A pull request and the changes that were last submitted to it.
 #[derive(Serialize, sqlx::FromRow, utoipa::ToSchema)]
-pub(super) struct Contribution {
-    id: i64,
-    pub(super) version: i64,
+pub(super) struct Submission {
+    pub(super) id: i64,
+    version: i64,
+    login: String,
     status: PullStatus,
-    edits: i32,
+    changes: i32,
     delivered: bool,
     #[schema(required = true)]
     pull_number: Option<i64>,
     repository: String,
+    #[schema(value_type = String, format = DateTime)]
+    submitted_at: DateTime<Utc>,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
-#[schema(as = ContributionAction)]
+#[schema(as = SubmissionAction)]
 pub(super) enum Action {
     Edit,
-    Cancel,
     Withdraw,
     Refresh,
     Retry,
@@ -38,7 +43,7 @@ pub(super) enum Action {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Editing {
-    pub(super) id: i64,
+    id: i64,
     pub(super) pull_number: i64,
     revision: String,
     #[sqlx(flatten)]
@@ -206,7 +211,7 @@ impl Current {
         .await?;
         if changed.rows_affected() != 1 {
             return Err(WebError::conflict(
-                "Finish or clear your current draft before editing a pull request.",
+                "Submit or discard your current draft before editing a pull request.",
             ));
         }
         Ok(())
@@ -214,7 +219,7 @@ impl Current {
 }
 
 fn draft_changed() -> WebError {
-    WebError::conflict("The draft changed. Review the new patch.")
+    WebError::conflict("Your draft changed. Review the new patch.")
 }
 
 fn pull_changed() -> WebError {
@@ -226,31 +231,34 @@ fn summary(count: i32, login: &str) -> String {
     format!("{count} {noun} by @{login}")
 }
 
-pub(super) async fn by_author(
+/// Lists the submissions of an account, or what it can review in an indexed repository.
+pub(super) async fn list(
     pool: &PgPool,
     account: i64,
-    after: Option<i64>,
-    limit: u32,
-) -> WebResult<Vec<Contribution>> {
-    Ok(sqlx::query_as(
+    review: Option<&Indexed>,
+    cursor: Option<i64>,
+    limit: usize,
+) -> WebResult<Vec<Submission>> {
+    let mut sql = QueryBuilder::new(
         "SELECT
-             c.id, s.version, c.status, jsonb_array_length(s.edits) AS edits,
-             s.delivered, c.pull_number, c.repository
-         FROM mappings_web.submission s
-         JOIN mappings_web.contribution c ON c.id = s.contribution
-         WHERE
-             s.account = $1 AND s.version < $2
-             AND NOT EXISTS (
-                 SELECT 1 FROM mappings_web.submission newer
-                 WHERE newer.contribution = s.contribution AND newer.version > s.version
-             )
-         ORDER BY s.version DESC LIMIT $3",
-    )
-    .bind(account)
-    .bind(after.unwrap_or(i64::MAX))
-    .bind(i64::from(limit))
-    .fetch_all(pool)
-    .await?)
+             id, version, login, status, jsonb_array_length(edits) AS changes,
+             delivered, pull_number, repository, submitted_at
+         FROM mappings_web.current_submission WHERE id < ",
+    );
+    sql.push_bind(cursor.unwrap_or(i64::MAX));
+    if let Some(indexed) = review {
+        sql.push(" AND delivered AND status IN ('open', 'changes_requested', 'approved')")
+            .push(" AND account <> ")
+            .push_bind(account)
+            .push(" AND instance = ")
+            .push_bind(&indexed.instance)
+            .push(" AND base_branch = ")
+            .push_bind(indexed.location.branch());
+    } else {
+        sql.push(" AND account = ").push_bind(account);
+    }
+    sql.push(" ORDER BY id DESC LIMIT ").push_bind(limit as i64);
+    Ok(sql.build_query_as().fetch_all(pool).await?)
 }
 
 pub(super) async fn editing(
@@ -270,24 +278,6 @@ pub(super) async fn editing(
     .await?)
 }
 
-async fn discard(pool: &PgPool, account: i64, id: i64, version: i64) -> WebResult<()> {
-    let changed = sqlx::query(
-        "UPDATE mappings_web.draft SET
-             version = version + 1, contribution = NULL, edits = '[]'
-         WHERE account = $1 AND contribution = $2 AND version = $3",
-    )
-    .bind(account)
-    .bind(id)
-    .bind(version)
-    .execute(pool)
-    .await?;
-    if changed.rows_affected() != 1 {
-        return Err(draft_changed());
-    }
-
-    Ok(())
-}
-
 pub(super) async fn manage(
     app: &App,
     account: i64,
@@ -295,9 +285,6 @@ pub(super) async fn manage(
     version: i64,
     action: Action,
 ) -> WebResult<()> {
-    if matches!(action, Action::Cancel) {
-        return discard(&app.pool, account, id, version).await;
-    }
     let github = github(app)?;
     let indexed = app.require_indexed().await?;
     github.upstream.target(&indexed)?;

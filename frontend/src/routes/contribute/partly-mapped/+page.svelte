@@ -56,7 +56,7 @@ $effect(() => {
 });
 
 function describe({ entry, count, total, places }: PartlyMappedEntry) {
-  return { entry, detail: `${count} of ${total} left \u00b7 ${written(places)}` };
+  return [{ entry, detail: `${count} of ${total} left \u00b7 ${written(places)}` }];
 }
 
 function write({ entry, views, view }: EntryDetails, nodes: Node[]) {

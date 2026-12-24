@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use axum::{
     Json,
@@ -7,20 +7,18 @@ use axum::{
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_changelog::{Change, Day, History, Mapping, Selection};
-use trakkin_mappings_language::{NativeRef, Record, Value};
-use trakkin_mappings_source::storage::catalog::NativeEntry;
+use trakkin_mappings_language::{EvaluationBudget, Meaning, NativeRef, Record, evaluate};
 
 use crate::{
-    presentation::{Entry, Pair, SourceLabel, relationship, source_labels, value},
+    places::{Entries, Place, Stretch},
+    presentation::{Entry, Pair},
     response::{WebError, WebResult},
     search::page_size,
     state::{App, WebState},
 };
 
 const DAYS_PER_PAGE: usize = 30;
-const LONGEST_RANGE: u64 = 100_000;
-
-type Positions = BTreeMap<Vec<Field>, BTreeSet<u64>>;
+const LONGEST_RANGE: usize = 100_000;
 
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -43,7 +41,6 @@ pub(crate) struct MappingsQuery {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Changelog {
     days: Vec<Day>,
-    sources: BTreeMap<&'static str, SourceLabel>,
     #[schema(required = true, value_type = Option<String>, format = Date)]
     later: Option<NaiveDate>,
     #[schema(required = true, value_type = Option<String>, format = Date)]
@@ -57,33 +54,26 @@ pub(crate) struct Changelog {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct ChangedMapping {
     key: String,
-    entry: Entry,
-    detail: String,
     pair: Pair,
-    relation: &'static str,
+    /// The side of the pair that is easier to recognize.
+    entry: Entry,
+    /// The positions of the entry that weren't connected before.
+    places: Vec<Place>,
     coverage: Vec<Coverage>,
     added: Vec<String>,
     removed: Vec<String>,
 }
 
-#[derive(Debug, Eq, PartialEq, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct Coverage {
     label: String,
     linked: usize,
     added: usize,
 }
 
-#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-struct Field {
-    name: String,
-    number: Option<u64>,
-    text: String,
-}
-
-#[derive(Eq, Ord, PartialEq, PartialOrd)]
-struct Target {
-    depth: usize,
-    name: String,
+struct Linked<'a> {
+    stretch: Stretch<'a>,
+    numbers: BTreeSet<i64>,
 }
 
 #[utoipa::path(
@@ -103,7 +93,6 @@ pub(crate) async fn changelog(
     let page = app.changelog.page(query.date, DAYS_PER_PAGE).await?;
     Ok(Json(Changelog {
         days: page.days,
-        sources: source_labels(),
         later: page.later,
         earlier: page.earlier,
         first: page.first,
@@ -153,9 +142,7 @@ pub(crate) async fn mappings(
         .iter()
         .flat_map(|mapping| mapping.before().chain(mapping.after()))
         .flat_map(|record| record.statement().selections())
-        .map(|selection| selection.root.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
+        .map(|selection| &selection.root)
         .collect::<Vec<_>>();
     let entries = app.catalog.lookup(&references).await?;
     Ok(Json(
@@ -177,7 +164,7 @@ async fn history(app: &App) -> WebResult<Option<History>> {
 }
 
 impl ChangedMapping {
-    fn new(mapping: &Mapping, entries: &BTreeMap<NativeRef, NativeEntry>) -> Option<Self> {
+    fn new(mapping: &Mapping, entries: &Entries) -> Option<Self> {
         let statement = mapping
             .after()
             .chain(mapping.before())
@@ -188,18 +175,18 @@ impl ChangedMapping {
                     .filter(|selection| selection.selector.is_some())
                     .count()
             })?;
-        let pair = Pair::entries(statement, entries);
-        let entry = pair.primary().clone();
-        let relation = relationship(pair.operator);
-        let (detail, coverage) = coverage(mapping, &entry.reference).unwrap_or_else(|| {
-            let detail = match pair.operator {
-                "<=>" => entry.metadata(),
-                _ => relation.to_owned(),
-            };
-            (detail, Vec::new())
-        });
+        let pair = Pair::new(statement, None, entries);
+        let entry = pair
+            .left
+            .iter()
+            .take(1)
+            .chain(pair.right.iter().take(1))
+            .map(|mapped| &mapped.entry)
+            .max_by_key(|entry| (entry.image.is_some(), !entry.title.is_empty()))?
+            .clone();
+        let (places, coverage) = coverage(mapping, &entry.reference, entries);
         let statements = |records: &mut dyn Iterator<Item = &Record>| {
-            records.map(Record::authored_statement).collect::<Vec<_>>()
+            records.map(Record::authored_statement).collect()
         };
         Some(Self {
             key: statement
@@ -209,10 +196,9 @@ impl ChangedMapping {
                 .into_iter()
                 .collect::<Vec<_>>()
                 .join(" "),
-            detail,
-            relation,
-            entry,
             pair,
+            entry,
+            places,
             coverage,
             added: statements(&mut mapping.added()),
             removed: statements(&mut mapping.removed()),
@@ -220,113 +206,84 @@ impl ChangedMapping {
     }
 }
 
-impl Field {
-    fn new(name: &str, content: &Value) -> Self {
-        let text = value(content);
-        Self {
-            name: name.to_owned(),
-            number: text.parse().ok(),
-            text,
-        }
+impl Linked<'_> {
+    fn order(&self) -> Vec<(Option<i64>, &str)> {
+        let within = self.stretch.within.iter();
+        within
+            .map(|(_, value)| (value.parse().ok(), value.as_str()))
+            .collect()
     }
 }
 
-fn coverage(mapping: &Mapping, root: &NativeRef) -> Option<(String, Vec<Coverage>)> {
-    let before = positions(mapping.before(), root);
-    let mut added = positions(mapping.added(), root);
-    for (target, groups) in &mut added {
-        for (group, numbers) in &mut *groups {
-            if let Some(known) = before.get(target).and_then(|groups| groups.get(group)) {
-                numbers.retain(|number| !known.contains(number));
-            }
+fn coverage(mapping: &Mapping, root: &NativeRef, entries: &Entries) -> (Vec<Place>, Vec<Coverage>) {
+    let [before, added, after] = [
+        meanings(mapping.before()),
+        meanings(mapping.added()),
+        meanings(mapping.after()),
+    ];
+    let known = linked(&before, root);
+    let mut added = linked(&added, root);
+    for found in &mut added {
+        if let Some(known) = beside(&known, found) {
+            found.numbers.retain(|number| !known.contains(number));
         }
-        groups.retain(|_, numbers| !numbers.is_empty());
     }
-    let count = |groups: &Positions| groups.values().map(BTreeSet::len).sum::<usize>();
-    let (target, added) = added
-        .iter()
-        .filter(|(_, groups)| !groups.is_empty())
-        .max_by_key(|(target, groups)| (target.depth, count(groups)))?;
-    let linked = positions(mapping.after(), root).remove(target)?;
-    let mut detail = match added.first_key_value() {
-        Some((group, _)) if added.len() == 1 => labels(group),
-        _ => Vec::new(),
+    added.retain(|found| !found.numbers.is_empty());
+    let Some(depth) = added.iter().map(|found| found.stretch.within.len()).max() else {
+        return Default::default();
     };
-    let total = count(added);
-    let numbers = added.values().next()?;
-    let (first, last) = (numbers.first()?, numbers.last()?);
-    detail.push(if added.len() > 1 || (last - first) as usize >= total {
-        format!("{total} {}s", target.name)
-    } else if first == last {
-        format!("{} {first}", target.name)
-    } else {
-        format!("{} {first}\u{2013}{last}", target.name)
-    });
-    let coverage = linked
+    added.retain(|found| found.stretch.within.len() == depth);
+    let places = added
         .iter()
-        .map(|(group, numbers)| Coverage {
-            label: labels(group).join(" \u{00b7} "),
-            linked: numbers.len(),
-            added: added.get(group).map_or(0, BTreeSet::len),
+        .flat_map(|found| found.stretch.places(&found.numbers, entries))
+        .collect();
+    let coverage = linked(&after, root)
+        .iter()
+        .filter(|found| found.stretch.within.len() == depth)
+        .map(|found| Coverage {
+            label: found.stretch.place(&found.stretch.values, entries).within,
+            linked: found.numbers.len(),
+            added: beside(&added, found).map_or(0, BTreeSet::len),
         })
         .collect();
-    Some((detail.join(" \u{00b7} "), coverage))
+    (places, coverage)
 }
 
-fn positions<'a>(
-    records: impl Iterator<Item = &'a Record>,
-    root: &NativeRef,
-) -> BTreeMap<Target, Positions> {
-    let mut targets = BTreeMap::<_, Positions>::new();
-    for selection in records.flat_map(|record| record.statement().selections()) {
-        let Some(selector) = &selection.selector else {
-            continue;
-        };
-        let Some(predicate) = selector.predicates.get(&selector.target) else {
-            continue;
-        };
-        if &selection.root != root {
-            continue;
-        }
-        let group = selector
-            .predicates
-            .iter()
-            .filter(|(name, _)| **name != selector.target)
-            .map(|(name, predicate)| Field::new(name.as_str(), &predicate.value))
-            .collect::<Vec<_>>();
-        let target = Target {
-            depth: group.len(),
-            name: selector.target.to_string(),
-        };
-        targets
-            .entry(target)
-            .or_default()
-            .entry(group)
-            .or_default()
-            .extend(numbers(&predicate.value));
-    }
-    targets
-}
-
-fn numbers(value: &Value) -> Vec<u64> {
-    match value {
-        Value::Scalar(number) => number.parse().into_iter().collect(),
-        Value::Set(numbers) => numbers.iter().flat_map(|number| number.parse()).collect(),
-        Value::Range { lower, upper } => match (lower.parse::<u64>(), upper) {
-            (Ok(first), Some(last)) => match last.parse::<u64>() {
-                Ok(last) if last < first.saturating_add(LONGEST_RANGE) => (first..=last).collect(),
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
-        },
-    }
-}
-
-fn labels(group: &[Field]) -> Vec<String> {
-    group
-        .iter()
-        .map(|field| format!("{} {}", field.name, field.text))
+fn meanings<'a>(records: impl Iterator<Item = &'a Record>) -> Vec<Meaning> {
+    records
+        .filter_map(|record| evaluate(record, &mut EvaluationBudget::default()).ok())
         .collect()
+}
+
+/// The numbered positions of an entry, by what they are within.
+fn linked<'a>(meanings: &'a [Meaning], root: &NativeRef) -> Vec<Linked<'a>> {
+    let mut linked = Vec::<Linked<'a>>::new();
+    let intervals = meanings
+        .iter()
+        .flat_map(|meaning| meaning.left.iter().chain(&meaning.right))
+        .filter(|interval| interval.domain.root() == root);
+    for stretch in intervals.filter_map(Stretch::new) {
+        let Some(numbers) = stretch.values.numbers() else {
+            continue;
+        };
+        let numbers = numbers.take(LONGEST_RANGE).collect();
+        let known = linked
+            .iter_mut()
+            .find(|known| known.stretch.beside(&stretch));
+        match known {
+            Some(known) => known.numbers.extend(numbers),
+            None => linked.push(Linked { stretch, numbers }),
+        }
+    }
+    linked.sort_by(|a, b| a.order().cmp(&b.order()));
+    linked
+}
+
+fn beside<'a>(linked: &'a [Linked<'_>], other: &Linked<'_>) -> Option<&'a BTreeSet<i64>> {
+    linked
+        .iter()
+        .find(|found| found.stretch.beside(&other.stretch))
+        .map(|found| &found.numbers)
 }
 
 #[cfg(test)]
@@ -411,17 +368,28 @@ mod tests {
                     serde_json::to_value(response).unwrap()
                 };
 
+                let places = |mapping: &Value| {
+                    let places = mapping["places"].as_array().unwrap().iter();
+                    let text = |place: &Value, field: &str| place[field].as_str().unwrap().to_owned();
+                    places
+                        .map(|place| {
+                            let [within, first, last] =
+                                ["within", "first", "last"].map(|field| text(place, field));
+                            format!("{within}: {first} to {last}")
+                        })
+                        .collect::<Vec<_>>()
+                };
+
                 assert_eq!(days().await["days"], json!([]));
                 app.changelog.record_mappings(&history, &head).await.unwrap();
                 let listed = days().await;
                 assert_eq!(listed["earlier"], Value::Null);
-                assert_eq!(listed["sources"]["example.left"]["name"], "example.left");
                 let day = &listed["days"][0]["day"];
                 let added = changed(day, Change::Added).await;
                 assert_eq!(added.as_array().unwrap().len(), 1);
                 assert_eq!(added[0]["entry"]["title"], "Sky");
-                assert_eq!(added[0]["detail"], "season 1 \u{00b7} episode 1\u{2013}12");
-                assert_eq!(added[0]["relation"], "Equivalent");
+                assert_eq!(added[0]["pair"]["relation"], "Equivalent");
+                assert_eq!(places(&added[0]), ["Season 1: 1 to 12"]);
 
                 repository.write(
                     shard,
@@ -439,16 +407,19 @@ mod tests {
                 let day = &listed["days"][0]["day"];
                 let added = changed(day, Change::Added).await;
                 assert_eq!(added[0]["entry"]["title"], "Sea");
-                assert_eq!(added[0]["detail"], "Film \u{00b7} 2021");
+                assert_eq!(added[0]["places"], json!([]));
                 assert_eq!(added[0]["coverage"], json!([]));
                 let updated = changed(day, Change::Updated).await;
-                assert_eq!(updated[0]["detail"], "4 episodes");
+                assert_eq!(
+                    places(&updated[0]),
+                    ["Season 2: 1 to 3", "Season 10: 2 to 2"]
+                );
                 assert_eq!(
                     updated[0]["coverage"],
                     json!([
-                        {"label": "season 1", "linked": 12, "added": 0},
-                        {"label": "season 2", "linked": 3, "added": 3},
-                        {"label": "season 10", "linked": 1, "added": 1},
+                        {"label": "Season 1", "linked": 12, "added": 0},
+                        {"label": "Season 2", "linked": 3, "added": 3},
+                        {"label": "Season 10", "linked": 1, "added": 1},
                     ])
                 );
                 assert_eq!(updated[0]["added"].as_array().unwrap().len(), 2);

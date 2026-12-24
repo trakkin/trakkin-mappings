@@ -66,6 +66,16 @@ pub(crate) async fn draft(app: &App, account: i64) -> WebResult<(i64, Vec<DraftI
         .unwrap_or_default())
 }
 
+pub(crate) async fn draft_size(app: &App, account: i64) -> WebResult<i32> {
+    let size: Option<i32> = sqlx::query_scalar(
+        "SELECT jsonb_array_length(edits) FROM mappings_web.draft WHERE account = $1",
+    )
+    .bind(account)
+    .fetch_optional(&app.pool)
+    .await?;
+    Ok(size.unwrap_or_default())
+}
+
 pub(crate) async fn save(
     app: &App,
     user: &auth::Account,
@@ -74,7 +84,7 @@ pub(crate) async fn save(
 ) -> WebResult<()> {
     if edits.len() > DRAFT_LIMIT || serde_json::to_vec(&edits)?.len() > 8 * 1024 * 1024 {
         return Err(WebError::bad(
-            "This draft is full. Submit or remove changes before staging more.",
+            "Your draft is full. Submit or discard changes before adding more.",
         ));
     }
     let mut tx = app.pool.begin().await?;
@@ -82,9 +92,8 @@ pub(crate) async fn save(
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
-    let changed = sqlx::query(
-        "UPDATE
-             mappings_web.draft
+    let saved = sqlx::query(
+        "UPDATE mappings_web.draft
          SET version = version + 1, edits = $3
          WHERE account = $1 AND version = $2",
     )
@@ -92,13 +101,31 @@ pub(crate) async fn save(
     .bind(version)
     .bind(Json(edits))
     .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if changed == 0 {
-        return Err(WebError::conflict(
-            "The draft changed. Reload Changes and try again.",
-        ));
+    .await?;
+    if saved.rows_affected() == 0 {
+        return Err(changed());
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Empties the draft and stops updating a pull request with it.
+pub(crate) async fn discard(app: &App, user: &auth::Account, version: i64) -> WebResult<()> {
+    let discarded = sqlx::query(
+        "UPDATE mappings_web.draft
+         SET version = version + 1, contribution = NULL, edits = '[]'
+         WHERE account = $1 AND version = $2",
+    )
+    .bind(user.id)
+    .bind(version)
+    .execute(&app.pool)
+    .await?;
+    if discarded.rows_affected() == 0 {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+fn changed() -> WebError {
+    WebError::conflict("Your draft changed. Reload it and try again.")
 }

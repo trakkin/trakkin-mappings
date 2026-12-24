@@ -121,14 +121,17 @@ impl Catalog {
 
     pub async fn lookup(
         &self,
-        references: &[NativeRef],
+        references: &[&NativeRef],
     ) -> Result<BTreeMap<NativeRef, NativeEntry>> {
-        self.lookup_entries(references, false).await
+        let mut references = references.to_vec();
+        references.sort_unstable();
+        references.dedup();
+        self.lookup_entries(&references, false).await
     }
 
     pub async fn inspect(&self, reference: &NativeRef) -> Result<NativeEntry> {
         Ok(self
-            .lookup_entries(std::slice::from_ref(reference), true)
+            .lookup_entries(&[reference], true)
             .await?
             .remove(reference)
             .expect("requested entry"))
@@ -136,14 +139,14 @@ impl Catalog {
 
     async fn lookup_entries(
         &self,
-        references: &[NativeRef],
+        references: &[&NativeRef],
         include_metadata: bool,
     ) -> Result<BTreeMap<NativeRef, NativeEntry>> {
         let mut entries = BTreeMap::new();
         let mut keys = Vec::new();
         let mut sources = Vec::new();
         let mut names = Vec::new();
-        for reference in references {
+        for &reference in references {
             let key = observation_key(reference).ok();
             let state = if key.is_some() {
                 "Source unavailable"
@@ -203,7 +206,7 @@ impl Catalog {
             let mut decoder = super::documents::Decoder::default();
             for row in rows {
                 let position = (row.try_get::<i64, _>("ordinality")? - 1) as usize;
-                let reference = &references[position];
+                let reference = references[position];
                 let entry = entries.get_mut(reference).expect("initialized reference");
                 entry.state = match row.try_get::<Option<bool>, _>("deleted")? {
                     None if keys[position].is_none() => entry.state,

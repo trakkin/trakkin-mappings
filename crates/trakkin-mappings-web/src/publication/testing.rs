@@ -19,14 +19,14 @@ fn failure(error: WebError) -> anyhow::Error {
 }
 
 pub(crate) async fn submit(app: &App, account: i64, text: &str) -> Result<()> {
-    if !submissions::by_author(&app.pool, account, None, 1)
+    if !submissions::list(&app.pool, account, None, None, 1)
         .await
         .map_err(failure)?
         .is_empty()
     {
         return Ok(());
     }
-    let preview = stage(app, account, text).await?;
+    let preview = prepare(app, account, text).await?;
     let status = submissions::submit(
         app,
         account,
@@ -67,7 +67,7 @@ pub(super) fn item(text: &str) -> Result<DraftItem> {
     })
 }
 
-pub(super) async fn stage(app: &App, account: i64, text: &str) -> Result<Preview> {
+pub(super) async fn prepare(app: &App, account: i64, text: &str) -> Result<Preview> {
     let edits = vec![item(text)?];
     sqlx::query(
         "INSERT INTO mappings_web.account VALUES (
@@ -78,7 +78,7 @@ pub(super) async fn stage(app: &App, account: i64, text: &str) -> Result<Preview
     .bind(format!("reader-{account}"))
     .execute(&app.pool)
     .await?;
-    let staged = sqlx::query(
+    let saved = sqlx::query(
         "INSERT INTO mappings_web.draft (account, version, edits)
          VALUES ($1, 1, $2) ON CONFLICT DO NOTHING",
     )
@@ -86,10 +86,10 @@ pub(super) async fn stage(app: &App, account: i64, text: &str) -> Result<Preview
     .bind(Json(&edits))
     .execute(&app.pool)
     .await?;
-    if staged.rows_affected() == 0 {
-        let (version, saved) = author::draft(app, account).await.map_err(failure)?;
+    if saved.rows_affected() == 0 {
+        let (version, items) = author::draft(app, account).await.map_err(failure)?;
         ensure!(
-            version == 1 && serde_json::to_value(saved)? == serde_json::to_value(&edits)?,
+            version == 1 && serde_json::to_value(items)? == serde_json::to_value(&edits)?,
             "Account {account} already has a different draft"
         );
     }

@@ -76,7 +76,6 @@ export interface Attribution {
 }
 
 export interface Entry {
-  icon: string;
   image: string | null;
   kind: string;
   other_title: string | null;
@@ -161,32 +160,32 @@ export const Change = {
   removed: "removed",
 } as const;
 
-export interface SelectionView {
-  additional: number;
-  detail: string;
+export interface MappedEntry {
   entry: Entry;
+  places: Place[];
 }
 
+/**
+ * The entries that a mapping connects, and which of their positions.
+ */
 export interface Pair {
-  left: SelectionView;
+  left: MappedEntry[];
   operator: string;
-  right: SelectionView;
+  relation: string;
+  right: MappedEntry[];
 }
 
-export type RowContent =
-  | {
-      pair: Pair;
-    }
-  | {
-      raw: string;
-    };
+export type Comparison = Pair & {
+  positions: Aligned[];
+  record: string;
+};
 
-export interface ChangeRow {
-  action: string;
+export interface ChangeDetails {
   after: string | null;
   before: string | null;
-  content: RowContent;
-  href: string;
+  change: Change;
+  comparison: Comparison | null;
+  findings: string[];
   key: string;
 }
 
@@ -199,20 +198,12 @@ export interface Coverage {
 export interface ChangedMapping {
   added: string[];
   coverage: Coverage[];
-  detail: string;
   entry: Entry;
   key: string;
   pair: Pair;
-  relation: string;
+  places: Place[];
   removed: string[];
 }
-
-export interface SourceLabel {
-  icon_url: string | null;
-  name: string;
-}
-
-export type ChangelogSources = { [key: string]: SourceLabel };
 
 export interface EntryChanges {
   added: number;
@@ -241,124 +232,21 @@ export interface Changelog {
   first: string | null;
   last: string | null;
   later: string | null;
-  sources: ChangelogSources;
-}
-
-export type PullStatus = (typeof PullStatus)[keyof typeof PullStatus];
-
-export const PullStatus = {
-  opening: "opening",
-  open: "open",
-  approved: "approved",
-  changes_requested: "changes_requested",
-  changed: "changed",
-  closed: "closed",
-  merged: "merged",
-} as const;
-
-export interface Contribution {
-  delivered: boolean;
-  edits: number;
-  id: number;
-  pull_number: number | null;
-  repository: string;
-  status: PullStatus;
-  version: number;
-}
-
-export interface Revision {
-  id: number;
-  pull_number: number;
-}
-
-export interface Highlight {
-  end: number;
-  start: number;
-}
-
-export interface Line {
-  highlight: Highlight | null;
-  missing_newline: boolean;
-  new: number | null;
-  old: number | null;
-  text: string;
-}
-
-export interface Hunk {
-  groups: Line[][];
-  header: string;
-}
-
-export interface Stats {
-  additions: number;
-  deletions: number;
-}
-
-export interface FileDiff {
-  hunks: Hunk[] | null;
-  index: number;
-  path: string;
-  stats: Stats;
-  status: string;
-}
-
-export interface PatchDiff {
-  files: FileDiff[];
-  stats: Stats;
-}
-
-export interface PatchPreview {
-  agreement: Agreement | null;
-  author_email: string;
-  base_branch: string;
-  diff: PatchDiff;
-  repository: string;
-  revision: string;
-  token: string;
-}
-
-export interface Changes {
-  back: string;
-  contributions: Contribution[];
-  draft_count: number;
-  drafts: ChangeRow[];
-  editing: Revision | null;
-  error: string | null;
-  findings: string[];
-  next: string | null;
-  preview: PatchPreview | null;
-  selected: number | null;
-  show_submitted: boolean;
-  version: number;
-}
-
-export interface ComparedEntry {
-  entry: Entry;
-  places: Place[];
-}
-
-export interface Comparison {
-  left: ComparedEntry[];
-  operator: string;
-  positions: Aligned[];
-  record: string;
-  relation: string;
-  right: ComparedEntry[];
 }
 
 export interface ComposeQuery {
+  draft?: string | null;
   edit?: string | null;
   left?: string | null;
   negative?: boolean | null;
   right?: string | null;
-  staged?: string | null;
   suggestion?: string | null;
 }
 
 export interface EditContext {
+  draft: string | null;
   expected: string | null;
   original: string | null;
-  staged: string | null;
   suggestion: string | null;
   version: number;
 }
@@ -480,35 +368,84 @@ export interface Composer {
   draft: MappingDraft;
 }
 
-export type ContributionAction = (typeof ContributionAction)[keyof typeof ContributionAction];
-
-export const ContributionAction = {
-  edit: "edit",
-  cancel: "cancel",
-  withdraw: "withdraw",
-  refresh: "refresh",
-  retry: "retry",
-} as const;
+export interface Discard {
+  csrf: string;
+  key?: string | null;
+  version: number;
+}
 
 export interface Dismissal {
   csrf: string;
   version: string;
 }
 
-export interface DraftItem {
-  expected?: string | null;
-  findings?: string[];
+export interface DraftChange {
+  change: Change;
+  findings: string[];
   key: string;
-  original?: string | null;
-  proposal?: string | null;
-  text?: string | null;
+  pair: Pair | null;
+}
+
+export interface Draft {
+  changes: DraftChange[];
+  updates: number | null;
+  version: number;
+}
+
+export interface Highlight {
+  end: number;
+  start: number;
+}
+
+export interface Line {
+  highlight: Highlight | null;
+  missing_newline: boolean;
+  new: number | null;
+  old: number | null;
+  text: string;
+}
+
+export interface Hunk {
+  groups: Line[][];
+  header: string;
+}
+
+export interface Stats {
+  additions: number;
+  deletions: number;
+}
+
+export interface FileDiff {
+  hunks: Hunk[] | null;
+  index: number;
+  path: string;
+  stats: Stats;
+  status: string;
+}
+
+export interface PatchDiff {
+  files: FileDiff[];
+  stats: Stats;
+}
+
+export interface DraftPreview {
+  agreement: Agreement | null;
+  author_email: string;
+  base_branch: string;
+  changes: number;
+  diff: PatchDiff;
+  repository: string;
+  revision: string;
+  token: string;
+  updates: number | null;
+  version: number;
 }
 
 export type EditAction = (typeof EditAction)[keyof typeof EditAction];
 
 export const EditAction = {
   check: "check",
-  stage: "stage",
+  save: "save",
   remove: "remove",
 } as const;
 
@@ -691,8 +628,17 @@ export interface Location {
   side: Side;
 }
 
+export type SubmissionAction = (typeof SubmissionAction)[keyof typeof SubmissionAction];
+
+export const SubmissionAction = {
+  edit: "edit",
+  withdraw: "withdraw",
+  refresh: "refresh",
+  retry: "retry",
+} as const;
+
 export interface Manage {
-  action: ContributionAction;
+  action: SubmissionAction;
   csrf: string;
   id: number;
   version: number;
@@ -777,10 +723,21 @@ export interface Problem {
   message: string;
 }
 
-export interface Remove {
-  csrf: string;
-  key: string;
-  version: number;
+export type PullStatus = (typeof PullStatus)[keyof typeof PullStatus];
+
+export const PullStatus = {
+  opening: "opening",
+  open: "open",
+  approved: "approved",
+  changes_requested: "changes_requested",
+  changed: "changed",
+  closed: "closed",
+  merged: "merged",
+} as const;
+
+export interface SourceLabel {
+  icon_url: string | null;
+  name: string;
 }
 
 export type SessionSources = { [key: string]: SourceLabel };
@@ -789,6 +746,7 @@ export interface SessionAccount {
   can_administer: boolean;
   can_review: boolean;
   csrf: string;
+  draft: number;
   id: number;
   login: string;
 }
@@ -822,17 +780,24 @@ export interface Sources {
   sources: SourceSummary[];
 }
 
-export type SubmissionOriginals = { [key: string]: string };
-
+/**
+ * A pull request and the changes that were last submitted to it.
+ */
 export interface Submission {
-  edits: DraftItem[];
+  changes: number;
+  delivered: boolean;
   id: number;
   login: string;
-  originals: SubmissionOriginals;
-  pull_number: number;
+  pull_number: number | null;
   repository: string;
-  revision: string;
   status: PullStatus;
+  submitted_at: string;
+  version: number;
+}
+
+export interface Submissions {
+  next: string | null;
+  submissions: Submission[];
 }
 
 export interface Submit {
@@ -913,23 +878,9 @@ export type ListChangedMappingsParams = {
   limit?: number;
 };
 
-export type GetChangesParams = {
-  preview?: boolean;
-  submitted?: boolean;
-  page?: number;
-  cursor?: number;
-  limit?: number;
-  file?: number;
-  change?: string;
-};
-
-export type GetSubmissionParams = {
-  after?: number;
-};
-
 export type GetComposerParams = {
   edit?: string;
-  staged?: string;
+  draft?: string;
   left?: string;
   right?: string;
   suggestion?: string;
@@ -940,6 +891,14 @@ export type GetPositionsParams = {
   reference: string;
   target: string;
   cursor?: string;
+};
+
+export type GetDraftChangeParams = {
+  key: string;
+};
+
+export type PreviewDraftParams = {
+  file?: number;
 };
 
 export type ListEntriesParams = {
@@ -972,6 +931,16 @@ export type ListPartlyMappedParams = {
 
 export type PickEntriesParams = {
   q: string;
+};
+
+export type GetSubmissionParams = {
+  id: number;
+};
+
+export type ListSubmissionsParams = {
+  review?: boolean;
+  cursor?: number;
+  limit?: number;
 };
 
 export type GetSuggestionParams = {
@@ -1152,105 +1121,6 @@ export const listChangedMappings = async (
   });
 };
 
-export const getGetChangesUrl = (params?: GetChangesParams) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/changes?${stringifiedParams}` : `/api/changes`;
-};
-
-/**
- * @summary List staged edits, preview a patch or view submitted contributions
- */
-export const getChanges = async (
-  params?: GetChangesParams,
-  options?: Parameters<typeof generatedFetch>[1],
-): Promise<Changes> => {
-  return generatedFetch<Changes>(getGetChangesUrl(params), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getManageContributionUrl = () => {
-  return `/api/changes/manage`;
-};
-
-/**
- * @summary Edit, withdraw or synchronize your GitHub pull request
- */
-export const manageContribution = async (
-  manage: Manage,
-  options?: Parameters<typeof generatedFetch>[1],
-): Promise<void> => {
-  return generatedFetch<void>(getManageContributionUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", manage, options?.headers),
-  });
-};
-
-export const getUnstageMappingUrl = () => {
-  return `/api/changes/remove`;
-};
-
-/**
- * @summary Remove one edit from the current draft
- */
-export const unstageMapping = async (remove: Remove, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
-  return generatedFetch<void>(getUnstageMappingUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", remove, options?.headers),
-  });
-};
-
-export const getGetSubmissionUrl = (params?: GetSubmissionParams) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/changes/review?${stringifiedParams}` : `/api/changes/review`;
-};
-
-/**
- * @summary Get the next contribution awaiting review
- */
-export const getSubmission = async (
-  params?: GetSubmissionParams,
-  options?: Parameters<typeof generatedFetch>[1],
-): Promise<Submission | null> => {
-  return generatedFetch<Submission | null>(getGetSubmissionUrl(params), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getSubmitDraftUrl = () => {
-  return `/api/changes/submit`;
-};
-
-/**
- * @summary Submit a pull request or publish the preview directly as an administrator
- */
-export const submitDraft = async (submit: Submit, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
-  return generatedFetch<void>(getSubmitDraftUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", submit, options?.headers),
-  });
-};
-
 export const getGetComposerUrl = (params?: GetComposerParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -1266,7 +1136,7 @@ export const getGetComposerUrl = (params?: GetComposerParams) => {
 };
 
 /**
- * @summary Open a draft, suggestion or reviewed mapping for editing
+ * @summary Open a changed, suggested or reviewed mapping for editing
  */
 export const getComposer = async (
   params?: GetComposerParams,
@@ -1283,7 +1153,7 @@ export const getEditMappingUrl = () => {
 };
 
 /**
- * @summary Check a mapping, or stage an edit or removal
+ * @summary Check a mapping, or save its change or removal to your draft
  */
 export const editMapping = async (
   edit: Edit,
@@ -1319,6 +1189,102 @@ export const getPositions = async (
   return generatedFetch<MappingPositions>(getGetPositionsUrl(params), {
     ...options,
     method: "GET",
+  });
+};
+
+export const getGetDraftUrl = () => {
+  return `/api/draft`;
+};
+
+/**
+ * @summary List the changes in your draft
+ */
+export const getDraft = async (options?: Parameters<typeof generatedFetch>[1]): Promise<Draft> => {
+  return generatedFetch<Draft>(getGetDraftUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetDraftChangeUrl = (params: GetDraftChangeParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/draft/change?${stringifiedParams}` : `/api/draft/change`;
+};
+
+/**
+ * @summary Compare the two sides of a changed mapping
+ */
+export const getDraftChange = async (
+  params: GetDraftChangeParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<ChangeDetails> => {
+  return generatedFetch<ChangeDetails>(getGetDraftChangeUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDiscardDraftUrl = () => {
+  return `/api/draft/discard`;
+};
+
+/**
+ * @summary Discard one change or the whole draft
+ */
+export const discardDraft = async (discard: Discard, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
+  return generatedFetch<void>(getDiscardDraftUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", discard, options?.headers),
+  });
+};
+
+export const getPreviewDraftUrl = (params?: PreviewDraftParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/draft/preview?${stringifiedParams}` : `/api/draft/preview`;
+};
+
+/**
+ * @summary Check your draft against the mapping repository and show its patch
+ */
+export const previewDraft = async (
+  params?: PreviewDraftParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<DraftPreview> => {
+  return generatedFetch<DraftPreview>(getPreviewDraftUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getSubmitDraftUrl = () => {
+  return `/api/draft/submit`;
+};
+
+/**
+ * @summary Open or update a pull request, or publish directly as an administrator
+ */
+export const submitDraft = async (submit: Submit, options?: Parameters<typeof generatedFetch>[1]): Promise<void> => {
+  return generatedFetch<void>(getSubmitDraftUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", submit, options?.headers),
   });
 };
 
@@ -1502,6 +1468,77 @@ export const listSources = async (options?: Parameters<typeof generatedFetch>[1]
   });
 };
 
+export const getGetSubmissionUrl = (params: GetSubmissionParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/submission?${stringifiedParams}` : `/api/submission`;
+};
+
+/**
+ * @summary Compare the mappings that a submission changes
+ */
+export const getSubmission = async (
+  params: GetSubmissionParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<ChangeDetails[]> => {
+  return generatedFetch<ChangeDetails[]>(getGetSubmissionUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getManageSubmissionUrl = () => {
+  return `/api/submission`;
+};
+
+/**
+ * @summary Edit, withdraw or synchronize your pull request
+ */
+export const manageSubmission = async (
+  manage: Manage,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<void> => {
+  return generatedFetch<void>(getManageSubmissionUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", manage, options?.headers),
+  });
+};
+
+export const getListSubmissionsUrl = (params?: ListSubmissionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/submissions?${stringifiedParams}` : `/api/submissions`;
+};
+
+/**
+ * @summary List your submissions, or those that need a review
+ */
+export const listSubmissions = async (
+  params?: ListSubmissionsParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Submissions> => {
+  return generatedFetch<Submissions>(getListSubmissionsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
 export const getGetSuggestionUrl = (params: GetSuggestionParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -1561,7 +1598,7 @@ export const getDecideSuggestionsUrl = () => {
 };
 
 /**
- * @summary Stage or dismiss suggestions
+ * @summary Accept suggestions into the draft or dismiss them
  */
 export const decideSuggestions = async (
   suggestionDecision: SuggestionDecision,

@@ -30,8 +30,8 @@ const rows = $derived(
   pairs.map(({ left, right, operator, evidence, proposals, current }) => ({
     key: proposals[0],
     href: withParams(page.url, { selected: proposals[0] }),
-    left: { entry: left },
-    right: { entry: right },
+    left: [{ entry: left }],
+    right: [{ entry: right }],
     operator,
     note: proposals.length > 1 ? `${proposals.length} mappings` : operator === "=>" ? "part of" : "",
     reasons: evidence,
@@ -100,14 +100,14 @@ async function decide(action: SuggestionAction, proposals: string[], next: strin
       onclick={() => (checked = {})}
     />
     <span class={["tabular-nums", batch.length > capacity && "text-warning"]}>
-      {batch.length} of {capacity} draft slots
+      {batch.length} selected{#if batch.length > capacity}, but your draft only has room for {capacity}{/if}
     </span>
     <Button
       size="sm"
       variant="primary"
       loading={pending}
       disabled={batch.length > capacity}
-      onclick={() => decide("accept", batch, resolve("changes?preview=true"))}
+      onclick={() => decide("accept", batch, resolve("changes/preview"))}
     >
       Accept
     </Button>
@@ -173,8 +173,7 @@ async function decide(action: SuggestionAction, proposals: string[], next: strin
         />
         <IconButton
           icon={Unlink}
-          label="Create negative assertion"
-          title="Draft a negative assertion for this match"
+          label="Mark as not equivalent"
           {...composeLink(only.deny)}
         />
       </div>

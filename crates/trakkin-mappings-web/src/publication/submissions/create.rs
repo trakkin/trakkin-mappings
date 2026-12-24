@@ -10,7 +10,7 @@ use crate::{
     auth,
     author::{self, DraftItem},
     github::Publisher,
-    publication::{Preview, build_preview, github},
+    publication::{Preview, build_preview, changes, github},
     response::{WebError, WebResult},
     state::App,
 };
@@ -227,11 +227,7 @@ async fn resume(app: &App, account: i64, version: i64, digest: &Digest) -> WebRe
 }
 
 async fn originals(app: &App, edits: &[DraftItem]) -> WebResult<BTreeMap<Digest, String>> {
-    let ids = edits
-        .iter()
-        .filter_map(|e| e.original.clone())
-        .collect::<Vec<_>>();
-    let originals = app.index.record_sources(&ids).await?;
+    let originals = changes::originals(app, edits).await?;
     for edit in edits {
         if let Some(id) = &edit.original {
             let original = originals
@@ -260,7 +256,7 @@ async fn check_limit(conn: &mut PgConnection, account: i64) -> WebResult<()> {
     if count >= 10 {
         return Err(WebError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            "You can submit ten changes per hour. Try again later.",
+            "You can submit ten times per hour. Try again later.",
         ));
     }
     Ok(())

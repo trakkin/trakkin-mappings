@@ -1,34 +1,20 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
-use trakkin_mappings_language::{Expression, NativeRef, Selection, Statement, Value};
+use trakkin_mappings_language::{
+    Expression, Interval, Meaning, NativeRef, Operator, Polarity, Relation, Statement,
+};
 use trakkin_mappings_source::{
-    projection::matching_title,
-    registry::registered,
-    storage::catalog::{NativeDocument, NativeEntry},
+    projection::matching_title, registry::registered, storage::catalog::NativeDocument,
 };
 
-use crate::{record::parse_record, response::WebResult, state::App};
+use crate::places::{Entries, Place};
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct SourceLabel {
     name: &'static str,
     #[schema(required = true)]
     icon_url: Option<&'static str>,
-}
-
-#[derive(Serialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum RowContent {
-    Pair(Box<Pair>),
-    Raw(String),
-}
-
-#[derive(Serialize, utoipa::ToSchema)]
-pub(crate) struct Pair {
-    left: SelectionView,
-    pub operator: &'static str,
-    right: SelectionView,
 }
 
 #[derive(Clone, Serialize, utoipa::ToSchema)]
@@ -42,73 +28,23 @@ pub(crate) struct Entry {
     pub source_url: Option<String>,
     #[schema(required = true)]
     pub image: Option<String>,
-    pub icon: &'static str,
     pub kind: String,
     pub year: String,
 }
 
+/// The entries that a mapping connects, and which of their positions.
 #[derive(Serialize, utoipa::ToSchema)]
-struct SelectionView {
-    entry: Entry,
-    detail: String,
-    additional: usize,
+pub(crate) struct Pair {
+    pub left: Vec<MappedEntry>,
+    pub operator: &'static str,
+    pub relation: &'static str,
+    pub right: Vec<MappedEntry>,
 }
 
-impl Pair {
-    pub(crate) fn entries(
-        statement: &Statement,
-        entries: &BTreeMap<NativeRef, NativeEntry>,
-    ) -> Self {
-        let side = |expression: &Expression| {
-            let mut roots = expression
-                .selections
-                .iter()
-                .map(|selection| &selection.root)
-                .collect::<Vec<_>>();
-            roots.sort_unstable();
-            roots.dedup();
-            SelectionView {
-                entry: Entry::resolve(roots[0], entries),
-                detail: String::new(),
-                additional: roots.len() - 1,
-            }
-        };
-        Self {
-            left: side(&statement.left),
-            operator: statement.operator.as_str(),
-            right: side(&statement.right),
-        }
-    }
-
-    pub(crate) fn primary(&self) -> &Entry {
-        [&self.left.entry, &self.right.entry]
-            .into_iter()
-            .max_by_key(|entry| (entry.image.is_some(), !entry.title.is_empty()))
-            .expect("two sides")
-    }
-
-    fn parse(text: &str) -> Option<Self> {
-        let record = parse_record(text).ok()?;
-        let statement = record.statement();
-        let side = |expression: &Expression| {
-            let (first, rest) = expression.selections.split_first()?;
-            Some(SelectionView::new(first, rest.len()))
-        };
-        Some(Self {
-            left: side(&statement.left)?,
-            operator: statement.operator.as_str(),
-            right: side(&statement.right)?,
-        })
-    }
-}
-
-impl RowContent {
-    pub fn mapping(text: String) -> Self {
-        match Pair::parse(&text) {
-            Some(pair) => Self::Pair(Box::new(pair)),
-            None => Self::Raw(text),
-        }
-    }
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct MappedEntry {
+    pub entry: Entry,
+    pub places: Vec<Place>,
 }
 
 impl Entry {
@@ -154,11 +90,6 @@ impl Entry {
             other_title,
             source_url: document.and_then(NativeDocument::source_link),
             image: document.and_then(NativeDocument::image),
-            icon: match document.and_then(|doc| doc.media_class.as_deref()) {
-                Some("print") => "book",
-                Some("video") => "film",
-                _ => "image",
-            },
             kind: document
                 .and_then(NativeDocument::type_label)
                 .unwrap_or_default()
@@ -170,7 +101,7 @@ impl Entry {
         }
     }
 
-    pub fn resolve(reference: &NativeRef, entries: &BTreeMap<NativeRef, NativeEntry>) -> Self {
+    pub fn resolve(reference: &NativeRef, entries: &Entries) -> Self {
         Self::new(
             reference,
             entries
@@ -188,73 +119,41 @@ impl Entry {
     }
 }
 
-impl SelectionView {
-    fn new(selection: &Selection, additional: usize) -> Self {
-        let mut parts = Vec::new();
-        if let Some(selector) = &selection.selector {
-            if !selector.predicates.contains_key(&selector.target) {
-                parts.push(selector.target.to_string());
+impl Pair {
+    pub fn new(statement: &Statement, meaning: Option<&Meaning>, entries: &Entries) -> Self {
+        let side = |expression: &Expression, intervals: Option<&Vec<Interval>>| {
+            let mut side = Vec::<MappedEntry>::new();
+            for selection in &expression.selections {
+                let root = &selection.root;
+                if side.iter().any(|mapped| &mapped.entry.reference == root) {
+                    continue;
+                }
+                let intervals = intervals.into_iter().flatten();
+                side.push(MappedEntry {
+                    entry: Entry::resolve(root, entries),
+                    places: intervals
+                        .filter(|interval| interval.domain.root() == root)
+                        .filter_map(|interval| Place::new(interval, entries))
+                        .collect(),
+                });
             }
-            for (field, predicate) in &selector.predicates {
-                parts.push(format!("{field} {}", value(&predicate.value)));
-            }
-        }
-        if let Some((start, end)) = &selection.slice {
-            parts.push(format!("Slice {start}\u{2013}{end}"));
-        }
-        if selection.weight != 1 {
-            parts.push(format!("Weight {}", selection.weight));
-        }
+            side
+        };
         Self {
-            entry: Entry::new(&selection.root, None),
-            detail: parts.join(" \u{00b7} "),
-            additional,
+            left: side(&statement.left, meaning.map(|meaning| &meaning.left)),
+            operator: statement.operator.as_str(),
+            relation: relation(statement.operator),
+            right: side(&statement.right, meaning.map(|meaning| &meaning.right)),
         }
     }
 }
 
-pub(crate) fn value(value: &Value) -> String {
-    match value {
-        Value::Scalar(value) => value.clone(),
-        Value::Set(values) => values.join(", "),
-        Value::Range { lower, upper } => match upper {
-            Some(upper) if lower == upper => lower.clone(),
-            Some(upper) => format!("{lower}\u{2013}{upper}"),
-            None => format!("{lower}+"),
-        },
-    }
-}
-
-pub(crate) async fn enrich_mappings<'a>(
-    app: &App,
-    rows: impl Iterator<Item = &'a mut RowContent>,
-) -> WebResult<()> {
-    let mut endpoints = Vec::new();
-    for row in rows {
-        if let RowContent::Pair(pair) = row {
-            endpoints.extend([&mut pair.left.entry, &mut pair.right.entry]);
-        }
-    }
-    let mut references = endpoints
-        .iter()
-        .map(|item| item.reference.clone())
-        .collect::<Vec<_>>();
-    references.sort_unstable();
-    references.dedup();
-    let metadata = app.catalog.lookup(&references).await?;
-    for entry in endpoints {
-        *entry = Entry::resolve(&entry.reference, &metadata);
-    }
-    Ok(())
-}
-
-pub(crate) fn relationship(operator: &str) -> &'static str {
-    match operator {
-        "<=>" => "Equivalent",
-        "=>" => "Left implies right",
-        "!<=>" => "Not equivalent",
-        "!=>" => "Left does not imply right",
-        _ => "Unknown relationship",
+fn relation(operator: Operator) -> &'static str {
+    match (operator.relation, operator.polarity) {
+        (Relation::Eq, Polarity::Assert) => "Equivalent",
+        (Relation::Implies, Polarity::Assert) => "Implies",
+        (Relation::Eq, Polarity::Reject) => "Not equivalent",
+        (Relation::Implies, Polarity::Reject) => "Doesn't imply",
     }
 }
 
@@ -275,45 +174,16 @@ pub(crate) fn source_labels() -> BTreeMap<&'static str, SourceLabel> {
 
 #[cfg(test)]
 mod tests {
+    use trakkin_mappings_source::projection::State;
+
     use super::*;
-
-    #[test]
-    fn mapping_summary_distinguishes_parts_of_the_same_entry() {
-        let pair = Pair::parse("a://show/1 :: episode(episode=1..24) <=> b://show/1").unwrap();
-        assert!(pair.left.detail.contains("episode"));
-        assert!(pair.left.detail.contains("24"));
-        assert_ne!(pair.left.detail, pair.right.detail);
-    }
-
-    #[test]
-    fn mapping_summary_preserves_opaque_ids_and_group_sizes() {
-        let pair = Pair::parse(
-            r#"["example.left://book/A => B", example.left://book/2] !=> example.right://book/3"#,
-        )
-        .unwrap();
-        assert_eq!(
-            pair.left.entry.reference.as_str(),
-            "example.left://book/A => B"
-        );
-        assert_eq!(pair.left.additional, 1);
-        assert_eq!(pair.operator, "!=>");
-        assert_eq!(
-            pair.right.entry.reference.as_str(),
-            "example.right://book/3"
-        );
-        assert_eq!(pair.right.additional, 0);
-        assert!(matches!(
-            RowContent::mapping("unparsed".into()),
-            RowContent::Raw(_)
-        ));
-    }
 
     #[test]
     fn entries_keep_the_reference_separate_and_only_use_public_https_urls() {
         let mut doc: NativeDocument = serde_json::from_value(serde_json::json!({
             "reference": "example.left://book/1", "revision": 1, "state": "present",
             "display_title": "The illustrated edition", "titles": ["Another name"],
-            "image_url": "https://example.test/1.jpg", "media_class": "print"
+            "image_url": "https://example.test/1.jpg"
         }))
         .unwrap();
         let entry = Entry::new(&doc.reference, Some(&doc));
@@ -330,6 +200,13 @@ mod tests {
             doc.source_url = Some(invalid.into());
             assert!(Entry::new(&doc.reference, Some(&doc)).source_url.is_none());
         }
+        doc.source_url = Some("https://example.test/1".into());
+        assert_eq!(
+            Entry::new(&doc.reference, Some(&doc)).source_url,
+            doc.source_url
+        );
+        doc.state = State::Deleted;
+        assert!(Entry::new(&doc.reference, Some(&doc)).source_url.is_none());
         doc.display_title = Some(doc.reference.to_string());
         doc.titles.clear();
         doc.image_url = Some("file:///missing.jpg".into());
@@ -337,6 +214,5 @@ mod tests {
         assert!(entry.title.is_empty());
         assert_eq!(entry.reference.as_str(), doc.reference.as_str());
         assert!(entry.image.is_none());
-        assert_eq!(entry.icon, "book");
     }
 }

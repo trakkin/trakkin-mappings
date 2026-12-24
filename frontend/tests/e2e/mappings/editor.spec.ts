@@ -39,7 +39,7 @@ test("a fresh DSL editor validates changes and preserves comments through guided
   );
   await dsl.fill("incomplete");
   await expect(editor.getByRole("alert")).toBeVisible();
-  await expect(editor.getByRole("button", { name: "Stage mapping" })).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "Save to draft" })).toBeDisabled();
   await editor.getByRole("button", { name: "Close mapping editor" }).click();
   await page.getByRole("alertdialog", { name: "Discard changes?" }).getByRole("button", { name: "Discard" }).click();
   await expect(editor).toHaveCount(0);

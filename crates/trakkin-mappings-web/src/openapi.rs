@@ -2,7 +2,8 @@ use trakkin_mappings_changelog::Change;
 use utoipa::OpenApi;
 
 use crate::{
-    admin, auth, author, catalog, changelog, entry, mappings, partly_mapped, publication,
+    admin, auth, author, catalog, changelog, entry, mappings, partly_mapped,
+    publication::{draft, submissions},
     suggestions,
 };
 
@@ -32,11 +33,14 @@ use crate::{
         author::compose,
         author::edit,
         author::positions,
-        publication::http::changes,
-        author::remove,
-        publication::http::submit,
-        publication::inbox::review,
-        publication::http::manage,
+        draft::draft,
+        draft::change,
+        draft::discard,
+        draft::preview,
+        draft::submit,
+        submissions::http::submissions,
+        submissions::http::submission,
+        submissions::http::update,
     ),
     components(schemas(Change))
 )]
@@ -61,7 +65,15 @@ mod tests {
             .unwrap();
         assert_eq!(
             fields.keys().map(String::as_str).collect::<BTreeSet<_>>(),
-            ["can_administer", "can_review", "csrf", "id", "login"].into()
+            [
+                "can_administer",
+                "can_review",
+                "csrf",
+                "draft",
+                "id",
+                "login"
+            ]
+            .into()
         );
     }
 }

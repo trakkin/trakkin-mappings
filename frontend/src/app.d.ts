@@ -6,6 +6,7 @@ declare global {
 
     interface PageState {
       compose?: GetComposerParams;
+      saved?: boolean;
     }
   }
 }
