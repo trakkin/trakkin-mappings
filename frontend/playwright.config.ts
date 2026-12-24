@@ -24,7 +24,6 @@ export default defineConfig({
   retries: 0,
   timeout: 60_000,
   globalTimeout: 600_000,
-  use: { trace: "retain-on-failure" },
   projects,
   webServer: projects.map(({ use: { baseURL } }) => ({
     command: `cargo run --locked -p trakkin-mappings-cli --features bundled --example demo -- --temporary --size tiny --port ${new URL(baseURL).port}`,
