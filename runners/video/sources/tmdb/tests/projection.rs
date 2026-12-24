@@ -74,7 +74,7 @@ fn poster_paths_cannot_override_the_cdn_or_size() {
     assert_eq!(
         Observation::project(&native, &raw)
             .unwrap()
-            .poster_url
+            .image_url
             .as_deref(),
         Some("https://image.tmdb.org/t/p/w500/poster.jpg")
     );
@@ -91,7 +91,7 @@ fn poster_paths_cannot_override_the_cdn_or_size() {
         assert!(
             Observation::project(&native, &raw)
                 .unwrap()
-                .poster_url
+                .image_url
                 .is_none()
         );
     }

@@ -175,7 +175,7 @@ impl Entry {
             reference: reference.clone(),
             title,
             source_url: document.and_then(NativeDocument::source_link),
-            image: document.and_then(NativeDocument::poster),
+            image: document.and_then(NativeDocument::image),
             icon: match document.and_then(|doc| doc.media_class.as_deref()) {
                 Some("print") => "book",
                 Some("video") => "film",
@@ -506,7 +506,7 @@ mod tests {
         let mut doc: NativeDocument = serde_json::from_value(serde_json::json!({
             "reference": "example.left://book/1", "revision": 1, "state": "present",
             "display_title": "The illustrated edition", "titles": ["Another name"],
-            "poster_url": "https://example.test/1.jpg", "media_class": "print"
+            "image_url": "https://example.test/1.jpg", "media_class": "print"
         }))
         .unwrap();
         let entry = Entry::new(&doc.reference, Some(&doc));
@@ -525,7 +525,7 @@ mod tests {
         }
         doc.display_title = Some(doc.reference.to_string());
         doc.titles.clear();
-        doc.poster_url = Some("file:///missing.jpg".into());
+        doc.image_url = Some("file:///missing.jpg".into());
         let entry = Entry::new(&doc.reference, Some(&doc));
         assert!(entry.title.is_empty());
         assert_eq!(entry.reference.as_str(), doc.reference.as_str());

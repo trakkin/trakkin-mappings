@@ -30,7 +30,7 @@ fn covers_use_the_largest_available_https_image() {
         "media:4",
         json!({"id": 4, "type": "ANIME", "coverImage": {"extraLarge": extra, "large": large}}),
     );
-    let cover = |raw: &Record| Observation::project(&reference, raw).unwrap().poster_url;
+    let cover = |raw: &Record| Observation::project(&reference, raw).unwrap().image_url;
     assert_eq!(cover(&raw).as_deref(), Some(extra));
     raw.payload["coverImage"]["extraLarge"] = json!("http://s4.anilist.co/extra.jpg");
     assert_eq!(cover(&raw).as_deref(), Some(large));

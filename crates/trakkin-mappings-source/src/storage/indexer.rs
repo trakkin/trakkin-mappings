@@ -634,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn rebuilding_the_native_index_backfills_posters() {
+    fn rebuilding_the_native_index_backfills_images() {
         crate::testing::fixture::install();
         let database = Database::start();
         let url = database.url.as_str();
@@ -646,7 +646,7 @@ mod tests {
             &[(
                 "item:1",
                 json!({"id":1,"kind":"film","title":"Fixture",
-                    "poster":"https://images.example/poster.jpg"}),
+                    "image":"https://images.example/1.jpg"}),
                 json!({}),
             )],
         );
@@ -667,7 +667,7 @@ mod tests {
             let document = crate::storage::documents::Decoder::default()
                 .decode(row.get(1), row.get(2))
                 .unwrap();
-            (row.get::<i64, _>(0), document.poster_url)
+            (row.get::<i64, _>(0), document.image_url)
         };
 
         index_native(url, source).unwrap();
@@ -676,12 +676,12 @@ mod tests {
         index_native(url, source).unwrap();
         assert_eq!(
             projection(&mut client),
-            (1, Some("https://images.example/poster.jpg".into()))
+            (1, Some("https://images.example/1.jpg".into()))
         );
         rebuild_native(url, source).unwrap();
         assert_eq!(
             projection(&mut client),
-            (1, Some("https://images.example/poster.jpg".into()))
+            (1, Some("https://images.example/1.jpg".into()))
         );
     }
 }

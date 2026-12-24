@@ -45,7 +45,7 @@ fn projects_wrapped_metadata_but_does_not_read_tombstone_payloads() {
     assert_eq!(present.status, Some("Ended"));
     assert_eq!(present.year, Some(2020));
     assert_eq!(
-        present.poster_url.as_deref(),
+        present.image_url.as_deref(),
         Some("https://artworks.thetvdb.com/banners/series/4/poster.jpg")
     );
     assert_eq!(present.links.len(), 1);
@@ -69,6 +69,6 @@ fn projects_wrapped_metadata_but_does_not_read_tombstone_payloads() {
     assert_eq!(deleted.state, State::Deleted);
     assert!(deleted.targets.is_empty());
     assert!(deleted.parent.is_none());
-    assert!(deleted.poster_url.is_none());
+    assert!(deleted.image_url.is_none());
     assert!(deleted.source_url.is_none());
 }

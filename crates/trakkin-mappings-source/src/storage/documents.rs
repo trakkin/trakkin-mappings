@@ -8,7 +8,7 @@ use crate::projection::State;
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 // This dictionary is part of the stored document format.
-const DICTIONARY: &[u8] = br#"{"counts":{},"display_title":"","kind":"","links":[{"field":"","reference":""}],"media_class":"","parent":null,"poster_url":null,"reference":"://","relations":[],"released":{},"revision":0,"source_url":"https://","state":"present","status":null,"targets":[],"titles":[""],"year":null}"#;
+const DICTIONARY: &[u8] = br#"{"counts":{},"display_title":"","image_url":null,"kind":"","links":[{"field":"","reference":""}],"media_class":"","parent":null,"reference":"://","relations":[],"released":{},"revision":0,"source_url":"https://","state":"present","status":null,"targets":[],"titles":[""],"year":null}"#;
 
 pub(super) struct Encoder(Compressor<'static>);
 

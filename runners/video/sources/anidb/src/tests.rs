@@ -50,7 +50,7 @@ fn projects_localized_titles_search_fields_and_anime_level_references() {
     assert_eq!(obs.titles[0].kind, TitleKind::Romanized);
     assert_eq!(obs.source_url.as_deref(), Some("https://anidb.net/anime/1"));
     assert_eq!(
-        obs.poster_url.as_deref(),
+        obs.image_url.as_deref(),
         Some("https://cdn.anidb.net/images/main/123.jpg")
     );
     assert_eq!(obs.relations[0].normalized, RelationKind::Sequel);

@@ -19,7 +19,7 @@ fn covers_prefer_webp_and_skip_urls_with_credentials() {
             "jpg": {"large_image_url": jpg}
         }}),
     );
-    let cover = |raw: &Record| Observation::project(&reference, raw).unwrap().poster_url;
+    let cover = |raw: &Record| Observation::project(&reference, raw).unwrap().image_url;
     assert_eq!(cover(&raw).as_deref(), Some(webp));
     raw.payload["images"]["webp"]["large_image_url"] =
         json!("https://user@cdn.myanimelist.net/large.webp");

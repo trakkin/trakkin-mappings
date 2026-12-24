@@ -49,7 +49,7 @@ impl Projection for NativeProjection {
                 "external_ids.tvdb_id",
             );
         }
-        obs.poster_url = payload["poster_path"].as_str().and_then(poster_url);
+        obs.image_url = payload["poster_path"].as_str().and_then(poster_url);
         obs.year = year(
             &payload[if kind == "movie" {
                 "release_date"

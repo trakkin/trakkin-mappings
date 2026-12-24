@@ -66,7 +66,7 @@ impl Projection for NativeProjection {
             }
         }
         obs.status = status(payload);
-        obs.poster_url = payload["image"].as_str().and_then(public_https_url);
+        obs.image_url = payload["image"].as_str().and_then(public_https_url);
         let first = [&payload["firstAired"], &payload["first_release"]["date"]]
             .into_iter()
             .find_map(|value| value.as_str().and_then(release_date));

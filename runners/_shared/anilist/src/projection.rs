@@ -25,7 +25,7 @@ impl Projection for Media {
         obs.text("source_material", payload["source"].as_str());
         obs.text("country_of_origin", payload["countryOfOrigin"].as_str());
         obs.status = payload["status"].as_str();
-        obs.poster_url = text_fields(&payload["coverImage"], &["extraLarge", "large", "medium"])
+        obs.image_url = text_fields(&payload["coverImage"], &["extraLarge", "large", "medium"])
             .find_map(public_https_url);
         let date = |name: &str| {
             let d = &payload[name];

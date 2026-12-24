@@ -39,7 +39,7 @@ pub struct Observation<'a> {
     pub links: Vec<Link>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
-    pub poster_url: Option<String>,
+    pub image_url: Option<String>,
     #[serde(skip)]
     pub facts: Map<String, Value>,
     #[serde(skip)]
@@ -118,7 +118,7 @@ impl<'a> Observation<'a> {
             relations: Vec::new(),
             links: Vec::new(),
             source_url: None,
-            poster_url: None,
+            image_url: None,
             facts: Map::new(),
             fields: Map::new(),
         };

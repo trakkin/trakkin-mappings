@@ -61,7 +61,7 @@ impl Projection for NativeProjection {
         obs.year = year(&payload["startdate"]);
         obs.first_date = payload["startdate"].as_str().map(str::to_owned);
         obs.last_date = payload["enddate"].as_str().map(str::to_owned);
-        obs.poster_url = payload["picture"].as_str().and_then(poster_url);
+        obs.image_url = payload["picture"].as_str().and_then(image_url);
         obs.add_count("episode", verified_episode_count(payload));
         obs.number("episode_count", &payload["episodecount"]);
         add_titles(obs, payload);
@@ -169,7 +169,7 @@ fn add_titles<'a>(obs: &mut Observation<'a>, payload: &'a Value) {
     obs.add_titles(TitleKind::Alias, aliases(payload, &["aliases"]));
 }
 
-fn poster_url(name: &str) -> Option<String> {
+fn image_url(name: &str) -> Option<String> {
     let (stem, "jpg" | "png" | "jpeg" | "gif") = name.split_once('.')? else {
         return None;
     };

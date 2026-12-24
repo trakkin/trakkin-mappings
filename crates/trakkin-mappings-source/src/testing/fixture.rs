@@ -57,7 +57,7 @@ impl Projection for Fixture {
         observation.status = payload["status"].as_str();
         observation.first_date = payload["first_date"].as_str().map(str::to_owned);
         observation.source_url = payload["source_url"].as_str().map(str::to_owned);
-        observation.poster_url = payload["poster"].as_str().map(str::to_owned);
+        observation.image_url = payload["image"].as_str().map(str::to_owned);
         observation.title("title", TitleKind::English, payload["title"].as_str());
         observation.title(
             "native_title",

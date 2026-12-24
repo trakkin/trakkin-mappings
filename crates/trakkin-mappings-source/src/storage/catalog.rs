@@ -61,7 +61,7 @@ pub struct NativeDocument {
     pub display_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
-    pub poster_url: Option<String>,
+    pub image_url: Option<String>,
     pub kind: Option<String>,
     pub media_class: Option<String>,
     pub status: Option<String>,
@@ -143,8 +143,8 @@ impl NativeDocument {
         self.source_url.as_deref().and_then(public_https_url)
     }
 
-    pub fn poster(&self) -> Option<String> {
-        self.poster_url.as_deref().and_then(public_https_url)
+    pub fn image(&self) -> Option<String> {
+        self.image_url.as_deref().and_then(public_https_url)
     }
 }
 
