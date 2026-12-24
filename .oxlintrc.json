@@ -15,8 +15,7 @@
         "paths": [
           {
             "name": "@lucide/svelte",
-            "message": "This loads every icon. Import from \"@lucide/svelte/icons/<name>\".",
-            "allowTypeImports": true
+            "message": "This loads every icon. Import from \"@lucide/svelte/icons/<name>\"."
           }
         ]
       }

@@ -1,12 +1,11 @@
 <script lang="ts">
-import type { LucideIcon } from "@lucide/svelte";
-import { Button, Chip, Panel, SectionHeading } from "@trakkin/svelte";
+import { Button, Chip, Panel, SectionHeading, type IconComponent } from "@trakkin/svelte";
 import type { Row } from "#/lib/api/generated/client.ts";
 import Result from "#/lib/components/catalog/Result.svelte";
 
 type Props = {
   title: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   rows: Row[];
   more?: string | null;
   empty?: string;

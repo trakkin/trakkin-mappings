@@ -1,6 +1,5 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import type { LucideIcon } from "@lucide/svelte";
 import Activity from "@lucide/svelte/icons/activity";
 import Database from "@lucide/svelte/icons/database";
 import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
@@ -19,6 +18,7 @@ import {
   Select,
   Spinner,
   Table,
+  type IconComponent,
 } from "@trakkin/svelte";
 import { onMount } from "svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
@@ -47,7 +47,7 @@ const tasks = {
     description: "Save suggestions in Contribute for review before publication.",
     icon: Sparkles,
   },
-} satisfies Record<Job, { label: string; description: string; icon: LucideIcon }>;
+} satisfies Record<Job, { label: string; description: string; icon: IconComponent }>;
 
 const jobTypes = Object.values(Job).map((value) => ({ value, label: tasks[value].label }));
 
