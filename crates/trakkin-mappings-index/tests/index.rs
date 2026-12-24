@@ -7,7 +7,7 @@ use trakkin_mappings_corpus::{
     Agreement, Corpus, Error,
     testing::{MANIFEST, Repository},
 };
-use trakkin_mappings_index::{Index, Span};
+use trakkin_mappings_index::{Index, PartlyMapped, Span};
 use trakkin_mappings_language::{Digest, Interval, contradicts, evaluate, parse};
 
 const A: &str = "a://1 <=> b://1\n";
@@ -89,9 +89,12 @@ fn connections_follow_positions_through_one_other_entry() {
         );
 
         let connections = index
-            .connections(&"a://1".parse().unwrap(), Some(&revision))
+            .connections(&["a://1".parse().unwrap()], Some(&revision))
             .await
-            .unwrap();
+            .unwrap()
+            .into_values()
+            .flatten()
+            .collect::<Vec<_>>();
         let bounds = |interval: &Interval| {
             let upper = interval.upper.as_ref().map(ToString::to_string);
             format!("{}..{}", interval.lower, upper.unwrap_or_default())
@@ -355,6 +358,51 @@ fn database_projection_is_revision_bound_and_preserves_last_valid_rows() {
         assert_eq!(restarted.retire().await.unwrap(), 2);
         let (_, revised) = restarted.get(&id(A), Some(&fourth)).await.unwrap();
         assert_eq!(revised.unwrap().source, revised_a);
+    });
+}
+
+#[test]
+fn partly_mapped_pairs_last_until_their_mappings_change() {
+    trakkin_mappings_source::registry::install(&[]);
+    with_index(async |index, pool| {
+        let repo = Repository::example();
+        let first = "a://1 :: episode(episode=1) <=> b://1 :: episode(episode=1)\n";
+        let second = "a://2 :: episode(episode=1) <=> b://2 :: episode(episode=1)\n";
+        repo.write(SHARD, shard(&[first, second, "a://3 <=> b://3\n"]));
+        let base = repo.commit();
+        let mut corpus = Corpus::local(repo.git.clone(), "refs/heads/main", "example").unwrap();
+        let location = corpus.location();
+        index.bind("example", &location, false).await.unwrap();
+        let plan = corpus.compact_revision(None, None).unwrap();
+        index.rebuild_compact(&corpus, &plan, None).await.unwrap();
+
+        let pairs = index.pairs_mapped_by_position().await.unwrap();
+        assert_eq!(
+            pairs,
+            [["a://1", "b://1"], ["a://2", "b://2"]]
+                .map(|pair| pair.map(|key| key.parse().unwrap()))
+        );
+        let pairs = pairs.into_iter().map(|[left, right]| PartlyMapped {
+            version: id(A),
+            left,
+            right,
+            details: (),
+        });
+        index
+            .replace_partly_mapped(&pairs.collect::<Vec<_>>())
+            .await
+            .unwrap();
+        let more = "a://9 :: episode(episode=1) <=> b://2 :: episode(episode=2)\n";
+        repo.write(MOVED, more);
+        repo.commit();
+        let delta = corpus.compact_revision(Some(&base), None).unwrap();
+        index.publish_compact(&corpus, &delta).await.unwrap();
+        let left: Vec<String> =
+            sqlx::query_scalar("SELECT left_reference FROM corpus.partly_mapped")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(left, ["a://1"]);
     });
 }
 

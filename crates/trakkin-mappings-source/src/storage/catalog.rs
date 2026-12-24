@@ -10,7 +10,9 @@ use super::{
     search::{Search, SearchCursor, SearchPage},
 };
 use crate::{
-    projection::{Link, Released, State, domains, observation_key, public_https_url},
+    projection::{
+        Link, Released, State, TargetDescriptor, domains, observation_key, public_https_url,
+    },
     registry::{definition, registered},
 };
 
@@ -79,6 +81,11 @@ impl NativeDocument {
     pub fn type_label(&self) -> Option<&'static str> {
         let source = definition(self.reference.namespace())?;
         Some(source.projection.type_label(self.kind.as_deref()?))
+    }
+
+    pub fn target(&self, target: &str) -> Option<TargetDescriptor> {
+        let source = definition(self.reference.namespace())?;
+        source.projection.target(self.kind.as_deref()?, target)
     }
 
     pub fn source_link(&self) -> Option<String> {

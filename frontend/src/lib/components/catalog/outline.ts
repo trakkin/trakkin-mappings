@@ -17,6 +17,7 @@ export type Node = {
   value: string;
   unit: string;
   target: string | null;
+  regular: boolean;
   date: string | null;
   path: [string, string][];
   children: Node[];
@@ -53,6 +54,7 @@ export function outline({ entry, parts, part_connections }: EntryDetails): Node 
     value: "",
     unit: "",
     target: null,
+    regular: false,
     date: null,
     path: [],
     children: [],
@@ -181,6 +183,15 @@ export function written(places: Place[]) {
 
 function range(first: string, last: string) {
   return first === last ? first : `${first}\u2013${last}`;
+}
+
+/** Groups the positions that nothing at a source is connected to by the parts around them. */
+export function leftOver(root: Node, source: string) {
+  const open = leavesWithin(root).filter(({ node }) => node.regular && !node.links.has(source));
+  return Array.from(
+    Map.groupBy(open, ({ above }) => above.join(separator)),
+    ([within, found]) => ({ within, nodes: found.map(({ node }) => node) }),
+  );
 }
 
 function isNamed({ label, value }: Node) {

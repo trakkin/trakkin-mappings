@@ -490,6 +490,11 @@ export const ContributionAction = {
   retry: "retry",
 } as const;
 
+export interface Dismissal {
+  csrf: string;
+  version: string;
+}
+
 export interface DraftItem {
   expected?: string | null;
   findings?: string[];
@@ -545,6 +550,7 @@ export interface Part {
   dimension: string;
   label: string;
   parent: number | null;
+  regular: boolean;
   target: string | null;
   title: string | null;
   unit: string;
@@ -658,6 +664,16 @@ export interface Jobs {
 }
 
 /**
+ * The positions of an entry that aren't connected to anything at the other source.
+ */
+export interface LeftOver {
+  count: number;
+  places: Place[];
+  total: number;
+  view: string;
+}
+
+/**
  * A side of a mapping statement.
  */
 export type Side = (typeof Side)[keyof typeof Side];
@@ -736,6 +752,25 @@ export interface MappingPositions {
   next: string | null;
   rows: MappingPosition[];
   views: MappingPositionView[];
+}
+
+export type PartlyMappedEntry = LeftOver & {
+  entry: Entry;
+};
+
+export interface PartlyMappedPair {
+  left: PartlyMappedEntry;
+  mapped: number;
+  right: PartlyMappedEntry;
+  version: string;
+}
+
+export interface PartlyMappedPage {
+  error: string | null;
+  next: string | null;
+  pairs: PartlyMappedPair[];
+  search_hints: SearchHints;
+  total: number | null;
 }
 
 export interface Problem {
@@ -924,6 +959,15 @@ export type GetEntryParams = {
 
 export type GetMappingsParams = {
   ids: string;
+};
+
+export type ListPartlyMappedParams = {
+  q?: string;
+  filter?: string;
+  source?: string;
+  unmapped?: string;
+  cursor?: string;
+  limit?: number;
 };
 
 export type PickEntriesParams = {
@@ -1356,6 +1400,50 @@ export const getMappings = async (
   return generatedFetch<Mapping[]>(getGetMappingsUrl(params), {
     ...options,
     method: "GET",
+  });
+};
+
+export const getListPartlyMappedUrl = (params?: ListPartlyMappedParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/partly-mapped?${stringifiedParams}` : `/api/partly-mapped`;
+};
+
+/**
+ * @summary Search the mapped pairs of entries that both have positions left over
+ */
+export const listPartlyMapped = async (
+  params?: ListPartlyMappedParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<PartlyMappedPage> => {
+  return generatedFetch<PartlyMappedPage>(getListPartlyMappedUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDismissPartlyMappedUrl = () => {
+  return `/api/partly-mapped`;
+};
+
+/**
+ * @summary Hide a pair until other positions are left over
+ */
+export const dismissPartlyMapped = async (
+  dismissal: Dismissal,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<void> => {
+  return generatedFetch<void>(getDismissPartlyMappedUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", dismissal, options?.headers),
   });
 };
 

@@ -6,6 +6,7 @@ import {
   entryGroups,
   follow,
   leaves,
+  leftOver,
   matches,
   outline,
   select,
@@ -17,7 +18,18 @@ const place = (first: string, last: string | null, within = "", unit = ""): Plac
 
 function part(dimension: string, value: string, parent: number | null = null, more: Partial<Part> = {}): Part {
   const label = `${dimension.charAt(0).toUpperCase()}${dimension.slice(1)} ${value}`;
-  return { dimension, value, parent, label, unit: "", target: dimension, title: null, date: null, ...more };
+  return {
+    dimension,
+    value,
+    parent,
+    label,
+    unit: "",
+    target: dimension,
+    regular: true,
+    title: null,
+    date: null,
+    ...more,
+  };
 }
 
 function connect(first: number, count: number, to: string, places: Place[], more: Partial<PartConnection> = {}) {
@@ -39,7 +51,7 @@ const show = details(
     part("episode", "1", 4),
     part("episode", "2", 4),
     part("season", "0", null, { ...season, label: "Specials" }),
-    part("episode", "1", 7, { title: "Recap" }),
+    part("episode", "1", 7, { title: "Recap", regular: false }),
   ],
   [
     connect(0, 1, "right://whole", []),
@@ -69,6 +81,16 @@ test("a part follows its own mappings before those of the part around it", () =>
       here: "",
       there: "Part 2 \u00b7 2",
     },
+  ]);
+});
+
+test("positions are left over until something at the source is connected to them", () => {
+  const left = (source: string) =>
+    leftOver(outline(show), source).map(({ within, nodes }) => [within, nodes.map(({ value }) => value)]);
+  assert.deepEqual(left("right"), []);
+  assert.deepEqual(left("other"), [
+    ["Season 1", ["1", "2", "3"]],
+    ["Season 2", ["1", "2"]],
   ]);
 });
 

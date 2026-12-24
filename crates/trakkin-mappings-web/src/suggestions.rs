@@ -151,7 +151,7 @@ pub(crate) async fn suggestions(
         if let Some(user) = &user {
             sql.push(" AND NOT EXISTS (SELECT 1 FROM mappings_web.dismissal d WHERE d.account = ")
                 .push_bind(user.id)
-                .push(" AND d.proposal = proposal.version)");
+                .push(" AND d.version = proposal.version)");
         }
         if !staged.is_empty() {
             sql.push(" AND proposal.version <> ALL(")
@@ -296,8 +296,8 @@ pub(crate) async fn decide(
     match form.action {
         SuggestionAction::Dismiss => {
             sqlx::query(
-                "INSERT INTO mappings_web.dismissal (account, proposal)
-                 SELECT $1 AS account, proposal FROM unnest($2::text[]) AS proposal
+                "INSERT INTO mappings_web.dismissal (account, version)
+                 SELECT $1 AS account, version FROM unnest($2::text[]) AS version
                  ON CONFLICT DO NOTHING",
             )
             .bind(account.id)

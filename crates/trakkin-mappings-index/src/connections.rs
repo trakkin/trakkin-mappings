@@ -8,8 +8,6 @@ use trakkin_mappings_language::{
 use super::{Index, indexed_digest, reference_hash};
 use crate::{Commit, Error, Result};
 
-const MAX_MAPPINGS: i64 = 20_000;
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Connection {
     pub reference: NativeRef,
@@ -32,43 +30,113 @@ struct Mapping {
     meaning: Meaning,
 }
 
+#[derive(Default)]
+struct Mappings {
+    all: Vec<Mapping>,
+    by_reference: BTreeMap<NativeRef, Vec<usize>>,
+}
+
 impl Index {
     pub async fn connections(
         &self,
-        reference: &NativeRef,
+        references: &[NativeRef],
         expected: Option<&Commit>,
-    ) -> Result<Vec<Connection>> {
+    ) -> Result<BTreeMap<NativeRef, Vec<Connection>>> {
         let mut tx = self.read_transaction().await?;
         let (_, generation) = self.capture(&mut tx, expected).await?;
-        let direct = mappings(&mut tx, generation, &BTreeSet::from([reference])).await?;
-        let steps = direct
+        let direct = Mappings::read(&mut tx, generation, references.iter().collect()).await?;
+        let hubs = references
             .iter()
-            .flat_map(|mapping| mapping.from(reference))
-            .collect::<Vec<_>>();
-        let denied = direct
-            .iter()
-            .filter(|mapping| mapping.meaning.operator.polarity == Polarity::Reject)
-            .flat_map(|mapping| mapping.meaning.left.iter().chain(&mapping.meaning.right))
-            .map(|interval| interval.domain.root().clone())
+            .flat_map(|reference| direct.from(reference))
+            .map(|step| step.reference)
             .collect::<BTreeSet<_>>();
-        let hubs = steps.iter().map(|step| &step.reference).collect();
-        let further = mappings(&mut tx, generation, &hubs).await?;
+        let further = Mappings::read(&mut tx, generation, hubs.iter().collect()).await?;
         tx.commit().await?;
         let onward = hubs
-            .into_iter()
-            .map(|hub| {
-                let next = further
-                    .iter()
-                    .flat_map(|mapping| mapping.from(hub))
-                    .filter(|next| next.reference.namespace() != reference.namespace())
-                    .filter(|next| !denied.contains(&next.reference))
-                    .collect::<Vec<_>>();
-                (hub, next)
-            })
+            .iter()
+            .map(|hub| (hub, further.from(hub)))
             .collect::<BTreeMap<_, _>>();
+        Ok(references
+            .iter()
+            .map(|reference| (reference.clone(), direct.follow(reference, &onward)))
+            .collect())
+    }
+}
+
+impl Mappings {
+    async fn read(
+        connection: &mut PgConnection,
+        generation: i64,
+        references: BTreeSet<&NativeRef>,
+    ) -> Result<Self> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, payload FROM corpus.assertion
+             WHERE
+                 generation = $1 AND id IN (
+                     SELECT r.id FROM corpus.native_reference AS r
+                     WHERE r.generation = $1 AND r.reference_hash = ANY($2)
+                 )
+             ORDER BY id",
+        )
+        .bind(generation)
+        .bind(
+            references
+                .into_iter()
+                .map(reference_hash)
+                .collect::<Vec<_>>(),
+        )
+        .fetch_all(connection)
+        .await?;
+        let mut mappings = Self::default();
+        for (position, (id, payload)) in rows.into_iter().enumerate() {
+            let meaning = Meaning::from_canonical_json(&payload)
+                .ok_or(Error::Rebuild("invalid indexed meaning"))?;
+            let intervals = meaning.left.iter().chain(&meaning.right);
+            for root in intervals.map(|interval| interval.domain.root()) {
+                let known = mappings.by_reference.entry(root.clone()).or_default();
+                if known.last() != Some(&position) {
+                    known.push(position);
+                }
+            }
+            mappings.all.push(Mapping {
+                id: indexed_digest(id)?,
+                meaning,
+            });
+        }
+        Ok(mappings)
+    }
+
+    fn of(&self, reference: &NativeRef) -> impl Iterator<Item = &Mapping> {
+        let found = self.by_reference.get(reference).into_iter().flatten();
+        found.map(|&position| &self.all[position])
+    }
+
+    fn from(&self, reference: &NativeRef) -> Vec<Connection> {
+        self.of(reference)
+            .flat_map(|mapping| mapping.from(reference))
+            .collect()
+    }
+
+    fn follow(
+        &self,
+        reference: &NativeRef,
+        onward: &BTreeMap<&NativeRef, Vec<Connection>>,
+    ) -> Vec<Connection> {
+        let denied = self
+            .of(reference)
+            .filter(|mapping| mapping.meaning.operator.polarity == Polarity::Reject)
+            .flat_map(|mapping| mapping.meaning.left.iter().chain(&mapping.meaning.right))
+            .map(|interval| interval.domain.root())
+            .collect::<BTreeSet<_>>();
+        let steps = self.from(reference);
         let mut connections = steps.clone();
         for step in &steps {
             for next in &onward[&step.reference] {
+                if next.reference.namespace() == reference.namespace()
+                    || denied.contains(&next.reference)
+                {
+                    continue;
+                }
                 if let Some(span) = step.span.then(&next.span) {
                     connections.push(Connection {
                         reference: next.reference.clone(),
@@ -79,7 +147,7 @@ impl Index {
                 }
             }
         }
-        Ok(connections)
+        connections
     }
 }
 
@@ -204,39 +272,4 @@ fn carry(fragment: &Fragment, origin: &Interval) -> Interval {
         lower: fragment.map(&origin.lower),
         upper: origin.upper.as_ref().map(|upper| fragment.map(upper)),
     }
-}
-
-async fn mappings(
-    connection: &mut PgConnection,
-    generation: i64,
-    references: &BTreeSet<&NativeRef>,
-) -> Result<Vec<Mapping>> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT id, payload FROM corpus.assertion
-         WHERE
-             generation = $1 AND id IN (
-                 SELECT r.id FROM corpus.native_reference AS r
-                 WHERE r.generation = $1 AND r.reference_hash = ANY($2)
-             )
-         ORDER BY id LIMIT $3",
-    )
-    .bind(generation)
-    .bind(
-        references
-            .iter()
-            .map(|reference| reference_hash(reference))
-            .collect::<Vec<_>>(),
-    )
-    .bind(MAX_MAPPINGS)
-    .fetch_all(connection)
-    .await?;
-    rows.into_iter()
-        .map(|(id, payload)| {
-            Ok(Mapping {
-                id: indexed_digest(id)?,
-                meaning: Meaning::from_canonical_json(&payload)
-                    .ok_or(Error::Rebuild("invalid indexed meaning"))?,
-            })
-        })
-        .collect()
 }

@@ -13,6 +13,7 @@ let { children }: Props = $props();
     current={page.url.pathname}
     items={[
       { label: "Suggestions", href: resolve("contribute") },
+      { label: "Partly mapped", href: resolve("contribute/partly-mapped") },
       { label: "Not mapped", href: resolve("contribute/not-mapped") },
     ]}
   />

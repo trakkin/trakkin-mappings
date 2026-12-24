@@ -17,7 +17,7 @@ use trakkin_mappings_source::{
     storage::{self, OBSERVATION_CONNECTIONS},
     testing::generated,
 };
-use trakkin_mappings_web::testing;
+use trakkin_mappings_web::{find_partly_mapped, testing};
 
 #[derive(Clone)]
 pub(super) struct Catalog {
@@ -156,6 +156,7 @@ impl Catalog {
             },
         )
         .await?;
+        find_partly_mapped(pool, &self.url, OBSERVATION_CONNECTIONS).await?;
         progress.set(format!(
             "Proposed edits: {} additions, {} replacements, {} withdrawals",
             report.add, report.replace, report.withdraw

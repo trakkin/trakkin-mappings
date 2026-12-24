@@ -26,6 +26,8 @@ pub struct Part {
     pub dimension: Identifier,
     pub value: String,
     pub extra: bool,
+    /// Whether mappings are expected to cover this position.
+    pub regular: bool,
     pub details: UnitDetails,
     pub parent: Option<usize>,
     pub parts: Vec<usize>,
@@ -76,7 +78,11 @@ impl Outline {
                     ranks.push((rank.collect::<Vec<_>>(), context.clone()));
                     outline.views.push(context.clone());
                 }
-                found.push((context, path, unit.details));
+                let regular = descriptor.comparable
+                    && !path
+                        .iter()
+                        .any(|(name, value)| outline.is_extra(name, value));
+                found.push((context, path, regular, unit.details));
             }
         }
         ranks.sort();
@@ -86,10 +92,12 @@ impl Outline {
             .or(outline.views.first())
             .cloned()
             .unwrap_or_default();
-        for (context, path, details) in found {
+        for (context, path, regular, details) in found {
             if context.is_empty() || context == outline.view {
                 let part = outline.insert(&path);
-                outline.parts[part].details = details;
+                let part = &mut outline.parts[part];
+                part.regular = regular;
+                part.details = details;
             }
         }
         outline.sort();
@@ -125,7 +133,8 @@ impl Outline {
                 let (dimension, value) = known[end - 1].clone();
                 let part = self.parts.len();
                 self.parts.push(Part {
-                    extra: self.extras.contains(&(dimension.as_str(), value.as_str())),
+                    extra: self.is_extra(&dimension, &value),
+                    regular: false,
                     dimension,
                     value,
                     details: UnitDetails::default(),
@@ -142,6 +151,10 @@ impl Outline {
             parent = Some(part);
         }
         parent.expect("a part has a path")
+    }
+
+    fn is_extra(&self, dimension: &Identifier, value: &str) -> bool {
+        self.extras.contains(&(dimension.as_str(), value))
     }
 
     pub fn dimensions(&self, part: usize) -> Vec<&str> {

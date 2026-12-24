@@ -33,8 +33,8 @@ CREATE INDEX oauth_attempt_expiry ON mappings_web.oauth_attempt (expires_at);
 CREATE TABLE mappings_web.dismissal (
     account bigint NOT NULL
     REFERENCES mappings_web.account(id) ON DELETE CASCADE,
-    proposal text COLLATE "C" NOT NULL,
-    PRIMARY KEY (account, proposal)
+    version text COLLATE "C" NOT NULL,
+    PRIMARY KEY (account, version)
 );
 
 CREATE TYPE mappings_web.pull_status AS ENUM (

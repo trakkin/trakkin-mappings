@@ -85,6 +85,14 @@ CREATE TABLE corpus.coverage (
     PRIMARY KEY (source, type, other)
 );
 
+CREATE TABLE corpus.partly_mapped (
+    left_reference TEXT NOT NULL,
+    right_reference TEXT NOT NULL,
+    version TEXT COLLATE "C" NOT NULL,
+    details JSONB NOT NULL,
+    PRIMARY KEY (left_reference, right_reference)
+);
+
 CREATE VIEW corpus.mapped_entry AS
 SELECT reference, mapped_sources AS sources
 FROM corpus.native_reference

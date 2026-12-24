@@ -1,11 +1,13 @@
 mod compact;
 mod connections;
 mod error;
+mod partly_mapped;
 mod read;
 
 pub use compact::Projection;
 pub use connections::{Connection, Span};
 pub use error::{Error, Result};
+pub use partly_mapped::{Page, PartlyMapped};
 pub use read::{Coverage, MappingCounts};
 
 use std::collections::{BTreeMap, BTreeSet};

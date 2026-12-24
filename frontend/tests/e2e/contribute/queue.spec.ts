@@ -86,3 +86,34 @@ test("suggestion selections survive paging and clear with the search", async ({ 
   await expect(page).toHaveURL(/q=sky/);
   await expect(page.getByRole("button", { name: "Accept", exact: true })).toHaveCount(0);
 });
+
+test("positions left over on both sides can be mapped to each other", async ({ page, isMobile }) => {
+  await signIn(page);
+  await page.goto("./contribute/partly-mapped");
+  await page.getByRole("link", { name: /^Inspect Harbor Lights: Third Watch/ }).click();
+  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Partly mapped" });
+  const compose = details.getByRole("button", { name: "New mapping" });
+  await details.getByRole("button", { name: "Episode 9", exact: true }).click();
+  await expect(compose).toBeDisabled();
+  await details.getByRole("button", { name: "Episode 10", exact: true }).click({ modifiers: ["Shift"] });
+  await details.getByRole("button", { name: "Season 3", exact: true }).click();
+  await expect(details.getByText("2 and 2 selected")).toBeVisible();
+  await compose.click();
+  const editor = page.getByRole("dialog", { name: "New mapping" });
+  await editor.getByRole("tab", { name: "DSL" }).click();
+  await expect(editor.getByRole("textbox", { name: "Mapping DSL" })).toHaveValue(
+    /episode\(episode=9\.\.10\) <=> .*episode\(episode=9\.\.10, order=official, season=3\)/,
+  );
+});
+
+test("a dismissed pair leaves the partly mapped entries", async ({ page, isMobile }) => {
+  await signIn(page);
+  await page.goto("./contribute/partly-mapped");
+  const pair = page.getByRole("link", { name: /^Inspect Morning Bell/ });
+  await pair.click();
+  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Partly mapped" });
+  await details.getByRole("button", { name: "Dismiss" }).click();
+  await expect(details).toHaveCount(0);
+  await expect(results(page).first()).toBeVisible();
+  await expect(pair).toHaveCount(0);
+});

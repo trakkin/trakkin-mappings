@@ -18,7 +18,7 @@ use trakkin_mappings_index::Index;
 use trakkin_mappings_language::Digest;
 use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::storage::OBSERVATION_CONNECTIONS;
-use trakkin_mappings_web::DiscoveryPublisher;
+use trakkin_mappings_web::{DiscoveryPublisher, find_partly_mapped};
 
 use super::{corpus::Selection, database_url, io::write_json};
 use crate::worker;
@@ -267,13 +267,18 @@ pub(super) async fn propose(
         rules,
         connections,
     };
-    let progress = Reporter::track(Some(progress));
-    if let Some(publisher) = publisher {
-        return publisher.publish(&options, progress).await;
-    }
     let pool = connect(url).await?;
-    let snapshot = indexed(&pool).await?;
-    run(&pool, url, snapshot, Sink::Propose, &options, progress).await
+    let reporter = Reporter::track(Some(progress.clone()));
+    let report = match publisher {
+        Some(publisher) => publisher.publish(&options, reporter).await?,
+        None => {
+            let snapshot = indexed(&pool).await?;
+            run(&pool, url, snapshot, Sink::Propose, &options, reporter).await?
+        }
+    };
+    progress.set("Finding partly mapped entries");
+    find_partly_mapped(&pool, url, connections).await?;
+    Ok(report)
 }
 
 fn local(path: &std::path::Path, branch: &str, revision: Option<&str>) -> Result<Snapshot> {

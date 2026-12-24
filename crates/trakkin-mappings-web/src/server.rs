@@ -18,7 +18,7 @@ use trakkin_web::{LIVE_PATH, PublicUrl, READY_PATH};
 use crate::{
     admin, auth, author, catalog, changelog, entry,
     github::GitHub,
-    health, mappings, publication,
+    health, mappings, partly_mapped, publication,
     state::{App, WebState},
     suggestions,
 };
@@ -52,6 +52,10 @@ pub(crate) fn router(app: WebState) -> Router {
         .route(
             "/api/suggestions",
             get(suggestions::suggestions).post(suggestions::decide),
+        )
+        .route(
+            "/api/partly-mapped",
+            get(partly_mapped::partly_mapped).post(partly_mapped::dismiss),
         )
         .route("/api/compose", get(author::compose).post(author::edit))
         .route("/api/compose/positions", get(author::positions))

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use num_traits::{FromPrimitive, ToPrimitive};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{Coordinates, Domain, Fragment, Identifier, Interval, NativeRef};
 use trakkin_mappings_source::{
     projection::{
@@ -10,12 +10,14 @@ use trakkin_mappings_source::{
     storage::catalog::{NativeDocument, NativeEntry},
 };
 
+pub(crate) const SEPARATOR: &str = " \u{00b7} ";
+
 const MOST_POSITIONS: usize = 20_000;
 
 pub(crate) type Entries = BTreeMap<NativeRef, NativeEntry>;
 
 /// Consecutive positions of an entry, open-ended without a last one.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, utoipa::ToSchema)]
 pub(crate) struct Place {
     pub within: String,
     pub unit: String,
@@ -44,6 +46,27 @@ impl Place {
     pub fn new(interval: &Interval, entries: &Entries) -> Option<Self> {
         let stretch = Stretch::new(interval)?;
         Some(stretch.place(&stretch.values, entries))
+    }
+
+    pub fn within(
+        within: String,
+        reference: &NativeRef,
+        document: Option<&NativeDocument>,
+        dimension: &str,
+        first: String,
+        last: Option<String>,
+    ) -> Self {
+        let name =
+            coordinate_name(reference, dimension, &first).filter(|_| last.as_ref() == Some(&first));
+        Self {
+            within,
+            unit: match name {
+                Some(_) => String::new(),
+                None => unit(document, dimension),
+            },
+            first: name.map_or(first, str::to_owned),
+            last: name.map_or(last, |name| Some(name.to_owned())),
+        }
     }
 
     pub fn count(&self) -> Option<usize> {
@@ -165,17 +188,9 @@ impl<'a> Stretch<'a> {
             Values::One(value) => (value.clone(), Some(value.clone())),
             Values::Numbers(first, last) => (first.to_string(), last.map(|last| last.to_string())),
         };
-        let name = coordinate_name(self.reference, self.dimension.as_str(), &first)
-            .filter(|_| last.as_ref() == Some(&first));
-        Place {
-            within: view.chain(within).collect::<Vec<_>>().join(" \u{00b7} "),
-            unit: match name {
-                Some(_) => String::new(),
-                None => unit(document, self.dimension.as_str()),
-            },
-            first: name.map_or(first, str::to_owned),
-            last: name.map_or(last, |name| Some(name.to_owned())),
-        }
+        let within = view.chain(within).collect::<Vec<_>>().join(SEPARATOR);
+        let dimension = self.dimension.as_str();
+        Place::within(within, self.reference, document, dimension, first, last)
     }
 }
 
@@ -212,7 +227,7 @@ pub(crate) fn targets(
 ) -> impl Iterator<Item = (&str, Vec<&'static str>)> {
     document.into_iter().flat_map(|document| {
         document.targets.iter().filter_map(|target| {
-            let descriptor = selector(&document.reference, target)?;
+            let descriptor = document.target(target)?;
             let dimensions = descriptor.dimensions.iter();
             let fields = dimensions
                 .filter(|(_, role)| *role != DimensionRole::View)

@@ -32,6 +32,7 @@ fn asset_name(path: &str) -> &str {
         | "/changelog"
         | "/contribute"
         | "/contribute/not-mapped"
+        | "/contribute/partly-mapped"
         | "/admin"
         | "/changes"
         | "/changes/review" => "index.html",

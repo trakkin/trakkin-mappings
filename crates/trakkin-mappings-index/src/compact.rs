@@ -55,6 +55,21 @@ async fn track_references(
         .bind(chunk)
         .execute(&mut **tx)
         .await?;
+        sqlx::query(
+            "WITH changed AS (
+                 SELECT DISTINCT reference FROM corpus.native_reference
+                 WHERE generation = $1 AND id = ANY($2)
+             )
+
+             DELETE FROM corpus.partly_mapped
+             WHERE
+                 left_reference IN (SELECT reference FROM changed)
+                 OR right_reference IN (SELECT reference FROM changed)",
+        )
+        .bind(generation)
+        .bind(chunk)
+        .execute(&mut **tx)
+        .await?;
     }
     Ok(())
 }
@@ -418,6 +433,9 @@ UPDATE corpus.state SET
                 .execute(&mut **tx)
                 .await?;
             sqlx::query("DELETE FROM corpus.revision")
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM corpus.partly_mapped")
                 .execute(&mut **tx)
                 .await?;
             sqlx::query("INSERT INTO corpus.revision (generation, commit_id) VALUES ($1, $2)")
