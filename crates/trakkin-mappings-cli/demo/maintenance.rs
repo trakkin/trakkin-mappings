@@ -111,7 +111,7 @@ impl Catalog {
                 .await?;
         }
         index.count_coverage().await?;
-        progress.set(format!("{} assertions", status.assertion_count));
+        progress.set(format!("{} mappings", status.assertion_count));
         Ok(())
     }
 

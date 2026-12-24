@@ -5,6 +5,7 @@ use axum::{
     extract::{Query, State},
     http::HeaderMap,
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
@@ -43,8 +44,10 @@ struct Stored {
     id: i64,
     login: String,
     role: Role,
-    role_checked: String,
-    signed_in: String,
+    #[schema(value_type = String, format = DateTime)]
+    role_checked_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    signed_in_at: DateTime<Utc>,
     sessions: i64,
 }
 
@@ -100,12 +103,8 @@ SELECT
     account.id,
     account.login,
     account.role,
-    to_char(
-        account.role_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'
-    ) AS role_checked,
-    to_char(
-        account.signed_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'
-    ) AS signed_in,
+    account.role_checked_at,
+    account.signed_in_at,
     (
         SELECT count(*) FROM mappings_web.session
         WHERE session.account = account.id AND session.expires_at > now()

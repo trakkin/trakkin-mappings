@@ -101,7 +101,7 @@ impl Settings {
             Job::Index => source::index(url, selected, false, progress)?,
             Job::Corpus => {
                 let report = corpus::index(follow, url, Projection::Delta, progress)?;
-                progress.set(format!("{} assertions", report["assertion_count"]));
+                progress.set(format!("{} mappings", report["assertion_count"]));
             }
             Job::Discovery => {
                 self.propose(url, progress, publisher)?;

@@ -6,6 +6,7 @@ mod tests;
 pub use queue::{Lease, Queue, Worker};
 pub use schedule::Schedule;
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use utoipa::ToSchema;
@@ -50,9 +51,12 @@ pub struct Run {
     pub source: Option<String>,
     pub origin: Origin,
     pub status: Status,
-    pub queued_at: String,
-    pub started_at: Option<String>,
-    pub finished_at: Option<String>,
+    #[schema(value_type = String, format = DateTime)]
+    pub queued_at: DateTime<Utc>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub started_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub finished_at: Option<DateTime<Utc>>,
     pub progress: Option<String>,
 }
 
@@ -60,8 +64,10 @@ pub struct Run {
 pub struct Timing {
     pub job: Job,
     pub expression: Option<String>,
-    pub next_run: Option<String>,
-    pub last_success: Option<String>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub next_run: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub last_success: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, ToSchema)]

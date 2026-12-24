@@ -33,11 +33,7 @@ impl Queue {
         let mut active = sqlx::query_as::<_, Run>(
             "SELECT
                  id, job, source, origin, status, progress,
-                 to_char(queued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS queued_at,
-                 to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-                     AS started_at,
-                 to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
-                     AS finished_at
+                 queued_at, started_at, finished_at
              FROM (
                  SELECT * FROM maintenance.run WHERE finished_at IS NULL
                  UNION ALL
@@ -60,14 +56,11 @@ impl Queue {
         let timings = sqlx::query_as(
             "SELECT
                  jobs.job, s.expression,
-                 to_char(
-                     coalesce(s.retry_at, s.next_run_at) AT TIME ZONE 'UTC',
-                     'YYYY-MM-DD HH24:MI:SS'
-                 ) AS next_run,
-                 to_char((
+                 coalesce(s.retry_at, s.next_run_at) AS next_run,
+                 (
                      SELECT max(r.finished_at) FROM maintenance.run AS r
                      WHERE r.job = jobs.job AND r.status = 'succeeded'
-                 ) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS last_success
+                 ) AS last_success
              FROM
                  unnest(ARRAY['sync', 'index', 'corpus', 'discovery'])
                  WITH ORDINALITY AS jobs (job, ordinality)

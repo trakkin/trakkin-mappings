@@ -15,9 +15,9 @@ export interface Stored {
   id: number;
   login: string;
   role: Role;
-  role_checked: string;
+  role_checked_at: string;
   sessions: number;
-  signed_in: string;
+  signed_in_at: string;
 }
 
 export interface Listed {
