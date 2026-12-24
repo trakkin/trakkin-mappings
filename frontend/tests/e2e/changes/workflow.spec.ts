@@ -62,6 +62,7 @@ test("accept advances the queue and unstage removes the draft without submitting
   await page.keyboard.press("Escape");
   if (isMobile) await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole(isMobile ? "menuitem" : "link", { name: "Changes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Changes", exact: true })).toBeVisible();
   await results(page).first().click();
   const staged = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Staged change" });
   await expect(staged.getByRole("link", { name: "Inspect entry" })).toHaveCount(2);
