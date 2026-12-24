@@ -10,7 +10,7 @@ let { patch, href }: Props = $props();
 
 const diffView = preference({
   storage: "sessionStorage",
-  base: resolve("/"),
+  base: resolve(""),
   name: "diff-view",
   valid: (value) => value === "unified" || value === "split",
 });

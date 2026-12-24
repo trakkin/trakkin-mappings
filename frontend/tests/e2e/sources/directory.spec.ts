@@ -1,22 +1,36 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "#tests/support/app.ts";
+import { expect, results, signIn, test } from "#tests/support/app.ts";
 
-test("source counts open filtered mappings and catalog entries", async ({ page }) => {
+test("source counts open the entries they count", async ({ page }) => {
   await page.goto("./sources");
-  const name = "example.tv-tracker";
-  const card = page.getByRole("region", { name });
-  await expect(card.locator("img")).toHaveCount(0);
-  const catalog = card.getByRole("link", { name: `Browse catalog for ${name}` });
-  await expect(catalog).toHaveText(/50\s*Catalog items/);
-  await expect(page.getByRole("link", { name: "Browse all catalog items" })).toHaveText("102 items");
-  const mappings = card.getByRole("link", { name: `Browse mappings for ${name}` });
-  await expect(mappings).toHaveText(/\d+\s*Mappings/);
-  await mappings.click();
-  await expect(page.getByRole("rowheader").first()).toContainText(name);
+  const card = page.getByRole("region", { name: "TV Tracker" });
+  const entries = card.getByRole("link", { name: /^Browse TV Tracker, \d+ entries$/ });
+  const count = Number((await entries.innerText()).match(/\d+/)![0]);
+  await card.getByRole("link", { name: /^Browse TV Tracker, \d+ mappings$/ }).click();
+  await expect(page.getByRole("button", { name: "Edit Mapped to is present" })).toBeVisible();
+  await expect(results(page).first()).toBeVisible();
   await page.goBack();
-  await catalog.click();
-  await expect(page.getByRole("button", { name: "Edit Namespace is example.tv-tracker" })).toBeVisible();
-  await expect(page.getByRole("rowheader").first()).toContainText(name);
+  await entries.click();
+  await expect(page.getByRole("combobox", { name: "Source", exact: true })).toContainText("TV Tracker");
+  const listed = await (await page.request.get("./api/entries?source=example.tv-tracker&limit=100")).json();
+  expect(listed.entries).toHaveLength(count);
+});
+
+test("a coverage cell opens the entries that are still missing", async ({ page }) => {
+  await signIn(page);
+  await page.goto("./sources");
+  const row = page.getByRole("table", { name: "Entries mapped to each source" }).getByRole("row", {
+    name: /^TV Tracker Show/,
+  });
+  const [, total] = (await row.innerText()).match(/Show\s+(\d+)/)!;
+  const cell = row.getByRole("link", { name: /%/ }).first();
+  const [, count] = (await cell.innerText()).match(/%\s*(\d+)/)!;
+  await cell.click();
+  await expect(page).toHaveURL(/contribute\/not-mapped\?source=example\.tv-tracker&unmapped=example\.anime-tracker/);
+  await expect(results(page).first()).toBeVisible();
+  const { search } = new URL(page.url());
+  const missing = await (await page.request.get(`./api/entries${search}&limit=100`)).json();
+  expect(missing.entries).toHaveLength(Number(total) - Number(count));
 });
 
 test("the catalog card shows its icon and attribution even without an indexed corpus", async ({ page }) => {
@@ -31,9 +45,9 @@ test("the catalog card shows its icon and attribution even without an indexed co
           {
             namespace: "example.archive",
             icon_url: iconUrl,
-            published: false,
-            items: 42,
+            entries: 42,
             mappings: 0,
+            types: [{ label: "Book", entries: 42, mapped: {} }],
             attribution: {
               name: "Archive",
               url: "https://archive.example.org",
@@ -50,7 +64,10 @@ test("the catalog card shows its icon and attribution even without an indexed co
   await card.locator("img").evaluate((image: HTMLImageElement) => image.decode());
   await expect(card.getByText("42", { exact: true })).toBeVisible();
   await expect(card.getByText("Mappings")).toHaveCount(0);
-  await expect(card.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "https://archive.example.org");
+  await expect(card.getByRole("link", { name: "Archive", exact: true })).toHaveAttribute(
+    "href",
+    "https://archive.example.org",
+  );
   await expect(card.getByText("Sourced through the example API.")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Browse/ })).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
 });

@@ -3,7 +3,7 @@ import { error, isHttpError } from "@sveltejs/kit";
 
 type RequestOptions = RequestInit & { fetch?: typeof fetch };
 
-const prefix = resolve("/").slice(0, -1);
+const prefix = resolve("").slice(0, -1);
 const fallback = "The request failed. Try again.";
 
 export async function generatedFetch<T>(url: string, options: RequestOptions = {}): Promise<T> {

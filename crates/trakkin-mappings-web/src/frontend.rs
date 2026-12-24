@@ -26,14 +26,15 @@ fn asset(name: &str) -> Option<EmbeddedFile> {
 
 fn asset_name(path: &str) -> &str {
     match path {
-        "/" | "/entity" | "/sources" | "/changelog" | "/contribute" | "/admin" | "/changes"
+        "/"
+        | "/entry"
+        | "/sources"
+        | "/changelog"
+        | "/contribute"
+        | "/contribute/not-mapped"
+        | "/admin"
+        | "/changes"
         | "/changes/review" => "index.html",
-        path if path
-            .strip_prefix("/mapping/")
-            .is_some_and(|id| !id.is_empty() && !id.contains('/')) =>
-        {
-            "index.html"
-        }
         path => path.trim_start_matches('/'),
     }
 }
@@ -67,8 +68,8 @@ mod tests {
             "/",
             "/index.html",
             "/changes/review",
-            "/mapping/abc?q=sky",
-            "/entity?reference=demo",
+            "/contribute/not-mapped?q=sky",
+            "/entry?reference=demo",
         ] {
             let response = get(&index, path, HeaderMap::new());
             assert_eq!(response.status(), StatusCode::OK);
@@ -86,7 +87,7 @@ mod tests {
             let hash = BASE64_STANDARD.encode(Sha256::digest(script));
             assert!(html.contains(&format!("'sha256-{hash}'")));
         }
-        for path in ["/api/missing", "/_app/missing.js", "/mapping/abc/other"] {
+        for path in ["/api/missing", "/_app/missing.js", "/contribute/missing"] {
             assert_eq!(
                 get(&index, path, HeaderMap::new()).status(),
                 StatusCode::NOT_FOUND

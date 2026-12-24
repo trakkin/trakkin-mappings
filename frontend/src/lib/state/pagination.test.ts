@@ -21,32 +21,32 @@ test("ranges follow actual rows through short pages, changes of size and the end
   context.after(() => {
     Reflect.deleteProperty(globalThis, "window");
   });
-  const first = pagination(url("?limit=10"), 8, "?limit=10&cursor=a");
+  const first = pagination(url("?limit=10"), 10, 8, "a");
   assert.equal(first.previous, undefined);
   assert.equal(resultRange(first, 8), "1–8 · More results");
   first.remember?.();
-  const second = pagination(url("?limit=5&cursor=a"), 5, "?limit=5&cursor=b");
+  const second = pagination(url("?limit=5&cursor=a"), 5, 5, "b");
   assert.equal(resultRange(second, 5, 42), "9–13 of 42");
   second.remember?.();
-  const last = pagination(url("?limit=5&cursor=b"), 3, null);
+  const last = pagination(url("?limit=5&cursor=b"), 5, 3, null);
   assert.equal(last.pageIndex, 2);
   assert.equal(last.previous?.searchParams.get("cursor"), "a");
   assert.equal(resultRange(last, 3), "14–16 of 16");
-  const unrelated = pagination(url("?limit=5&cursor=b&q=sky"), 3, null);
+  const unrelated = pagination(url("?limit=5&cursor=b&q=sky"), 5, 3, null);
   assert.equal(unrelated.offset, null);
   assert.equal(resultRange(unrelated, 3), "3 results");
   assert.equal(unrelated.previous?.search, "?limit=5&q=sky");
 });
 
-test("the search scope follows filters and revisions across pages and resizes", () => {
-  const scope = searchScope(url("contribute?queue=suggestions&q=sky&revision=a&limit=20"));
-  assert.equal(searchScope(url("contribute?queue=suggestions&q=sky&cursor=b&revision=a&limit=5")), scope);
-  assert.notEqual(searchScope(url("contribute?queue=suggestions&q=sky&revision=b")), scope);
-  assert.notEqual(searchScope(url("contribute?queue=suggestions&q=sky&revision=a&filter=one")), scope);
+test("the search scope follows filters across pages, selections and resizes", () => {
+  const scope = searchScope(url("contribute?source=left&q=sky&limit=20"));
+  assert.equal(searchScope(url("contribute?source=left&q=sky&cursor=b&selected=a&limit=5")), scope);
+  assert.notEqual(searchScope(url("contribute?source=right&q=sky")), scope);
+  assert.notEqual(searchScope(url("contribute?source=left&q=sky&filter=one")), scope);
 });
 
-test("the last draft page is bounded by the full draft count", () => {
-  const draft = pagination(url("changes?limit=8&page=12"), 4, null, 100);
+test("the last numbered page is bounded by the total", () => {
+  const draft = pagination(url("changes?limit=8&page=12"), 8, 4, undefined, 100);
   assert.equal(draft.next, undefined);
   assert.equal(draft.previous?.searchParams.get("page"), "11");
   assert.equal(resultRange(draft, 4, 100), "97–100 of 100");

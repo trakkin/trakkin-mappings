@@ -31,10 +31,10 @@ function parseValue(field: Field, input: string) {
     if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text)) throw new Error("Enter a number.");
     return text;
   }
-  if (!field.restricted) return input;
   const option = field.options.find(([value, label]) => text === value || text.toLowerCase() === label.toLowerCase());
-  if (!option) throw new Error(choiceHint(field));
-  return option[0];
+  if (option) return option[0];
+  if (field.restricted) throw new Error(choiceHint(field));
+  return input;
 }
 
 function choiceHint(field: Field) {

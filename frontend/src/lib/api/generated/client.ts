@@ -39,6 +39,27 @@ export interface Agreement {
   url: string;
 }
 
+/**
+ * Consecutive positions of an entry, open-ended without a last one.
+ */
+export interface Place {
+  first: string;
+  last: string | null;
+  unit: string;
+  within: string;
+}
+
+export interface Position {
+  date: string | null;
+  place: Place;
+  title: string | null;
+}
+
+export interface Aligned {
+  left: Position | null;
+  right: Position | null;
+}
+
 export type Arity = (typeof Arity)[keyof typeof Arity];
 
 export const Arity = {
@@ -54,6 +75,84 @@ export interface Attribution {
   url: string;
 }
 
+export interface Entry {
+  icon: string;
+  image: string | null;
+  kind: string;
+  other_title: string | null;
+  reference: string;
+  source_url: string | null;
+  title: string;
+  year: string;
+}
+
+export type CatalogEntry = Entry & {
+  has_parts: boolean;
+  mapped: string[];
+};
+
+export type Kind = (typeof Kind)[keyof typeof Kind];
+
+export const Kind = {
+  text: "text",
+  integer: "integer",
+  number: "number",
+} as const;
+
+export type FilterOperator = (typeof FilterOperator)[keyof typeof FilterOperator];
+
+export const FilterOperator = {
+  eq: "eq",
+  ne: "ne",
+  ct: "ct",
+  ol: "ol",
+  il: "il",
+  ni: "ni",
+  ge: "ge",
+  le: "le",
+  bt: "bt",
+  nn: "nn",
+  nl: "nl",
+} as const;
+
+export interface Field {
+  group: string;
+  kind: Kind;
+  label: string;
+  name: string;
+  operators: FilterOperator[];
+  options: [string, string][];
+  restricted: boolean;
+}
+
+export interface Limits {
+  bytes: number;
+  fields: number;
+  values: number;
+}
+
+export interface Description {
+  arity: Arity;
+  hint?: string | null;
+  label: string;
+  suggest: boolean;
+}
+
+export interface SearchHints {
+  fields: Field[];
+  limits: Limits;
+  operators: Partial<Record<"eq" | "ne" | "ct" | "ol" | "il" | "ni" | "ge" | "le" | "bt" | "nn" | "nl", Description>>;
+}
+
+export interface Catalog {
+  entries: CatalogEntry[];
+  error: string | null;
+  indexed: boolean;
+  next: string | null;
+  search_hints: SearchHints;
+  total: number | null;
+}
+
 export type Change = (typeof Change)[keyof typeof Change];
 
 export const Change = {
@@ -62,20 +161,10 @@ export const Change = {
   removed: "removed",
 } as const;
 
-export interface Entry {
-  icon: string;
-  image: string | null;
-  kind: string;
-  reference: string;
-  source_url: string | null;
-  title: string;
-  year: string;
-}
-
 export interface SelectionView {
   additional: number;
   detail: string;
-  media: Entry;
+  entry: Entry;
 }
 
 export interface Pair {
@@ -85,9 +174,6 @@ export interface Pair {
 }
 
 export type RowContent =
-  | {
-      entry: Entry;
-    }
   | {
       pair: Pair;
     }
@@ -246,23 +332,25 @@ export interface Changes {
   version: number;
 }
 
-export interface Row {
-  content: RowContent;
-  detail: string;
-  href: string;
-  key: string;
+export interface ComparedEntry {
+  entry: Entry;
+  places: Place[];
 }
 
 export interface Comparison {
-  labels: [string, string, string][];
-  mappings: Row[];
+  left: ComparedEntry[];
+  operator: string;
+  positions: Aligned[];
+  record: string;
+  relation: string;
+  right: ComparedEntry[];
 }
 
 export interface ComposeQuery {
-  counterpart?: string | null;
   edit?: string | null;
+  left?: string | null;
   negative?: boolean | null;
-  root?: string | null;
+  right?: string | null;
   staged?: string | null;
   suggestion?: string | null;
 }
@@ -392,13 +480,6 @@ export interface Composer {
   draft: MappingDraft;
 }
 
-export type Context = (typeof Context)[keyof typeof Context];
-
-export const Context = {
-  mappings: "mappings",
-  catalog: "catalog",
-} as const;
-
 export type ContributionAction = (typeof ContributionAction)[keyof typeof ContributionAction];
 
 export const ContributionAction = {
@@ -408,76 +489,6 @@ export const ContributionAction = {
   refresh: "refresh",
   retry: "retry",
 } as const;
-
-export type CorrespondenceCollectiveItem0Item = {
-  extent: string;
-  label: string;
-  reference: string;
-  source_url: string | null;
-};
-
-export type CorrespondenceCollectiveItem1Item = {
-  extent: string;
-  label: string;
-  reference: string;
-  source_url: string | null;
-};
-
-export type CorrespondenceOverviewItem0Item = {
-  label: string;
-  number: number;
-  percent: number;
-};
-
-export type CorrespondenceOverviewItem1Item = {
-  label: string;
-  number: number;
-  percent: number;
-};
-
-export interface IntervalView {
-  extent: string;
-  label: string;
-  reference: string;
-  source_url: string | null;
-}
-
-export interface SegmentView {
-  number: number;
-  origin: IntervalView;
-  target: IntervalView;
-}
-
-export interface Correspondence {
-  alignment_label: string;
-  annotations: string[];
-  collective: [CorrespondenceCollectiveItem0Item[], CorrespondenceCollectiveItem1Item[]] | null;
-  coverage: [number, number] | null;
-  edit: ComposeQuery | null;
-  label: string;
-  left: SelectionView[];
-  left_mode: string;
-  more: string | null;
-  operator: string;
-  overview: [CorrespondenceOverviewItem0Item[], CorrespondenceOverviewItem1Item[]] | null;
-  positional: boolean;
-  provenance: string;
-  raw: string;
-  relation: string;
-  remaining: boolean;
-  right: SelectionView[];
-  right_mode: string;
-  segments: SegmentView[];
-  structural: boolean;
-  warnings: string[];
-}
-
-export interface Description {
-  arity: Arity;
-  hint?: string | null;
-  label: string;
-  suggest: boolean;
-}
 
 export interface DraftItem {
   expected?: string | null;
@@ -504,72 +515,69 @@ export interface Edit {
   text?: string;
 }
 
-export interface Entity {
-  children: Row[] | null;
-  compose: ComposeQuery | null;
-  mappings: Row[];
-  media: Entry;
-  metadata: [string, string][];
-  more: string | null;
-  related: Row[];
-  state: string;
-  targets: string[];
+export interface EntryConnection {
+  here: Place[];
+  mappings: string[];
+  there: Place[];
+  to: string;
+  via: string | null;
 }
+
+export type EntryDetailsEntries = { [key: string]: Entry };
 
 /**
- * @nullable
+ * Connects `count` parts, one by one, to consecutive positions. A single part can lead to several
+ * places, and without any it leads to the entry itself.
  */
-export type ExploreCoverage = { [key: string]: string } | null;
-
-export interface Inspector {
-  entity: Entity | null;
-  mapping: Correspondence | null;
+export interface PartConnection {
+  count: number;
+  date: string | null;
+  first: number;
+  mappings: string[];
+  places: Place[];
+  title: string | null;
+  to: string;
+  via: string | null;
 }
 
-export type Kind = (typeof Kind)[keyof typeof Kind];
-
-export const Kind = {
-  text: "text",
-  integer: "integer",
-  number: "number",
-} as const;
-
-export interface Field {
-  group: string;
-  kind: Kind;
+export interface Part {
+  date: string | null;
+  dimension: string;
   label: string;
-  name: string;
-  operators: string[];
-  options: [string, string][];
-  restricted: boolean;
+  parent: number | null;
+  target: string | null;
+  title: string | null;
+  unit: string;
+  value: string;
 }
 
-export interface Limits {
-  bytes: number;
-  fields: number;
-  values: number;
+export type ViewAt = { [key: string]: string };
+
+export interface View {
+  at: ViewAt;
+  key: string;
+  label: string;
 }
 
-export type SearchHintsOperators = { [key: string]: Description };
-
-export interface SearchHints {
-  fields: Field[];
-  limits: Limits;
-  operators: SearchHintsOperators;
+export interface EntryDetails {
+  compose: ComposeQuery | null;
+  connections: EntryConnection[];
+  entries: EntryDetailsEntries;
+  entry: Entry;
+  incomplete: boolean;
+  metadata: [string, string][];
+  part_connections: PartConnection[];
+  parts: Part[];
+  state: string;
+  status: string | null;
+  view: string;
+  views: View[];
 }
 
-export interface Explore {
-  back: string;
-  context: Context;
-  coverage: ExploreCoverage;
-  error: string | null;
-  inspector: Inspector;
-  next: string | null;
-  rows: Row[];
-  search_hints: SearchHints;
-  selected: string;
-  total: number | null;
-  visible: string | null;
+export interface Fact {
+  label: string;
+  left: string | null;
+  right: string | null;
 }
 
 export type Job = (typeof Job)[keyof typeof Job];
@@ -674,6 +682,12 @@ export interface Manage {
   version: number;
 }
 
+export interface Mapping {
+  comparison: Comparison;
+  edit: ComposeQuery;
+  id: string;
+}
+
 export type MappingCheckEntries = { [key: string]: MappingEntry };
 
 /**
@@ -728,40 +742,13 @@ export interface Problem {
   message: string;
 }
 
-export type Queue = (typeof Queue)[keyof typeof Queue];
-
-export const Queue = {
-  suggestions: "suggestions",
-  unmapped: "unmapped",
-} as const;
-
 export interface Remove {
   csrf: string;
   key: string;
   version: number;
 }
 
-export interface Review {
-  acceptable: boolean;
-  back: string;
-  capacity: number;
-  draft_version: number;
-  edit: ComposeQuery | null;
-  entity: Entity | null;
-  evidence: string[];
-  kind: Queue;
-  negative: ComposeQuery | null;
-  next: string | null;
-  preview: Comparison | null;
-  previous: string | null;
-  rows: Row[];
-  search_hints: SearchHints;
-  selectable: string[];
-  selected: string;
-  skip: string | null;
-  statuses: string[];
-  view: Correspondence | null;
-}
+export type SessionSources = { [key: string]: SourceLabel };
 
 export interface SessionAccount {
   can_administer: boolean;
@@ -775,15 +762,24 @@ export interface Session {
   account: SessionAccount | null;
   runner: string | null;
   sign_in: boolean;
+  sources: SessionSources;
+}
+
+export type TypeSummaryMapped = { [key: string]: number };
+
+export interface TypeSummary {
+  entries: number;
+  label: string;
+  mapped: TypeSummaryMapped;
 }
 
 export interface SourceSummary {
   attribution: Attribution | null;
+  entries: number;
   icon_url: string | null;
-  items: number;
   mappings: number;
   namespace: string;
-  published: boolean;
+  types: TypeSummary[];
 }
 
 export interface Sources {
@@ -812,6 +808,31 @@ export interface Submit {
   version: number;
 }
 
+export interface SuggestedMapping {
+  comparison: Comparison;
+  confidence: number | null;
+  current: boolean;
+  deny: ComposeQuery;
+  edit: ComposeQuery;
+  eligible: boolean;
+  proposal: string;
+}
+
+export interface SuggestedPair {
+  current: boolean;
+  evidence: string[];
+  left: Entry;
+  operator: string;
+  proposals: string[];
+  right: Entry;
+}
+
+export interface Suggestion {
+  evidence: string[];
+  facts: Fact[];
+  mappings: SuggestedMapping[];
+}
+
 export type SuggestionAction = (typeof SuggestionAction)[keyof typeof SuggestionAction];
 
 export const SuggestionAction = {
@@ -824,6 +845,16 @@ export interface SuggestionDecision {
   csrf: string;
   proposals: string[];
   version: number;
+}
+
+export interface Suggestions {
+  capacity: number;
+  draft_version: number;
+  error: string | null;
+  next: string | null;
+  pairs: SuggestedPair[];
+  search_hints: SearchHints;
+  total: number | null;
 }
 
 export type GetAdminParams = {
@@ -864,8 +895,8 @@ export type GetSubmissionParams = {
 export type GetComposerParams = {
   edit?: string;
   staged?: string;
-  root?: string;
-  counterpart?: string;
+  left?: string;
+  right?: string;
   suggestion?: string;
   negative?: boolean;
 };
@@ -876,55 +907,40 @@ export type GetPositionsParams = {
   cursor?: string;
 };
 
-export type GetQueueParams = {
-  queue?: Queue;
+export type ListEntriesParams = {
   q?: string;
   filter?: string;
+  source?: string;
+  unmapped?: string;
   cursor?: string;
-  item?: string;
-  revision?: string;
   limit?: number;
-  structure?: boolean;
 };
 
-export type GetEntityParams = {
-  q?: string;
-  filter?: string;
-  context?: Context;
-  cursor?: string;
-  revision?: string;
-  limit?: number;
-  offset?: number;
-  reference?: string;
-  structure?: boolean;
+export type GetEntryParams = {
+  reference: string;
+  view?: string;
+  compare?: string;
 };
 
-export type ExploreParams = {
-  q?: string;
-  filter?: string;
-  context?: Context;
-  cursor?: string;
-  revision?: string;
-  limit?: number;
-  offset?: number;
-  reference?: string;
-  structure?: boolean;
-};
-
-export type GetMappingParams = {
-  q?: string;
-  filter?: string;
-  context?: Context;
-  cursor?: string;
-  revision?: string;
-  limit?: number;
-  offset?: number;
-  reference?: string;
-  structure?: boolean;
+export type GetMappingsParams = {
+  ids: string;
 };
 
 export type PickEntriesParams = {
   q: string;
+};
+
+export type GetSuggestionParams = {
+  proposals: string;
+};
+
+export type ListSuggestionsParams = {
+  q?: string;
+  filter?: string;
+  source?: string;
+  unmapped?: string;
+  cursor?: string;
+  limit?: number;
 };
 
 const getHeaders = (
@@ -1262,7 +1278,7 @@ export const getPositions = async (
   });
 };
 
-export const getGetQueueUrl = (params?: GetQueueParams) => {
+export const getListEntriesUrl = (params?: ListEntriesParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -1273,40 +1289,23 @@ export const getGetQueueUrl = (params?: GetQueueParams) => {
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/contribute?${stringifiedParams}` : `/api/contribute`;
+  return stringifiedParams.length > 0 ? `/api/entries?${stringifiedParams}` : `/api/entries`;
 };
 
 /**
- * @summary Browse suggestions and entries without a direct mapping
+ * @summary Search catalog entries
  */
-export const getQueue = async (
-  params?: GetQueueParams,
+export const listEntries = async (
+  params?: ListEntriesParams,
   options?: Parameters<typeof generatedFetch>[1],
-): Promise<Review> => {
-  return generatedFetch<Review>(getGetQueueUrl(params), {
+): Promise<Catalog> => {
+  return generatedFetch<Catalog>(getListEntriesUrl(params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getDecideSuggestionUrl = () => {
-  return `/api/contribute`;
-};
-
-/**
- * @summary Stage selected suggestions or dismiss one suggestion
- */
-export const decideSuggestion = async (
-  suggestionDecision: SuggestionDecision,
-  options?: Parameters<typeof generatedFetch>[1],
-): Promise<void> => {
-  return generatedFetch<void>(getDecideSuggestionUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", suggestionDecision, options?.headers),
-  });
-};
-
-export const getGetEntityUrl = (params?: GetEntityParams) => {
+export const getGetEntryUrl = (params: GetEntryParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -1317,23 +1316,23 @@ export const getGetEntityUrl = (params?: GetEntityParams) => {
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/entity?${stringifiedParams}` : `/api/entity`;
+  return stringifiedParams.length > 0 ? `/api/entry?${stringifiedParams}` : `/api/entry`;
 };
 
 /**
- * @summary Inspect a catalog entry alongside its search results
+ * @summary Show an entry, its parts and what they are mapped to
  */
-export const getEntity = async (
-  params?: GetEntityParams,
+export const getEntry = async (
+  params: GetEntryParams,
   options?: Parameters<typeof generatedFetch>[1],
-): Promise<Explore> => {
-  return generatedFetch<Explore>(getGetEntityUrl(params), {
+): Promise<EntryDetails> => {
+  return generatedFetch<EntryDetails>(getGetEntryUrl(params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getExploreUrl = (params?: ExploreParams) => {
+export const getGetMappingsUrl = (params: GetMappingsParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -1344,47 +1343,17 @@ export const getExploreUrl = (params?: ExploreParams) => {
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/explore?${stringifiedParams}` : `/api/explore`;
+  return stringifiedParams.length > 0 ? `/api/mappings?${stringifiedParams}` : `/api/mappings`;
 };
 
 /**
- * @summary Search indexed mappings or catalog entries
+ * @summary Compare the two sides of reviewed mappings
  */
-export const explore = async (
-  params?: ExploreParams,
+export const getMappings = async (
+  params: GetMappingsParams,
   options?: Parameters<typeof generatedFetch>[1],
-): Promise<Explore> => {
-  return generatedFetch<Explore>(getExploreUrl(params), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getGetMappingUrl = (id: string, params?: GetMappingParams) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0
-    ? `/api/mapping/${encodeURIComponent(String(id))}?${stringifiedParams}`
-    : `/api/mapping/${encodeURIComponent(String(id))}`;
-};
-
-/**
- * @summary Inspect a reviewed mapping at the selected revision
- */
-export const getMapping = async (
-  id: string,
-  params?: GetMappingParams,
-  options?: Parameters<typeof generatedFetch>[1],
-): Promise<Explore> => {
-  return generatedFetch<Explore>(getGetMappingUrl(id, params), {
+): Promise<Mapping[]> => {
+  return generatedFetch<Mapping[]>(getGetMappingsUrl(params), {
     ...options,
     method: "GET",
   });
@@ -1422,7 +1391,7 @@ export const getGetSessionUrl = () => {
 };
 
 /**
- * @summary Get the current account and available sign-in options
+ * @summary Get the runner's sources, the current account and available sign-in options
  */
 export const getSession = async (options?: Parameters<typeof generatedFetch>[1]): Promise<Session> => {
   return generatedFetch<Session>(getGetSessionUrl(), {
@@ -1436,11 +1405,82 @@ export const getListSourcesUrl = () => {
 };
 
 /**
- * @summary List ingested item counts, reviewed mapping counts and data providers
+ * @summary Count each source's entries, and those mapped to other sources
  */
 export const listSources = async (options?: Parameters<typeof generatedFetch>[1]): Promise<Sources> => {
   return generatedFetch<Sources>(getListSourcesUrl(), {
     ...options,
     method: "GET",
+  });
+};
+
+export const getGetSuggestionUrl = (params: GetSuggestionParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/suggestion?${stringifiedParams}` : `/api/suggestion`;
+};
+
+/**
+ * @summary Compare two entries and the mappings suggested for them
+ */
+export const getSuggestion = async (
+  params: GetSuggestionParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Suggestion> => {
+  return generatedFetch<Suggestion>(getGetSuggestionUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSuggestionsUrl = (params?: ListSuggestionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/suggestions?${stringifiedParams}` : `/api/suggestions`;
+};
+
+/**
+ * @summary Search the pairs of entries that discovery suggests to map
+ */
+export const listSuggestions = async (
+  params?: ListSuggestionsParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Suggestions> => {
+  return generatedFetch<Suggestions>(getListSuggestionsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDecideSuggestionsUrl = () => {
+  return `/api/suggestions`;
+};
+
+/**
+ * @summary Stage or dismiss suggestions
+ */
+export const decideSuggestions = async (
+  suggestionDecision: SuggestionDecision,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<void> => {
+  return generatedFetch<void>(getDecideSuggestionsUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", suggestionDecision, options?.headers),
   });
 };

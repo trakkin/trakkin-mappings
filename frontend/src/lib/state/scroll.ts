@@ -1,5 +1,17 @@
 import type { NavigationTarget } from "$app/navigation";
+import type { RouteId } from "$app/types";
 import { preference } from "@trakkin/svelte/preferences";
+
+const search = ["q", "filter", "source", "unmapped", "cursor"];
+// The parameters that choose what a list shows. Others only open something beside it.
+export const lists: Partial<Record<RouteId, string[]>> = {
+  "/(explore)": search,
+  "/entry": ["reference", "view", "path", "flat", "page"],
+  "/contribute/(suggestions)": search,
+  "/contribute/not-mapped": search,
+  "/changes": ["preview", "file", "submitted", "page", "cursor"],
+  "/changelog": ["date"],
+};
 
 export function scrollPosition(base: string, name: string) {
   return preference({
@@ -11,22 +23,7 @@ export function scrollPosition(base: string, name: string) {
 }
 
 export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url">) {
-  const { searchParams } = url;
-  const section = route.id === "/entity" || route.id === "/mapping/[id]" ? "/" : route.id;
-  if (section === "/changelog") return `page:${url.pathname}:${searchParams.get("date") ?? ""}`;
-  if (section !== "/" && section !== "/changes" && section !== "/contribute")
-    return `page:${url.pathname}:${searchParams}`;
-  const keys =
-    section === "/changes"
-      ? ["preview", "file", "submitted", "page", "cursor"]
-      : section === "/contribute"
-        ? ["queue", "q", "filter", "cursor"]
-        : ["context", "q", "filter", "cursor"];
-  const values = keys.map((key) => {
-    const value = searchParams.get(key);
-    if (key === "context") return value ?? (route.id === "/entity" ? "catalog" : "mappings");
-    if (key === "queue") return value ?? "suggestions";
-    return value ?? "";
-  });
-  return `results:${section}:${JSON.stringify(values)}`;
+  const names = route.id && lists[route.id];
+  const query = names ? JSON.stringify(names.map((name) => url.searchParams.get(name) ?? "")) : url.search;
+  return `page:${url.pathname}:${query}`;
 }

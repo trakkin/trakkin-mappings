@@ -14,7 +14,7 @@ let form: HTMLFormElement;
 
 <form
   bind:this={form}
-  action={resolve("/") + "logout"}
+  action={resolve("") + "logout"}
   method="post"
   class={compact ? "shrink-0" : "mt-3 border-t border-border-subtle pt-3"}
 >

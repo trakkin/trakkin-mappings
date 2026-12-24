@@ -2,14 +2,14 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import type { ComposeQuery, GetComposerParams } from "#/lib/api/generated/client.ts";
 
-const keys = ["create", "edit", "staged", "root", "counterpart", "suggestion", "negative"] as const;
+const keys = ["create", "edit", "staged", "left", "right", "suggestion", "negative"] as const;
 
 function parameters(query: ComposeQuery): GetComposerParams {
   return {
     edit: query.edit ?? undefined,
     staged: query.staged ?? undefined,
-    root: query.root ?? undefined,
-    counterpart: query.counterpart ?? undefined,
+    left: query.left ?? undefined,
+    right: query.right ?? undefined,
     suggestion: query.suggestion ?? undefined,
     negative: query.negative ?? undefined,
   };
@@ -31,8 +31,8 @@ export function composing(): GetComposerParams | null {
   return parameters({
     edit: searchParams.get("edit"),
     staged: searchParams.get("staged"),
-    root: searchParams.get("root"),
-    counterpart: searchParams.get("counterpart"),
+    left: searchParams.get("left"),
+    right: searchParams.get("right"),
     suggestion: searchParams.get("suggestion"),
     negative: searchParams.get("negative") === "true" || null,
   });
@@ -58,4 +58,8 @@ export function composeLink(query: ComposeQuery) {
       openComposer(query);
     },
   };
+}
+
+export function mayCompose() {
+  return !!(page.data.account || page.data.sign_in);
 }

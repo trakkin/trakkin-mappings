@@ -6,11 +6,11 @@ import Pencil from "@lucide/svelte/icons/pencil";
 import { AlertDialog, Button, Checkbox, Chip, EmptyState, Notice, SectionHeading } from "@trakkin/svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { manageContribution, submitDraft, unstageMapping } from "#/lib/api/generated/client.ts";
-import Inspector from "#/lib/components/catalog/Inspector.svelte";
-import MappingRecord from "#/lib/components/catalog/MappingRecord.svelte";
-import PairDetails from "#/lib/components/catalog/PairDetails.svelte";
-import Result from "#/lib/components/catalog/Result.svelte";
+import Inspector from "#/lib/components/layout/Inspector.svelte";
 import PagedList from "#/lib/components/layout/PagedList.svelte";
+import MappingRecord from "#/lib/components/mappings/MappingRecord.svelte";
+import PairHeader from "#/lib/components/mappings/PairHeader.svelte";
+import PairRow from "#/lib/components/mappings/PairRow.svelte";
 import { composeLink } from "#/lib/state/compose.ts";
 import Patch from "#/routes/changes/Patch.svelte";
 import Submitted from "#/routes/changes/Submitted.svelte";
@@ -88,6 +88,7 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
     label="Submission pagination"
     back={view.back}
     count={view.contributions.length}
+    limit={data.limit}
     next={view.next}
   >
     <Submitted
@@ -148,41 +149,54 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
     <PagedList
       label="Draft pagination"
       count={view.drafts.length}
+      limit={data.limit}
       total={view.draft_count}
       back={view.back}
       pinned={!!selected}
     >
-      <div class="flex min-h-full flex-col divide-y divide-border-subtle">
-        {#each view.drafts as draft (draft.key)}
-          <div
-            data-page-row
-            class="interactive-row page-gutter flex items-center gap-2 py-1.5"
-          >
-            <Chip>{draft.action}</Chip>
-            <Result
-              content={draft.content}
-              href={draft.href}
-              selected={selected === draft}
-            />
-          </div>
-        {:else}
-          <EmptyState
-            title="No staged edits"
-            icon={GitPullRequest}
-            fill
-          >
-            {#snippet actions()}
-              <Button
-                {...composeLink({})}
-                variant="primary"
-              >
-                New mapping
-              </Button>
-              <Button href={resolve("contribute")}>Review suggestions</Button>
-            {/snippet}
-          </EmptyState>
-        {/each}
-      </div>
+      {#each view.drafts as draft (draft.key)}
+        {const pair = $derived("pair" in draft.content ? draft.content.pair : undefined)}
+        {const name = $derived(
+          pair ? pair.left.entry.title || pair.left.entry.reference : (draft.after ?? draft.before),
+        )}
+        <div
+          data-page-row
+          class={[
+            "page-gutter relative flex h-14 items-center gap-4 border-b border-border-subtle/60 transition-colors",
+            selected === draft ? "bg-accent/6 shadow-[inset_2px_0_var(--accent)]" : "hover:bg-white/3",
+          ]}
+        >
+          <a
+            href={draft.href}
+            data-sveltekit-reset="false"
+            aria-label={`Inspect ${name}`}
+            aria-current={selected === draft ? "true" : undefined}
+            class="absolute inset-0 z-1 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+          ></a>
+          <span class="w-20 shrink-0"><Chip>{draft.action}</Chip></span>
+          {#if pair}
+            <PairRow {...pair} />
+          {:else}
+            <code class="truncate text-meta">{name}</code>
+          {/if}
+        </div>
+      {:else}
+        <EmptyState
+          class="h-full"
+          title="No staged edits"
+          icon={GitPullRequest}
+        >
+          {#snippet actions()}
+            <Button
+              {...composeLink({})}
+              variant="primary"
+            >
+              New mapping
+            </Button>
+            <Button href={resolve("contribute")}>Review suggestions</Button>
+          {/snippet}
+        </EmptyState>
+      {/each}
     </PagedList>
   {:else}
     <div
@@ -268,13 +282,15 @@ async function save(action: "unstage" | "discard" | "submit" | "publish") {
         {edit}
       >
         {#if "pair" in selected.content}
-          <PairDetails
-            pair={selected.content.pair}
+          {const { left, right, operator } = $derived(selected.content.pair)}
+          <PairHeader
+            left={[left]}
+            right={[right]}
+            {operator}
             label={selected.action}
           />
         {:else}
           <Chip>{selected.action}</Chip>
-          <Result content={selected.content} />
         {/if}
         {#if selected.before}
           <MappingRecord

@@ -1,6 +1,7 @@
+import type { ReadonlyURL } from "$app/state";
 import { preference } from "@trakkin/svelte/preferences";
 
-type Table = keyof typeof compact;
+type Table = keyof typeof rows;
 
 type Position = { pageIndex: number; offset: number | null; previous: string };
 
@@ -12,11 +13,13 @@ type Pages = {
   remember?: () => void;
 };
 
-const compact = {
-  mappings: { controls: 285, row: 135 },
-  catalog: { controls: 285, row: 75 },
-  draft: { controls: 210, row: 135 },
-  submitted: { controls: 210, row: 65 },
+// Estimates for the first request, before the workspace and its rows have mounted.
+const rows = {
+  explore: { controls: [195, 263], row: 56 },
+  entry: { controls: [197, 229], row: 44 },
+  contribute: { controls: [232, 300], row: 56 },
+  draft: { controls: [200, 260], row: 56 },
+  submitted: { controls: [155, 187], row: 65 },
 };
 
 function isPosition(value: unknown): value is Position {
@@ -32,30 +35,33 @@ export function pageSize(height: number, rowHeight: number) {
   return Math.max(1, Math.min(100, Math.floor(height / rowHeight)));
 }
 
-export function tableParams(url: URL, table: Table) {
-  const params = Object.fromEntries(url.searchParams);
-  const requested = Number(params.limit);
-  if (Number.isInteger(requested) && requested > 0) return { ...params, limit: Math.min(requested, 100) };
-
-  // Estimate the first request before the workspace and its rows have mounted.
-  const { controls, row } = window.matchMedia("(width < 40rem)").matches
-    ? compact[table]
-    : { controls: 181, row: table === "submitted" ? 65 : 55 };
-  return { ...params, limit: pageSize(window.innerHeight - controls, row) };
+export function pageLimit(url: ReadonlyURL, table: Table) {
+  const requested = Number(url.searchParams.get("limit"));
+  if (Number.isInteger(requested) && requested > 0) return Math.min(requested, 100);
+  const compact = Number(window.matchMedia("(width < 40rem)").matches);
+  const { controls, row } = rows[table];
+  return pageSize(window.innerHeight - controls[compact], row);
 }
 
-export function searchScope(url: URL) {
-  const query = new URLSearchParams(url.search);
-  query.delete("cursor");
-  query.delete("limit");
-  return query.toString();
+export function listQuery(url: ReadonlyURL) {
+  const read = (name: string) => url.searchParams.get(name) ?? undefined;
+  return {
+    q: read("q"),
+    filter: read("filter"),
+    source: read("source"),
+    unmapped: read("unmapped"),
+    cursor: read("cursor"),
+  };
 }
 
-function draftPages(current: URL, total: number): Pages {
-  const pageIndex = Number(current.searchParams.get("page"));
-  const limit = Number(current.searchParams.get("limit"));
+export function searchScope(url: ReadonlyURL) {
+  return JSON.stringify({ ...listQuery(url), cursor: undefined });
+}
+
+function numberedPages(url: URL, limit: number, total: number): Pages {
+  const pageIndex = Number(url.searchParams.get("page"));
   const link = (index: number) => {
-    const target = new URL(current);
+    const target = new URL(url);
     target.searchParams.set("page", String(index));
     return target;
   };
@@ -67,8 +73,9 @@ function draftPages(current: URL, total: number): Pages {
   };
 }
 
-export function pagination(url: URL, count: number, next?: string | null, total?: number | null): Pages {
-  if (total != null && url.searchParams.has("page")) return draftPages(url, total);
+/** Without `next`, the page number and the total tell where a page is. Otherwise `next` is a cursor. */
+export function pagination(url: URL, limit: number, count: number, next?: string | null, total?: number | null): Pages {
+  if (next === undefined) return numberedPages(url, limit, total ?? count);
 
   const cursor = url.searchParams.get("cursor") ?? "";
   const query = searchScope(url);
@@ -85,16 +92,16 @@ export function pagination(url: URL, count: number, next?: string | null, total?
   const previous = cursor ? new URL(url) : undefined;
   if (current?.previous) previous?.searchParams.set("cursor", current.previous);
   else previous?.searchParams.delete("cursor");
-  const target = next ? new URL(next, url) : undefined;
-  const following = target?.searchParams.get("cursor");
+  const target = next ? new URL(url) : undefined;
+  if (next) target?.searchParams.set("cursor", next);
   return {
     pageIndex,
     offset,
     previous,
     next: target,
     remember() {
-      if (following)
-        position(following).write({
+      if (next)
+        position(next).write({
           pageIndex: pageIndex + 1,
           offset: offset === null ? null : offset + count,
           previous: cursor,

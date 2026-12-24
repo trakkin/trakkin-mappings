@@ -35,6 +35,6 @@ const title = $derived(
         Sign in with GitHub
       </Button>
     {/if}
-    <Button href={resolve("/")}>Explore</Button>
+    <Button href={resolve("")}>Explore</Button>
   {/snippet}
 </EmptyState>

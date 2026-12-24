@@ -3,7 +3,7 @@ import FileDiff from "@lucide/svelte/icons/file-diff";
 import Layers from "@lucide/svelte/icons/layers";
 import { SectionHeading } from "@trakkin/svelte";
 import type { Change, ChangedMapping } from "#/lib/api/generated/client.ts";
-import PairDetails from "#/lib/components/catalog/PairDetails.svelte";
+import PairHeader from "#/lib/components/mappings/PairHeader.svelte";
 
 type Props = { mapping: ChangedMapping; change: Change };
 
@@ -14,8 +14,10 @@ let { mapping, change }: Props = $props();
 const largest = $derived(Math.max(...mapping.coverage.map(({ linked }) => linked)));
 </script>
 
-<PairDetails
-  pair={mapping.pair}
+<PairHeader
+  left={[mapping.pair.left]}
+  right={[mapping.pair.right]}
+  operator={mapping.pair.operator}
   label={labels[change]}
   relation={mapping.relation}
 />

@@ -8,7 +8,7 @@ import History from "@lucide/svelte/icons/history";
 import { EmptyState, IconButton, Notice, PageFrame, Spinner, TextInput } from "@trakkin/svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { Change } from "#/lib/api/generated/client.ts";
-import Inspector from "#/lib/components/catalog/Inspector.svelte";
+import Inspector from "#/lib/components/layout/Inspector.svelte";
 import ChangeDetails from "#/routes/changelog/ChangeDetails.svelte";
 import { countMappings, type Loaded, type View } from "#/routes/changelog/changes.ts";
 import DaySection from "#/routes/changelog/DaySection.svelte";

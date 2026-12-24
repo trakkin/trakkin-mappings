@@ -9,6 +9,7 @@ import { pageSize, pagination, resultRange } from "#/lib/state/pagination.ts";
 type Props = {
   label: string;
   count: number;
+  limit: number;
   total?: number | null;
   back: string;
   next?: string | null;
@@ -17,10 +18,10 @@ type Props = {
   children: Snippet;
 };
 
-let { label, count, total, back, next, pinned, actions, children }: Props = $props();
+let { label, count, limit, total, back, next, pinned, actions, children }: Props = $props();
 
 const current = $derived(new URL(back, page.url.href));
-const pages = $derived(pagination(current, count, next, total));
+const pages = $derived(pagination(current, limit, count, next, total));
 let list: HTMLDivElement;
 
 $effect(() => {
@@ -29,13 +30,13 @@ $effect(() => {
 
 $effect(() => {
   if (pinned || !count || navigating.to || composing()) return;
-  const limit = Number(current.searchParams.get("limit"));
   const row = list.querySelector("[data-page-row]");
-  if (!row || !limit) return;
+  if (!row) return;
   let timer: ReturnType<typeof setTimeout>;
   const observer = new ResizeObserver(() => {
     clearTimeout(timer);
-    const height = list.clientHeight - (list.querySelector("thead")?.getBoundingClientRect().height ?? 0);
+    const header = list.querySelector("[data-page-header]")?.getBoundingClientRect().height ?? 0;
+    const height = list.clientHeight - header;
     const rowHeight = Math.ceil(row.getBoundingClientRect().height);
     if (!rowHeight || height <= 0) return;
     const size = pageSize(height, rowHeight);

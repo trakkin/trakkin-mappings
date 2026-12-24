@@ -3,7 +3,7 @@ import { expect, results, signIn, test } from "#tests/support/app.ts";
 test("a suggestion can be edited, staged, previewed and submitted for review", async ({ page }) => {
   await signIn(page);
   await results(page).first().click();
-  await page.getByRole("link", { name: "Edit mapping" }).click();
+  await page.getByRole("link", { name: "Edit mapping" }).first().click();
   const editor = page.getByRole("dialog", { name: "New mapping" });
   await editor.getByRole("tab", { name: "DSL" }).click();
   const dsl = editor.getByRole("textbox", { name: "Mapping DSL" });
@@ -53,21 +53,22 @@ test("accept advances the queue and unstage removes the draft without submitting
   await signIn(page);
   await results(page).first().click();
   const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review suggestion" });
-  await expect(details.getByRole("link", { name: "Inspect entry" })).toHaveCount(2);
-  await expect(details.getByRole("table", { name: "Entry comparison" })).toBeVisible();
-  const record = details.locator("pre").last();
-  const before = await record.innerText();
-  await details.getByRole("button", { name: "Accept & next" }).click();
-  await expect(record).not.toHaveText(before);
+  await expect(details.getByRole("table", { name: "Comparison" })).toBeVisible();
+  const accepted = page.url();
+  await details.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page).not.toHaveURL(accepted);
+  await expect(details.getByRole("button", { name: "Accept", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
   if (isMobile) await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole(isMobile ? "menuitem" : "link", { name: "Changes", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Changes", exact: true })).toBeVisible();
-  await results(page).first().click();
   const staged = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Staged change" });
-  await expect(staged.getByRole("link", { name: "Inspect entry" })).toHaveCount(2);
-  await expect(staged.getByRole("button", { name: "Copy record" })).toBeVisible();
-  await staged.getByRole("button", { name: "Unstage" }).click();
+  for (const count of [2, 1]) {
+    await expect(results(page)).toHaveCount(count);
+    await results(page).first().click();
+    await expect(staged.getByRole("button", { name: "Copy record" })).toBeVisible();
+    await staged.getByRole("button", { name: "Unstage" }).click();
+  }
   const main = page.getByRole("main");
   await expect(main.getByRole("link", { name: "Validate and inspect patch" })).toHaveCount(0);
   await main.getByRole("link", { name: "Review suggestions" }).click();
@@ -84,17 +85,18 @@ test("admins can filter, review and publish a batch of suggestions directly", as
     ],
   };
   await page.goto("./contribute?filter=" + encodeURIComponent(JSON.stringify(filter)));
-  const choices = page.getByRole("checkbox", { name: /^Select suggestion / });
+  const choices = page.getByRole("checkbox", { name: /^Select (?!\d)/ });
   await choices.nth(0).click();
   await choices.nth(1).click();
-  await page.getByRole("button", { name: "Stage and review" }).click();
+  const [staged] = (await page.getByText(/ of \d+ draft slots/).innerText()).split(" ");
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
   const publish = page.getByRole("button", { name: "Publish directly" });
   await expect(publish).toBeVisible();
   const agreement = page.getByRole("checkbox", { name: /I agree/ });
   if (await agreement.count()) await agreement.click();
   await publish.click();
   const confirmation = page.getByRole("alertdialog", { name: "Publish directly?" });
-  await expect(confirmation).toContainText("Apply all 2 staged changes");
+  await expect(confirmation).toContainText(`Apply all ${staged} staged changes`);
   await expect(confirmation.getByRole("button", { name: "Publish to main" })).toBeVisible();
   await confirmation.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("button", { name: "Open pull request" })).toBeEnabled();

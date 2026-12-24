@@ -77,7 +77,7 @@ async function stage(record: string | null) {
       }
     }
     {title}
-    base={resolve("/")}
+    base={resolve("")}
     {source}
     draft={composer.draft}
     busy={pending}

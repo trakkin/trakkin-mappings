@@ -17,14 +17,14 @@ import type { Session } from "#/lib/api/generated/client.ts";
 import { signInHref } from "#/lib/components/account/sign-in.ts";
 import AccountControls from "#/lib/components/layout/AccountControls.svelte";
 import { composeLink } from "#/lib/state/compose.ts";
-import { resultsKey, scrollPosition } from "#/lib/state/scroll.ts";
+import { lists, resultsKey, scrollPosition } from "#/lib/state/scroll.ts";
 
 type Props = { children: Snippet; session: Session };
 
 let { children, session }: Props = $props();
 
 let workspace = $state<HTMLElement>();
-const root = resolve("/");
+const root = resolve("");
 const account = $derived(session.account);
 const navigation = $derived([
   { label: "Explore", href: root, icon: Compass },
@@ -39,18 +39,12 @@ const navigation = $derived([
   ...(account?.can_administer ? [{ label: "Administration", href: resolve("admin"), icon: Settings }] : []),
 ]);
 
-const paged = $derived(
-  page.route.id === "/" ||
-    page.route.id === "/entity" ||
-    page.route.id === "/mapping/[id]" ||
-    page.route.id === "/contribute" ||
-    page.route.id === "/changes" ||
-    page.route.id === "/changelog",
-);
+const paged = $derived(page.route.id !== null && page.route.id in lists);
 
 const current = $derived.by(() => {
   const route = page.route.id;
-  if (route === "/mapping/[id]" || route === "/entity") return root;
+  if (route === "/entry") return root;
+  if (route?.startsWith("/contribute/")) return resolve("contribute");
   if (route === "/changes/review") return resolve("changes");
   return page.url.pathname;
 });

@@ -2,10 +2,9 @@ import { expect, results, signIn, test } from "#tests/support/app.ts";
 
 test("suggestion tools open a negative assertion without dismissing the match", async ({ page, isMobile }) => {
   await signIn(page);
-  await expect(page.getByRole("rowheader").first()).not.toContainText("Current");
   await results(page).first().click();
   const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review suggestion" });
-  await details.getByRole("link", { name: "Create negative assertion" }).click();
+  await details.getByRole("link", { name: "Create negative assertion" }).first().click();
   const editor = page.getByRole("dialog", { name: "New mapping" });
   await editor.getByRole("tab", { name: "DSL" }).click();
   await expect(editor.getByRole("textbox", { name: "Mapping DSL" })).toHaveValue(/!<=>/);
@@ -13,30 +12,28 @@ test("suggestion tools open a negative assertion without dismissing the match", 
   await expect(details.getByRole("button", { name: /^Accept/ })).toBeVisible();
 });
 
-test("entry comparison preserves spelling and only highlights substantive differences", async ({ page }) => {
-  await page.route("**/api/contribute*", async (route) => {
-    const queue = await (await route.fetch()).json();
-    if (queue.preview) {
-      queue.preview.labels = [
-        ["Kind", "Movie", "MOVIE"],
-        ["Year", "2024", "2025"],
-        ["Status", "Finished", "finished"],
-      ];
-    }
-    await route.fulfill({ json: queue });
+test("a comparison only highlights values that really differ", async ({ page }) => {
+  await page.route("**/api/suggestion?*", async (route) => {
+    const suggestion = await (await route.fetch()).json();
+    const facts = [
+      { label: "Type", left: "Movie", right: "MOVIE" },
+      { label: "Year", left: "2024", right: "2025" },
+      { label: "Items", left: "12", right: null },
+    ];
+    await route.fulfill({ json: { ...suggestion, facts } });
   });
   await page.goto("./contribute");
   await results(page).first().click();
-  const table = page.getByRole("table", { name: "Entry comparison" });
+  const table = page.getByRole("table", { name: "Comparison" });
   await expect(table.getByText("MOVIE", { exact: true })).toBeVisible();
-  await expect(table.getByText("finished", { exact: true })).toBeVisible();
   await expect(table.getByRole("cell", { name: /differs/i })).toHaveText([/2025/]);
 });
 
 test("outdated suggestions explain why they can only be dismissed", async ({ page, isMobile }) => {
-  await page.route("**/api/contribute*", async (route) => {
-    const queue = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...queue, acceptable: false, edit: null, negative: null } });
+  await page.route("**/api/suggestions?*", async (route) => {
+    const list = await (await route.fetch()).json();
+    for (const pair of list.pairs) pair.current = false;
+    await route.fulfill({ json: list });
   });
   await page.goto("./contribute");
   await results(page).first().click();
@@ -44,25 +41,33 @@ test("outdated suggestions explain why they can only be dismissed", async ({ pag
   await expect(details.getByText(/This suggestion is out of date/)).toBeVisible();
   await expect(details.getByRole("button", { name: "Dismiss" })).toBeVisible();
   await expect(details.getByRole("button", { name: /^Accept/ })).toHaveCount(0);
-  await expect(details.getByRole("link", { name: "Edit mapping" })).toHaveCount(0);
 });
 
-test("unmapped entries include open metadata and structure in the queue", async ({ page, isMobile }) => {
-  await page.goto("./contribute?queue=unmapped");
-  await results(page).first().click();
+test("an entry without a mapping can be mapped to a search result", async ({ page, isMobile }) => {
+  await signIn(page);
+  await page.goto("./contribute/not-mapped");
+  await page.getByRole("combobox", { name: "Source", exact: true }).click();
+  await page.getByRole("option", { name: "TV Tracker" }).click();
+  await page.getByRole("combobox", { name: "Not mapped to", exact: true }).click();
+  await page.getByRole("option", { name: "Anime Tracker" }).last().click();
+  await expect(page).toHaveURL(/unmapped=example\.anime-tracker/);
+  const input = page.getByRole("combobox", { name: "Search" });
+  await input.fill("the cartographers");
+  await input.press("Enter");
+  await page.getByRole("link", { name: "Inspect The Cartographers", exact: true }).click();
   const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review entry" });
-  await expect(details.getByRole("heading", { name: "Source metadata" })).toBeVisible();
-  await expect(details.getByRole("definition").first()).toBeVisible();
-  await expect(details.getByRole("link", { name: "New mapping" })).toBeVisible();
-  await details.getByRole("link", { name: "Show known children" }).click();
-  await expect(details.getByRole("heading", { name: "Known children" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/contribute\?queue=unmapped/);
+  await expect(details.getByRole("heading", { name: "Find it at Anime Tracker" })).toBeVisible();
+  await details.getByRole("link", { name: "Map to The Cartographers", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "New mapping" });
+  await editor.getByRole("tab", { name: "DSL" }).click();
+  await expect(editor.getByRole("textbox", { name: "Mapping DSL" })).toHaveValue(
+    /example\.tv-tracker:\/\/series\/20000002 <=> example\.anime-tracker:\/\/series\/20000006/,
+  );
 });
 
 test("suggestion selections survive paging and clear with the search", async ({ page }) => {
   await signIn(page);
-  const first = page.getByRole("checkbox", { name: "Select suggestion 1", exact: true });
+  const first = page.getByRole("row").nth(1).getByRole("checkbox");
   const next = page.getByRole("button", { name: "Next page" });
   await expect(next).toBeEnabled();
   await first.click();
@@ -74,9 +79,10 @@ test("suggestion selections survive paging and clear with the search", async ({ 
   await expect(page.getByRole("navigation", { name: "Results pagination" })).toContainText("Page 1");
   await expect(first).toBeChecked();
   await first.click();
-  await expect(page.getByRole("button", { name: "Stage and review" })).toBeVisible();
-  await page.getByRole("combobox", { name: /Search/ }).fill("sky");
-  await page.getByRole("button", { name: "Run search" }).click();
+  await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+  const input = page.getByRole("combobox", { name: "Search" });
+  await input.fill("sky");
+  await input.press("Enter");
   await expect(page).toHaveURL(/q=sky/);
-  await expect(page.getByRole("button", { name: "Stage and review" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Accept", exact: true })).toHaveCount(0);
 });
