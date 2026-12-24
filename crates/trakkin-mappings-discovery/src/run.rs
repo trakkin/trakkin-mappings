@@ -388,7 +388,6 @@ fn discover(context: &Context, ruleset: &RuleSet, runs: Vec<RuleRun>) -> Result<
         }
     }
     let mut selection = select::select(context, claims)?;
-    crate::addresses::prove(context, &mut selection)?;
     selection.unavailable.append(&mut unavailable);
     Ok((selection, stats, alignment))
 }

@@ -176,11 +176,7 @@ impl Workset {
                 .map(|m| {
                     dirty.insert(m.id.hex()[..3].to_owned());
                     let (a, b) = (m.left.namespace(), m.right.namespace());
-                    let label = if m.rule == "address" {
-                        String::new()
-                    } else {
-                        format!("{} {} \u{2194} {}", m.rule, a.min(b), a.max(b))
-                    };
+                    let label = format!("{} {} \u{2194} {}", m.rule, a.min(b), a.max(b));
                     serde_json::json!({
                         "id": m.id, "bundle": format!("{run}:{}", m.group), "label": label,
                         "roots": endpoints(m).collect::<BTreeSet<_>>(),
@@ -208,10 +204,7 @@ impl Workset {
         selection: &Selection,
         recheck: &[String],
     ) -> Result<()> {
-        if recheck.len() > MAX_ROOTS
-            || selection.unavailable.len() > 0
-            || !selection.verified.address_conflicts.is_empty()
-        {
+        if recheck.len() > MAX_ROOTS || selection.unavailable.len() > 0 {
             sqlx::query("DELETE FROM discovery.selection_checkpoint")
                 .execute(conn)
                 .await?;
@@ -277,10 +270,7 @@ FROM discovery.selected WHERE bucket = any($1) GROUP BY bucket, label
     if restore {
         selection.accepted.clear();
         for (_, label, total, _) in &rows {
-            if !label.is_empty() {
-                selection.accepted.entry(label.clone()).or_default().count +=
-                    usize::try_from(*total)?;
-            }
+            selection.accepted.entry(label.clone()).or_default().count += usize::try_from(*total)?;
         }
         let labels = selection.accepted.keys().collect::<Vec<_>>();
         let samples: Vec<(String, String)> = sqlx::query_as(

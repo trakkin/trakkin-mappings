@@ -1,4 +1,3 @@
-mod addresses;
 mod align;
 mod cache;
 mod catalog;

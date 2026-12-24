@@ -22,7 +22,6 @@ pub struct Verification {
     pub cached: usize,
     pub with_findings: usize,
     pub errors: usize,
-    pub address_conflicts: BTreeSet<Digest>,
     pub findings: BTreeMap<FindingKind, usize>,
     pub samples: BTreeMap<Digest, Vec<Finding>>,
 }
@@ -110,7 +109,7 @@ impl Mapping {
         }
         let meaning =
             evaluate(&record, &mut EvaluationBudget::default()).map_err(|_| Excluded::Conflict)?;
-        check_neighborhood(snapshot, &meaning, &[])?;
+        check_neighborhood(snapshot, &meaning)?;
         Ok(Self {
             fingerprint: meaning.fingerprint(),
             claim,
@@ -121,15 +120,11 @@ impl Mapping {
     }
 }
 
-pub(crate) fn check_neighborhood(
-    snapshot: &Snapshot,
-    candidate: &Meaning,
-    proofs: &[Meaning],
-) -> Result<(), Excluded> {
-    let proposed = std::iter::once(candidate).chain(proofs);
-    let mut pending = proposed
-        .clone()
-        .flat_map(|meaning| meaning.left.iter().chain(&meaning.right))
+fn check_neighborhood(snapshot: &Snapshot, candidate: &Meaning) -> Result<(), Excluded> {
+    let mut pending = candidate
+        .left
+        .iter()
+        .chain(&candidate.right)
         .map(|i| i.domain.root().clone())
         .collect::<BTreeSet<_>>();
     let mut visited = BTreeSet::new();
@@ -161,15 +156,9 @@ pub(crate) fn check_neighborhood(
         }
     }
     if !claims.is_empty() {
-        let first_generated = claims.len();
-        let generated = proposed.clone().map(|meaning| (1, meaning.clone()));
-        let resolved = resolve(claims.into_values().chain(generated), 200_000)
-            .map_err(|_| Excluded::Conflict)?;
-        if resolved.effective[first_generated..]
-            .iter()
-            .zip(proposed)
-            .any(|(effective, original)| effective.as_ref() != Some(original))
-        {
+        let proposed = claims.into_values().chain([(1, candidate.clone())]);
+        let resolved = resolve(proposed, 200_000).map_err(|_| Excluded::Conflict)?;
+        if resolved.effective.last().and_then(Option::as_ref) != Some(candidate) {
             return Err(Excluded::Conflict);
         }
     }
