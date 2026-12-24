@@ -136,7 +136,12 @@ pub(super) fn save_completions(
                 if outcome.fatal || provider.is_fatal_error(&error) {
                     failures.fatal = Some(error);
                 } else {
-                    storage.task_error(&task, &error.to_string())?;
+                    let message = error.to_string();
+                    if provider.requires_root_restart(&error) {
+                        storage.restart_root(&task, &message)?;
+                    } else {
+                        storage.task_error(&task, &message)?;
+                    }
                     failures.retryable = Some(error);
                 }
             }

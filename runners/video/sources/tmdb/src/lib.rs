@@ -87,6 +87,9 @@ struct ChangesCursor {
 #[derive(Debug)]
 struct IdentityMismatch(&'static str);
 
+#[derive(Debug)]
+struct OutdatedListing(String);
+
 impl ChangesCursor {
     fn first(kind: usize, start: i64) -> Self {
         Self {
@@ -321,6 +324,10 @@ impl Source for Tmdb {
         http::is_fatal(error)
     }
 
+    fn requires_root_restart(&self, error: &anyhow::Error) -> bool {
+        error.is::<OutdatedListing>()
+    }
+
     fn verification_domains(&self) -> Vec<&str> {
         let mut domains = Vec::new();
         if self.domains.contains("movie") {
@@ -435,6 +442,14 @@ impl std::fmt::Display for IdentityMismatch {
 }
 
 impl std::error::Error for IdentityMismatch {}
+
+impl std::fmt::Display for OutdatedListing {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for OutdatedListing {}
 
 fn identity_mismatch(error: &anyhow::Error) -> bool {
     error.is::<IdentityMismatch>()

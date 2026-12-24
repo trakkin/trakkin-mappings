@@ -132,6 +132,10 @@ pub trait Source {
         false
     }
 
+    fn requires_root_restart(&self, _error: &anyhow::Error) -> bool {
+        false
+    }
+
     fn verification_domains(&self) -> Vec<&str> {
         Vec::new()
     }

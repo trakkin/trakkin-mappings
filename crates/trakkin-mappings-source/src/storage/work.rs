@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Row, types::Json};
 
-use super::{PostgresStore, postgres::SAVE_STATE};
+use super::{PostgresStore, postgres::SAVE_STATE, session::Transaction};
 use crate::{Acquired, AcquisitionIntent, TaskDescriptor, VerificationKind, WorkRequest};
 
 const REQUEST_VERIFICATION: &str = "INSERT INTO ingestion.verification(source,scope,requested,reason,hints,domains)
@@ -99,6 +99,54 @@ fn parent_hint_document(hints: &[(String, String)]) -> Result<Value> {
     ))
 }
 
+fn queue_requirements(
+    transaction: &mut Transaction<'_>,
+    source: &str,
+    scope: &str,
+    updates: &[Value],
+    roots: &[String],
+) -> Result<()> {
+    let capture = "WITH incoming AS (
+            SELECT root, requirement, preserve, requirement->>'token' token,
+                   requirement->'descriptor' descriptor, (requirement->>'verification')::bigint required_verification
+            FROM json_to_recordset($3::text::json) input(root text,requirement json,preserve boolean)
+         ), updated AS (
+            UPDATE ingestion.acquisitions work SET
+                next_requirement=CASE WHEN incoming.preserve THEN incoming.requirement ELSE NULL END,
+                generation=CASE WHEN incoming.preserve THEN work.generation
+                    ELSE nextval('ingestion.acquisition_generation') END,
+                token=CASE WHEN incoming.preserve THEN work.token ELSE incoming.token END,
+                descriptor=CASE WHEN incoming.preserve THEN work.descriptor ELSE incoming.descriptor END,
+                required_verification=CASE WHEN incoming.preserve THEN work.required_verification
+                    ELSE incoming.required_verification END,
+                unfinished=CASE WHEN incoming.preserve THEN work.unfinished ELSE 1 END,
+                scheduled_at=CASE WHEN work.pending THEN work.scheduled_at ELSE clock_timestamp() END,
+                pending=true
+            FROM incoming WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root
+         )
+         INSERT INTO ingestion.acquisitions(source,scope,root,token,descriptor,required_verification)
+         SELECT $1,$2,root,token,descriptor,required_verification FROM incoming
+         WHERE NOT EXISTS (SELECT 1 FROM ingestion.acquisitions work
+            WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root)";
+    let discard = "DELETE FROM ingestion.acquisition_tasks task USING ingestion.acquisitions work
+         WHERE task.source=$1 AND task.scope=$2 AND task.root=ANY($3)
+            AND work.source=task.source AND work.scope=task.scope AND work.root=task.root
+            AND work.generation<>task.generation";
+    let initialize =
+        "INSERT INTO ingestion.acquisition_tasks(source,scope,root,generation,key,descriptor)
+         SELECT source,scope,root,generation,root,descriptor::jsonb
+         FROM ingestion.acquisitions work WHERE source=$1 AND scope=$2 AND root=ANY($3)
+            AND pending AND NOT EXISTS(SELECT 1 FROM ingestion.acquisition_tasks task
+                WHERE task.source=work.source AND task.scope=work.scope AND task.root=work.root)";
+    transaction.execute(
+        capture,
+        &[&source, &scope, &serde_json::to_string(updates)?],
+    )?;
+    transaction.execute(discard, &[&source, &scope, &roots])?;
+    transaction.execute(initialize, &[&source, &scope, &roots])?;
+    Ok(())
+}
+
 impl QueuedRequirement {
     fn merged(mut self, next: Self) -> Self {
         self.token = next.token;
@@ -174,38 +222,6 @@ impl PostgresStore {
         let verification_statement =
             "SELECT requested,CASE WHEN requested>completed THEN domains ELSE '{}'::text[] END
              FROM ingestion.verification WHERE source=$1 AND scope=$2";
-        let capture = "WITH incoming AS (
-                SELECT root, requirement, preserve, requirement->>'token' token,
-                       requirement->'descriptor' descriptor, (requirement->>'verification')::bigint required_verification
-                FROM json_to_recordset($3::text::json) input(root text,requirement json,preserve boolean)
-             ), updated AS (
-                UPDATE ingestion.acquisitions work SET
-                    next_requirement=CASE WHEN incoming.preserve THEN incoming.requirement ELSE NULL END,
-                    generation=CASE WHEN incoming.preserve THEN work.generation
-                        ELSE nextval('ingestion.acquisition_generation') END,
-                    token=CASE WHEN incoming.preserve THEN work.token ELSE incoming.token END,
-                    descriptor=CASE WHEN incoming.preserve THEN work.descriptor ELSE incoming.descriptor END,
-                    required_verification=CASE WHEN incoming.preserve THEN work.required_verification
-                        ELSE incoming.required_verification END,
-                    unfinished=CASE WHEN incoming.preserve THEN work.unfinished ELSE 1 END,
-                    scheduled_at=CASE WHEN work.pending THEN work.scheduled_at ELSE clock_timestamp() END,
-                    pending=true
-                FROM incoming WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root
-             )
-             INSERT INTO ingestion.acquisitions(source,scope,root,token,descriptor,required_verification)
-             SELECT $1,$2,root,token,descriptor,required_verification FROM incoming
-             WHERE NOT EXISTS (SELECT 1 FROM ingestion.acquisitions work
-                WHERE work.source=$1 AND work.scope=$2 AND work.root=incoming.root)";
-        let discard =
-            "DELETE FROM ingestion.acquisition_tasks task USING ingestion.acquisitions work
-             WHERE task.source=$1 AND task.scope=$2 AND task.root=ANY($3)
-                AND work.source=task.source AND work.scope=task.scope AND work.root=task.root
-                AND work.generation<>task.generation";
-        let initialize = "INSERT INTO ingestion.acquisition_tasks(source,scope,root,generation,key,descriptor)
-             SELECT source,scope,root,generation,root,descriptor::jsonb
-             FROM ingestion.acquisitions work WHERE source=$1 AND scope=$2 AND root=ANY($3)
-                AND pending AND NOT EXISTS(SELECT 1 FROM ingestion.acquisition_tasks task
-                    WHERE task.source=work.source AND task.scope=work.scope AND task.root=work.root)";
         let checkpoint = SAVE_STATE;
         let mut transaction = self.client.transaction()?;
         for hint in repairs {
@@ -293,12 +309,7 @@ impl PostgresStore {
                 }
             }
             if !keys.is_empty() {
-                transaction.execute(
-                    capture,
-                    &[&self.source, &self.scope, &serde_json::to_string(&updates)?],
-                )?;
-                transaction.execute(discard, &[&self.source, &self.scope, &keys])?;
-                transaction.execute(initialize, &[&self.source, &self.scope, &keys])?;
+                queue_requirements(&mut transaction, &self.source, &self.scope, &updates, &keys)?;
             }
         }
         transaction.execute(checkpoint, &[&self.source, &self.scope, &Json(state)])?;
@@ -598,6 +609,44 @@ impl PostgresStore {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn restart_root(&mut self, task: &Task, message: &str) -> Result<()> {
+        ensure!(
+            self.locked,
+            "Acquire the source writer lock before restarting work"
+        );
+        let outstanding = "SELECT token,descriptor,required_verification,next_requirement
+             FROM ingestion.acquisitions
+             WHERE source=$1 AND scope=$2 AND root=$3 AND generation=$4 AND pending";
+        let hold = "UPDATE ingestion.acquisition_tasks SET error=$4
+             WHERE source=$1 AND scope=$2 AND root=$3";
+        let mut transaction = self.client.transaction()?;
+        let Some(row) = transaction.query_opt(
+            outstanding,
+            &[&self.source, &self.scope, &task.root, &task.generation],
+        )?
+        else {
+            return Ok(());
+        };
+        let current = QueuedRequirement {
+            token: row.try_get(0)?,
+            descriptor: row.try_get::<Json<_>, _>(1)?.0,
+            verification: row.try_get(2)?,
+        };
+        let requirement = match row.try_get::<Option<Json<_>>, _>(3)? {
+            Some(Json(next)) => current.merged(next),
+            None => current,
+        };
+        queue_requirements(
+            &mut transaction,
+            &self.source,
+            &self.scope,
+            &[json!({"root":task.root,"requirement":requirement,"preserve":false})],
+            std::slice::from_ref(&task.root),
+        )?;
+        transaction.execute(hold, &[&self.source, &self.scope, &task.root, &message])?;
+        transaction.commit()
     }
 
     pub fn request_verification(&mut self, hint: &str, domains: &[&str]) -> Result<()> {

@@ -440,9 +440,14 @@ impl Tmdb {
             && let Some(season_record) = record.as_ref()
         {
             if season_record["id"].as_u64() != Some(expected) {
-                ensure!(partial, "TMDB season identity changed during acquisition");
-                require_parent(&mut acquired, root, &task.key);
-                return Ok(acquired);
+                if partial {
+                    require_parent(&mut acquired, root, &task.key);
+                    return Ok(acquired);
+                }
+                return Err(OutdatedListing(format!(
+                    "TMDB season {expected} is no longer at {address}"
+                ))
+                .into());
             }
             let episodes = array(season_record, "episodes")?;
             if partial {
@@ -530,9 +535,10 @@ impl Tmdb {
                     require_parent(&mut acquired, root, &task.key);
                     return Ok(acquired);
                 }
-                anyhow::bail!(
+                return Err(OutdatedListing(format!(
                     "TMDB episode {listed} at {address} belongs to another season or show"
-                );
+                ))
+                .into());
             }
             if let Some(record) = &record {
                 if task

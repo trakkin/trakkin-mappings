@@ -158,6 +158,76 @@ fn pending_and_successor_requirements_merge_without_overwriting_saved_results() 
 }
 
 #[test]
+fn restarted_roots_discard_saved_results_and_wait_for_the_next_retry() {
+    let (_database, _, mut store) = database("restarted_work");
+    store.begin().unwrap();
+    let request = |intent| {
+        let mut descriptor = TaskDescriptor::default();
+        descriptor.require(intent);
+        WorkRequest {
+            root: "media:1".into(),
+            descriptor,
+        }
+    };
+    store
+        .capture(&json!({}), "first", &[request(AcquisitionIntent::Metadata)])
+        .unwrap();
+    let root = store.tasks(1).unwrap().remove(0);
+    store
+        .finish_task(
+            &root,
+            Acquired {
+                tasks: ["episode:1", "episode:2"]
+                    .map(|key| TaskRequest {
+                        key: key.into(),
+                        descriptor: TaskDescriptor::default(),
+                    })
+                    .into(),
+                ..Acquired::default()
+            },
+        )
+        .unwrap();
+    store
+        .capture(
+            &json!({}),
+            "second",
+            &[request(AcquisitionIntent::Membership)],
+        )
+        .unwrap();
+    let children = store.tasks(10).unwrap();
+    assert_eq!(children.len(), 2);
+
+    store.restart_root(&children[0], "outdated").unwrap();
+    store.restart_root(&children[1], "outdated").unwrap();
+    assert!(
+        !store
+            .finish_task(&children[1], Acquired::default())
+            .unwrap()
+    );
+    assert!(store.tasks(10).unwrap().is_empty());
+    assert_eq!(store.pending_work().unwrap(), 1);
+
+    store.retry_errors().unwrap();
+    let restarted = store.tasks(10).unwrap();
+    assert_eq!(restarted.len(), 1);
+    assert_eq!(restarted[0].key, "media:1");
+    assert!(restarted[0].generation > root.generation);
+    assert_eq!(
+        restarted[0].descriptor.requirements.intents,
+        [AcquisitionIntent::Metadata, AcquisitionIntent::Membership].into()
+    );
+    store
+        .finish_task(&restarted[0], Acquired::default())
+        .unwrap();
+    assert!(
+        store
+            .complete_root("media:1", restarted[0].generation)
+            .unwrap()
+    );
+    assert_eq!(store.pending_work().unwrap(), 0);
+}
+
+#[test]
 fn child_task_fanout_is_batched_and_conflicts_roll_back_completion() {
     let (_database, _, mut store) = database("fanout");
     store.begin().unwrap();
