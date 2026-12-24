@@ -1,0 +1,12 @@
+# Harbor Lights: the same show on discs
+example.media-server://series/20000001 :: episode(volume=1, disc=1, episode=1..6) <=> example.tv-tracker://series/20000001 :: episode(season=1, episode=1..6, order=official)
+
+example.media-server://series/20000001 :: episode(volume=1, disc=2, episode=1..6) <=> example.tv-tracker://series/20000001 :: episode(season=1, episode=7..12, order=official)
+
+example.media-server://series/20000001 :: episode(volume=2, disc=1, episode=1..8) <=> example.tv-tracker://series/20000001 :: episode(season=2, episode=1..8, order=official)
+
+example.media-server://series/20000001 :: episode(volume=2, disc=2, episode=1..8) <=> example.tv-tracker://series/20000001 :: episode(season=2, episode=9..16, order=official)
+
+example.media-server://series/20000001 :: episode(volume=4, disc=1, episode=1) <=> example.tv-tracker://series/20000001 :: episode(season=0, episode=1, order=official)
+
+example.media-server://series/20000002 <=> example.tv-tracker://series/20000003

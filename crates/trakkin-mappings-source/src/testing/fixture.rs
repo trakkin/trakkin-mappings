@@ -1,4 +1,5 @@
 use anyhow::{Result, bail};
+use chrono::{Days, NaiveDate};
 use serde_json::{Value, json};
 use trakkin_mappings_language::Identifier;
 
@@ -16,9 +17,25 @@ const CATALOGUES: &[Catalogue] = &[Catalogue::new("item", &["item", "part"])];
 
 pub static SOURCES: [SourceDefinition; 2] = [source("example.left"), source("example.right")];
 
-static FIXTURE: Fixture = Fixture;
+pub static SEASONS: Fixture = Fixture {
+    series: &[
+        ("order", DimensionRole::View),
+        ("season", DimensionRole::Segment),
+        ("episode", DimensionRole::Ordinal),
+    ],
+};
 
-struct Fixture;
+pub static DISCS: Fixture = Fixture {
+    series: &[
+        ("volume", DimensionRole::Segment),
+        ("disc", DimensionRole::Segment),
+        ("episode", DimensionRole::Ordinal),
+    ],
+};
+
+pub struct Fixture {
+    series: &'static [(&'static str, DimensionRole)],
+}
 
 pub const fn source(namespace: &'static str) -> SourceDefinition {
     SourceDefinition {
@@ -30,7 +47,7 @@ pub const fn source(namespace: &'static str) -> SourceDefinition {
         catalogues: CATALOGUES,
         open,
         record_key: numeric_key,
-        projection: &FIXTURE,
+        projection: &SEASONS,
         projection_id: "fixture",
         projection_revision: 1,
     }
@@ -42,6 +59,42 @@ pub fn install() {
 
 fn open(_: Catalogue) -> Result<Box<dyn Source>> {
     bail!("fixture sources have no upstream to synchronize")
+}
+
+/// Lists the units that `groups` describe by the position they share.
+fn grouped(groups: &[Value], target: &Identifier) -> Result<Vec<Unit>> {
+    let mut units = Vec::new();
+    for group in groups {
+        let shared = coords(
+            &group["at"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(name, value)| Some((name.as_str(), value.as_str()?.to_owned())))
+                .collect::<Vec<_>>(),
+        );
+        let titles = group["titles"].as_array().map_or(&[][..], Vec::as_slice);
+        let first = group["date"]
+            .as_str()
+            .map(str::parse::<NaiveDate>)
+            .transpose()?;
+        let count = group["count"].as_u64().unwrap_or(titles.len() as u64);
+        for (index, mut unit) in sequence(target, count)?.into_iter().enumerate() {
+            unit.at.extend(shared.clone());
+            unit.details = UnitDetails {
+                titles: titles
+                    .get(index)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .into_iter()
+                    .collect(),
+                date: first.map(|date| (date + Days::new(7 * index as u64)).to_string()),
+                duration_seconds: None,
+            };
+            units.push(unit);
+        }
+    }
+    Ok(units)
 }
 
 impl Projection for Fixture {
@@ -133,14 +186,7 @@ impl Projection for Fixture {
             match (kind, target) {
                 ("show", "episode") => (&[("episode", DimensionRole::Ordinal)], &[]),
                 ("book", "chapter") => (&[("chapter", DimensionRole::Ordinal)], &[]),
-                ("item" | "series", "episode") => (
-                    &[
-                        ("order", DimensionRole::View),
-                        ("season", DimensionRole::Segment),
-                        ("episode", DimensionRole::Ordinal),
-                    ],
-                    &["official", "absolute"],
-                ),
+                ("item" | "series", "episode") => (self.series, &["official", "absolute"]),
                 ("programme", "episode") => (
                     &[
                         ("season", DimensionRole::Segment),
@@ -169,6 +215,9 @@ impl Projection for Fixture {
         record: &Record,
         target: &Identifier,
     ) -> Result<(bool, Vec<Unit>)> {
+        if let Some(groups) = record.payload["groups"].as_array() {
+            return Ok((true, grouped(groups, target)?));
+        }
         let ordered = observation.kind == Some("series");
         if !ordered && observation.kind != Some("programme") {
             let count = match observation.released {

@@ -1,3 +1,5 @@
+use std::{collections::BTreeMap, sync::LazyLock};
+
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use trakkin_fixtures::{
@@ -8,7 +10,7 @@ use trakkin_fixtures::{
 
 use crate::{
     Discovered, FetchRequest, Mode, ObservedRecord, Page, Report, Source, SyncOptions,
-    registry::{Catalogue, SourceDefinition},
+    registry::{Attribution, Catalogue, SourceDefinition},
     storage::{PostgresStore, index_native},
     sync,
     testing::fixture,
@@ -16,9 +18,38 @@ use crate::{
 
 const SERIES: Catalogue = Catalogue::new("series", &["series"]);
 const CHANGING_SERIES: u32 = 8;
+const FORMATS: [&str; 3] = ["Series", "TV", "Web"];
+const TAGS: [&str; 6] = [
+    "Adventure",
+    "Comedy",
+    "Drama",
+    "Mystery",
+    "Romance",
+    "School",
+];
 
-pub static SOURCES: [SourceDefinition; 3] =
-    [series(TvTracker), series(AnimeTracker), series(MediaServer)];
+pub static SOURCES: [SourceDefinition; 3] = [
+    series(
+        TvTracker,
+        "TV Tracker",
+        "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%232f6fed'/><rect x='5' y='7' width='14' height='9' rx='2' fill='white'/><path d='M9 19h6' stroke='white' stroke-width='2'/></svg>",
+    ),
+    series(
+        AnimeTracker,
+        "Anime Tracker",
+        "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%23e5487d'/><path d='M12 5l2 5 5 2-5 2-2 5-2-5-5-2 5-2z' fill='white'/></svg>",
+    ),
+    series(
+        MediaServer,
+        "Media Server",
+        "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%23f0a020'/><path d='M9 7l8 5-8 5z' fill='white'/></svg>",
+    ),
+];
+
+/// Entries with parts at several levels, which the shared universe has none of.
+static SHOWCASE: LazyLock<BTreeMap<String, Vec<Value>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("showcase.json")).expect("the showcase is valid")
+});
 
 struct Feed<'a> {
     world: &'a Universe,
@@ -27,8 +58,18 @@ struct Feed<'a> {
     previous: Option<bool>,
 }
 
-const fn series(service: Service) -> SourceDefinition {
+const fn series(service: Service, name: &'static str, icon_url: &'static str) -> SourceDefinition {
     SourceDefinition {
+        icon_url: Some(icon_url),
+        projection: match service {
+            MediaServer => &fixture::DISCS,
+            _ => &fixture::SEASONS,
+        },
+        attribution: Some(Attribution {
+            name,
+            url: "https://example.org/",
+            note: "This catalog and its entries are made up for the demo.",
+        }),
         domains: SERIES.domains,
         catalogues: &[SERIES],
         ..fixture::source(service.id())
@@ -36,15 +77,30 @@ const fn series(service: Service) -> SourceDefinition {
 }
 
 impl Feed<'_> {
-    fn count(&self) -> u32 {
-        match self.service {
-            MediaServer => self.world.pairs().min(1),
-            AnimeTracker => self.world.pairs() + u32::from(self.world.split()),
-            _ => self.world.pairs(),
+    fn keys(&self) -> Vec<u32> {
+        let pairs = self.world.pairs();
+        let mut keys = match self.service {
+            MediaServer => (1..=pairs.min(1)).collect::<Vec<_>>(),
+            _ => (1..=pairs).collect(),
+        };
+        if self.service == AnimeTracker && self.world.split() {
+            keys.push(SECOND_PART);
         }
+        if pairs > 0 {
+            let ids = self.showcase().iter().filter_map(|e| e["id"].as_u64());
+            keys.extend(ids.filter_map(|id| u32::try_from(id).ok()));
+        }
+        keys
+    }
+
+    fn showcase(&self) -> &'static [Value] {
+        SHOWCASE.get(self.service.id()).map_or(&[], Vec::as_slice)
     }
 
     fn payload(&self, id: u32) -> Result<Value> {
+        if let Some(entry) = self.showcase().iter().find(|entry| entry["id"] == id) {
+            return Ok(entry.clone());
+        }
         let item = self
             .world
             .entry(self.service, id)
@@ -76,6 +132,8 @@ impl Feed<'_> {
         }
         Ok(json!({
             "id": id, "title": title, "kind": "show", "status": "finished",
+            "format": FORMATS[item.color as usize % FORMATS.len()],
+            "tags": [TAGS[(item.color >> 8) as usize % TAGS.len()]],
             "first_date": format!("{year}-01-01"), "episodes": item.total / item.scale, "links": links,
         }))
     }
@@ -110,35 +168,29 @@ impl Source for Feed<'_> {
             let mut page = Page::default();
             if self.service == TvTracker
                 && self.previous != Some(self.updated)
-                && self.count() >= CHANGING_SERIES
+                && self.world.pairs() >= CHANGING_SERIES
             {
                 page.changes
                     .push(Discovered::fetch(format!("series:{CHANGING_SERIES}")));
             }
             return Ok(page);
         }
+        let keys = self.keys();
         let first = match cursor {
-            Value::Null => 1,
+            Value::Null => 0,
             _ => cursor
                 .as_u64()
-                .and_then(|n| u32::try_from(n).ok())
-                .filter(|n| (1..=self.count()).contains(n))
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n < keys.len())
                 .context("Invalid demo catalog cursor")?,
         };
-        let end = (first + 500).min(self.count() + 1);
-        let changes = (first..end)
-            .map(|n| {
-                let id = if n > self.world.pairs() {
-                    SECOND_PART
-                } else {
-                    n
-                };
-                Discovered::fetch(format!("series:{id}"))
-            })
-            .collect();
+        let end = (first + 500).min(keys.len());
         Ok(Page {
-            changes,
-            next: (end <= self.count()).then(|| json!(end)),
+            changes: keys[first..end]
+                .iter()
+                .map(|id| Discovered::fetch(format!("series:{id}")))
+                .collect(),
+            next: (end < keys.len()).then(|| json!(end)),
             ..Default::default()
         })
     }
@@ -209,12 +261,13 @@ fn pages_include_the_split_entry_and_resume_at_the_last_link_revision() -> Resul
             .collect())
     };
     let pairs = u64::from(world.pairs());
+    let showcase = |service: Service| SHOWCASE[service.id()].len() as u64;
     assert_eq!(
         changes(false)?,
         [
-            (TvTracker, pairs),
-            (AnimeTracker, pairs + 1),
-            (MediaServer, 1)
+            (TvTracker, pairs + showcase(TvTracker)),
+            (AnimeTracker, pairs + 1 + showcase(AnimeTracker)),
+            (MediaServer, 1 + showcase(MediaServer))
         ]
     );
     let links = || -> Result<Value> {

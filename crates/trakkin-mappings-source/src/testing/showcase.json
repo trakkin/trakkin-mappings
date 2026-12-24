@@ -1,0 +1,300 @@
+{
+  "example.tv-tracker": [
+    {
+      "id": 20000001,
+      "kind": "series",
+      "title": "Harbor Lights",
+      "native_title": "港の灯り",
+      "first_date": "2014-04-06",
+      "status": "finished",
+      "format": "Series",
+      "tags": ["Drama", "Mystery"],
+      "groups": [
+        {
+          "at": { "order": "official", "season": "0" },
+          "titles": ["The Keeper's Daughter", "The Making of Harbor Lights", "Songs from the Harbor"],
+          "date": "2014-12-28"
+        },
+        {
+          "at": { "order": "official", "season": "1" },
+          "titles": [
+            "The Lamp Goes Out",
+            "A Boat Without a Name",
+            "Fog Signals",
+            "The Keeper's Ledger",
+            "Salt on the Stairs",
+            "Two Bells",
+            "The Drowned Orchard",
+            "Letters for Ilse",
+            "A Wall of Water",
+            "Counting Ships",
+            "The Second Key",
+            "Morning Tide"
+          ],
+          "date": "2014-04-06"
+        },
+        { "at": { "order": "official", "season": "2" }, "count": 24, "date": "2016-04-03" },
+        {
+          "at": { "order": "official", "season": "3" },
+          "titles": [
+            "Return to Port",
+            "The Empty Pier",
+            "North by Night",
+            "Ilse's Map",
+            "The Bell Diver",
+            "Glass Weather",
+            "Three Lanterns",
+            "What the Gulls Know",
+            "The Last Ferry Out",
+            "Harbor Lights"
+          ],
+          "date": "2019-01-06"
+        },
+        { "at": { "order": "absolute" }, "count": 46 }
+      ]
+    },
+    {
+      "id": 20000002,
+      "kind": "series",
+      "title": "The Cartographers",
+      "first_date": "2021-01-10",
+      "status": "finished",
+      "format": "Series",
+      "tags": ["Adventure"],
+      "groups": [
+        { "at": { "order": "official", "season": "1" }, "count": 10, "date": "2021-01-10" },
+        { "at": { "order": "official", "season": "2" }, "count": 10, "date": "2022-01-09" }
+      ]
+    },
+    {
+      "id": 20000003,
+      "kind": "film",
+      "title": "The Last Ferry",
+      "first_date": "2011-09-16",
+      "status": "finished",
+      "format": "Feature",
+      "tags": ["Drama"]
+    },
+    {
+      "id": 20000004,
+      "kind": "film",
+      "title": "Letters from the Tide",
+      "first_date": "2018-03-02",
+      "status": "finished",
+      "format": "Feature",
+      "tags": ["Romance"]
+    },
+    {
+      "id": 20000005,
+      "kind": "series",
+      "title": "A Quiet Engine",
+      "first_date": "2020-10-04",
+      "status": "ongoing",
+      "format": "Series",
+      "tags": ["Science fiction"],
+      "groups": [
+        { "at": { "order": "official", "season": "1" }, "count": 12, "date": "2020-10-04" },
+        { "at": { "order": "official", "season": "2" }, "count": 12, "date": "2023-10-01" },
+        { "at": { "order": "official", "season": "3" }, "count": 5, "date": "2025-10-05" }
+      ]
+    },
+    {
+      "id": 20000006,
+      "kind": "series",
+      "title": "Morning Bell",
+      "first_date": "2001-04-07",
+      "status": "finished",
+      "format": "Series",
+      "tags": ["Slice of life", "School"],
+      "groups": [
+        { "at": { "order": "official", "season": "1" }, "count": 26, "date": "2001-04-07" },
+        { "at": { "order": "official", "season": "2" }, "count": 26, "date": "2002-04-07" },
+        { "at": { "order": "official", "season": "3" }, "count": 26, "date": "2003-04-07" },
+        { "at": { "order": "official", "season": "4" }, "count": 26, "date": "2004-04-07" },
+        { "at": { "order": "official", "season": "5" }, "count": 26, "date": "2005-04-07" },
+        { "at": { "order": "official", "season": "6" }, "count": 26, "date": "2006-04-07" },
+        { "at": { "order": "official", "season": "7" }, "count": 26, "date": "2007-04-07" },
+        { "at": { "order": "official", "season": "8" }, "count": 26, "date": "2008-04-07" },
+        { "at": { "order": "absolute" }, "count": 208 }
+      ]
+    }
+  ],
+  "example.anime-tracker": [
+    {
+      "id": 20000001,
+      "kind": "show",
+      "title": "Harbor Lights",
+      "native_title": "港の灯り",
+      "first_date": "2014-04-06",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Drama", "Mystery"],
+      "episodes": 12
+    },
+    {
+      "id": 20000002,
+      "kind": "show",
+      "title": "Harbor Lights: Second Watch",
+      "native_title": "港の灯り 第二夜",
+      "first_date": "2016-04-03",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Drama", "Mystery"],
+      "episodes": 12
+    },
+    {
+      "id": 20000003,
+      "kind": "show",
+      "title": "Harbor Lights: Second Watch Part 2",
+      "first_date": "2016-07-03",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Drama", "Mystery"],
+      "episodes": 12
+    },
+    {
+      "id": 20000004,
+      "kind": "show",
+      "title": "Harbor Lights: The Keeper's Daughter",
+      "first_date": "2014-12-28",
+      "status": "finished",
+      "format": "Special",
+      "tags": ["Drama"],
+      "episodes": 1
+    },
+    {
+      "id": 20000005,
+      "kind": "show",
+      "title": "Harbor Lights: Third Watch",
+      "first_date": "2019-01-06",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Drama", "Mystery"],
+      "episodes": 12
+    },
+    {
+      "id": 20000006,
+      "kind": "show",
+      "title": "The Cartographers",
+      "first_date": "2021-01-10",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Adventure"],
+      "episodes": 10
+    },
+    {
+      "id": 20000007,
+      "kind": "show",
+      "title": "The Cartographers Season 2",
+      "first_date": "2022-01-09",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Adventure"],
+      "episodes": 10
+    },
+    {
+      "id": 20000008,
+      "kind": "film",
+      "title": "The Last Ferry",
+      "native_title": "最後の渡し船",
+      "first_date": "2011-09-16",
+      "status": "finished",
+      "format": "Movie",
+      "tags": ["Drama"]
+    },
+    {
+      "id": 20000009,
+      "kind": "film",
+      "title": "Shiosai no Tegami",
+      "native_title": "潮騒の手紙",
+      "first_date": "2018-03-02",
+      "status": "finished",
+      "format": "Movie",
+      "tags": ["Romance"]
+    },
+    {
+      "id": 20000010,
+      "kind": "show",
+      "title": "The Silent Machine",
+      "first_date": "2020-10-04",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Science fiction"],
+      "episodes": 24
+    },
+    {
+      "id": 20000011,
+      "kind": "show",
+      "title": "Morning Bell",
+      "native_title": "朝の鐘",
+      "first_date": "2001-04-07",
+      "status": "finished",
+      "format": "TV",
+      "tags": ["Slice of life", "School"],
+      "episodes": 208
+    }
+  ],
+  "example.media-server": [
+    {
+      "id": 20000001,
+      "kind": "series",
+      "title": "Harbor Lights: The Complete Collection",
+      "first_date": "2020-11-06",
+      "status": "finished",
+      "format": "Box set",
+      "tags": ["Drama"],
+      "groups": [
+        {
+          "at": { "volume": "1", "disc": "1" },
+          "titles": [
+            "The Lamp Goes Out",
+            "A Boat Without a Name",
+            "Fog Signals",
+            "The Keeper's Ledger",
+            "Salt on the Stairs",
+            "Two Bells"
+          ]
+        },
+        {
+          "at": { "volume": "1", "disc": "2" },
+          "titles": [
+            "The Drowned Orchard",
+            "Letters for Ilse",
+            "A Wall of Water",
+            "Counting Ships",
+            "The Second Key",
+            "Morning Tide"
+          ]
+        },
+        { "at": { "volume": "2", "disc": "1" }, "count": 8 },
+        { "at": { "volume": "2", "disc": "2" }, "count": 8 },
+        { "at": { "volume": "2", "disc": "3" }, "count": 8 },
+        {
+          "at": { "volume": "3" },
+          "titles": [
+            "Return to Port",
+            "The Empty Pier",
+            "North by Night",
+            "Ilse's Map",
+            "The Bell Diver",
+            "Glass Weather",
+            "Three Lanterns",
+            "What the Gulls Know",
+            "The Last Ferry Out",
+            "Harbor Lights"
+          ]
+        },
+        { "at": { "volume": "4", "disc": "1" }, "titles": ["The Keeper's Daughter", "Songs from the Harbor"] }
+      ]
+    },
+    {
+      "id": 20000002,
+      "kind": "film",
+      "title": "The Last Ferry",
+      "first_date": "2011-09-16",
+      "status": "finished",
+      "format": "Disc",
+      "tags": ["Drama"]
+    }
+  ]
+}

@@ -8,6 +8,8 @@ use trakkin_fixtures::{
     Universe,
 };
 
+use super::showcase;
+
 const ENTRIES: [(i64, Service, [i64; 3], bool); 4] = [
     (3, AnimeTracker, [17, 64, 0], false),
     (3, TvTracker, [42, 118, 3], true),
@@ -53,6 +55,7 @@ pub(super) fn commits(root: &Path, world: &Universe) -> Result<()> {
         ids.sort_unstable();
         root.join("mappings").join(ids.join("+")).join("00/0.trk")
     };
+    showcase::write(root)?;
     let trackers = path(AnimeTracker);
     let server = path(MediaServer);
     let published = fs::read_to_string(&trackers)?;

@@ -1,0 +1,17 @@
+# Harbor Lights: one show against an entry for every season
+example.anime-tracker://series/20000001 :: episode(episode=1..12) <=> example.tv-tracker://series/20000001 :: episode(season=1, episode=1..12, order=official)
+
+example.anime-tracker://series/20000002 :: episode(episode=1..12) <=> example.tv-tracker://series/20000001 :: episode(season=2, episode=1..12, order=official)
+
+example.anime-tracker://series/20000003 :: episode(episode=1..12) <=> example.tv-tracker://series/20000001 :: episode(season=2, episode=13..24, order=official)
+
+example.anime-tracker://series/20000004 :: episode(episode=1) <=> example.tv-tracker://series/20000001 :: episode(season=0, episode=1, order=official)
+
+example.anime-tracker://series/20000005 :: episode(episode=1..8) <=> example.tv-tracker://series/20000001 :: episode(season=3, episode=1..8, order=official)
+
+example.anime-tracker://series/20000008 <=> example.tv-tracker://series/20000003
+
+# Morning Bell: one entry against the first seasons of a show
+example.anime-tracker://series/20000011 :: episode(episode=1..52) <=> [example.tv-tracker://series/20000006 :: episode(season=1, episode=1..26, order=official), example.tv-tracker://series/20000006 :: episode(season=2, episode=1..26, order=official)]
+
+example.anime-tracker://series/20000011 :: episode(episode=53..72) <=> example.tv-tracker://series/20000006 :: episode(season=3, episode=1..20, order=official)

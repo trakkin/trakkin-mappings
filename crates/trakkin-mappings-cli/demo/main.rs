@@ -2,6 +2,7 @@ mod changelog;
 #[cfg(test)]
 mod check;
 mod maintenance;
+mod showcase;
 
 use std::{net::Ipv4Addr, path::Path};
 
