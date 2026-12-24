@@ -1,6 +1,7 @@
 mod admin;
 mod auth;
 mod author;
+mod changelog;
 mod explore;
 #[cfg(feature = "bundled")]
 mod frontend;

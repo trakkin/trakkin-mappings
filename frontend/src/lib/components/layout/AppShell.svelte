@@ -6,6 +6,7 @@ import Compass from "@lucide/svelte/icons/compass";
 import Database from "@lucide/svelte/icons/database";
 import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
 import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
+import History from "@lucide/svelte/icons/history";
 import LogIn from "@lucide/svelte/icons/log-in";
 import Plus from "@lucide/svelte/icons/plus";
 import Settings from "@lucide/svelte/icons/settings";
@@ -34,6 +35,7 @@ const navigation = $derived([
       ]
     : []),
   { label: "Sources", href: resolve("sources"), icon: Database },
+  { label: "Changelog", href: resolve("changelog"), icon: History },
   ...(account?.can_administer ? [{ label: "Administration", href: resolve("admin"), icon: Settings }] : []),
 ]);
 
@@ -42,7 +44,8 @@ const paged = $derived(
     page.route.id === "/entity" ||
     page.route.id === "/mapping/[id]" ||
     page.route.id === "/contribute" ||
-    page.route.id === "/changes",
+    page.route.id === "/changes" ||
+    page.route.id === "/changelog",
 );
 
 const current = $derived.by(() => {

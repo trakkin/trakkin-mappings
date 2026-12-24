@@ -15,6 +15,7 @@ aws-lc-rs.workspace = true
 axum.workspace = true
 base64.workspace = true
 chacha20poly1305 = "0.11.0"
+chrono.workspace = true
 getrandom = "0.4.4"
 hex.workspace = true
 hkdf = "0.13.0"
@@ -37,6 +38,7 @@ sqlx = { workspace = true, features = [
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "process", "signal"] }
 tower-http = { version = "0.7.1", features = ["set-header"] }
+trakkin-mappings-changelog.workspace = true
 trakkin-mappings-corpus.workspace = true
 trakkin-mappings-discovery.workspace = true
 trakkin-mappings-index.workspace = true

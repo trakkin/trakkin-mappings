@@ -12,6 +12,7 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use serde_json::{Value, json};
+use trakkin_mappings_changelog::Changelog;
 use trakkin_mappings_source::{
     Phase, Report, SyncOptions,
     coordination::{Coordinator, SourceLock},
@@ -92,10 +93,16 @@ impl Coordination {
                 return Ok((job.index, namespace, result.map(|_| job.report())));
             }
         })?;
+        results.sort_by_key(|(index, ..)| *index);
+        let synced = results
+            .iter()
+            .map(|(index, _, result)| (&sources[*index], result.is_ok()));
+        if let Err(error) = record_entries(url, synced) {
+            eprintln!("Could not update the changelog: {error:#}");
+        }
         if selected.is_some() {
             return results.pop().expect("selected source").2;
         }
-        results.sort_by_key(|(index, ..)| *index);
         let mut runs = Vec::new();
         let mut failed = Vec::new();
         for (_, namespace, result) in results {
@@ -258,6 +265,24 @@ fn synchronize(
         "run": run,
         "search_current": search_current,
     }))
+}
+
+fn record_entries<'a>(
+    url: &str,
+    sources: impl Iterator<Item = (&'a SourceDefinition, bool)>,
+) -> Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let pool = sqlx::PgPool::connect(url).await?;
+            Changelog::install(&pool).await?;
+            let changelog = Changelog::new(pool);
+            for (source, complete) in sources {
+                changelog.record_entries(source, complete).await?;
+            }
+            Ok(())
+        })
 }
 
 fn follow_search_index(url: &str, source: &str, finish: Receiver<i64>) -> Result<bool> {

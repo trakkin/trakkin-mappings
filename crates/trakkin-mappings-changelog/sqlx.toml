@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["changelog"]
+table-name = "changelog._sqlx_migrations"

@@ -1,6 +1,7 @@
+use trakkin_mappings_changelog::Change;
 use utoipa::OpenApi;
 
-use crate::{admin, auth, author, explore, publication, review};
+use crate::{admin, auth, author, changelog, explore, publication, review};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -17,6 +18,8 @@ use crate::{admin, auth, author, explore, publication, review};
         explore::entity,
         explore::mapping,
         explore::sources,
+        changelog::changelog,
+        changelog::mappings,
         review::queue,
         review::decide,
         author::picker,
@@ -28,7 +31,8 @@ use crate::{admin, auth, author, explore, publication, review};
         publication::http::submit,
         publication::inbox::review,
         publication::http::manage,
-    )
+    ),
+    components(schemas(Change))
 )]
 struct Api;
 

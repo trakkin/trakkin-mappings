@@ -11,11 +11,12 @@ use sqlx::postgres::PgPoolOptions;
 #[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal};
 use tower_http::set_header::SetResponseHeaderLayer;
+use trakkin_mappings_changelog::Changelog;
 use trakkin_mappings_index::Index;
 use trakkin_web::{LIVE_PATH, PublicUrl, READY_PATH};
 
 use crate::{
-    admin, auth, author, explore,
+    admin, auth, author, changelog, explore,
     github::GitHub,
     health, publication, review,
     state::{App, WebState},
@@ -39,6 +40,8 @@ pub(crate) fn router(app: WebState) -> Router {
         .route("/api/entity", get(explore::entity))
         .route("/api/mapping/{id}", get(explore::mapping))
         .route("/api/sources", get(explore::sources))
+        .route("/api/changelog", get(changelog::changelog))
+        .route("/api/changelog/{day}", get(changelog::mappings))
         .route("/api/admin", get(admin::admin))
         .route(
             "/api/admin/jobs",
@@ -119,6 +122,7 @@ impl Server {
             .await?;
         Index::install(&pool).await?;
         trakkin_mappings_source::storage::install(&pool).await?;
+        Changelog::install(&pool).await?;
         sqlx::migrate!().run(&pool).await?;
         let mut app = App::new(pool, database_url, public_url, github);
         app.maintenance = Some(maintenance);

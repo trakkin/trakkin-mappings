@@ -5,7 +5,7 @@ use serde::Serialize;
 use trakkin_mappings_index::BrowseRow;
 use trakkin_mappings_language::{
     Alignment, Composition, Domain, Expression, Interval, Meaning, NativeRef, Polarity, Record,
-    Selection, Value,
+    Selection, Statement, Value,
 };
 use trakkin_mappings_source::storage::catalog::{NativeDocument, NativeEntry};
 use trakkin_web::PublicUrl;
@@ -33,11 +33,11 @@ pub(crate) enum RowContent {
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct Pair {
     left: SelectionView,
-    operator: &'static str,
+    pub operator: &'static str,
     right: SelectionView,
 }
 
-#[derive(Serialize, utoipa::ToSchema)]
+#[derive(Clone, Serialize, utoipa::ToSchema)]
 pub(crate) struct Entry {
     #[schema(value_type = String)]
     pub reference: NativeRef,
@@ -132,6 +132,38 @@ impl Row {
 }
 
 impl Pair {
+    pub(crate) fn entries(
+        statement: &Statement,
+        entries: &BTreeMap<NativeRef, NativeEntry>,
+    ) -> Self {
+        let side = |expression: &Expression| {
+            let mut roots = expression
+                .selections
+                .iter()
+                .map(|selection| &selection.root)
+                .collect::<Vec<_>>();
+            roots.sort_unstable();
+            roots.dedup();
+            SelectionView {
+                media: Entry::resolve(roots[0], entries),
+                detail: String::new(),
+                additional: roots.len() - 1,
+            }
+        };
+        Self {
+            left: side(&statement.left),
+            operator: statement.operator.as_str(),
+            right: side(&statement.right),
+        }
+    }
+
+    pub(crate) fn primary(&self) -> &Entry {
+        [&self.left.media, &self.right.media]
+            .into_iter()
+            .max_by_key(|entry| (entry.image.is_some(), !entry.title.is_empty()))
+            .expect("two sides")
+    }
+
     fn parse(text: &str) -> Option<Self> {
         let record = parse_record(text).ok()?;
         let statement = record.statement();
@@ -215,16 +247,7 @@ impl SelectionView {
                 parts.push(selector.target.to_string());
             }
             for (field, predicate) in &selector.predicates {
-                let value = match &predicate.value {
-                    Value::Scalar(value) => value.clone(),
-                    Value::Set(values) => values.join(", "),
-                    Value::Range { lower, upper } => match upper {
-                        Some(upper) if lower == upper => lower.clone(),
-                        Some(upper) => format!("{lower}\u{2013}{upper}"),
-                        None => format!("{lower}+"),
-                    },
-                };
-                parts.push(format!("{field} {value}"));
+                parts.push(format!("{field} {}", value(&predicate.value)));
             }
         }
         if let Some((start, end)) = &selection.slice {
@@ -246,6 +269,18 @@ impl SelectionView {
             detail: parts.join(" \u{00b7} "),
             additional,
         }
+    }
+}
+
+pub(crate) fn value(value: &Value) -> String {
+    match value {
+        Value::Scalar(value) => value.clone(),
+        Value::Set(values) => values.join(", "),
+        Value::Range { lower, upper } => match upper {
+            Some(upper) if lower == upper => lower.clone(),
+            Some(upper) => format!("{lower}\u{2013}{upper}"),
+            None => format!("{lower}+"),
+        },
     }
 }
 

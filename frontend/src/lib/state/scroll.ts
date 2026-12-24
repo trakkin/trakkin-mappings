@@ -13,6 +13,7 @@ export function scrollPosition(base: string, name: string) {
 export function resultsKey({ route, url }: Pick<NavigationTarget, "route" | "url">) {
   const { searchParams } = url;
   const section = route.id === "/entity" || route.id === "/mapping/[id]" ? "/" : route.id;
+  if (section === "/changelog") return `page:${url.pathname}:${searchParams.get("date") ?? ""}`;
   if (section !== "/" && section !== "/changes" && section !== "/contribute")
     return `page:${url.pathname}:${searchParams}`;
   const keys =

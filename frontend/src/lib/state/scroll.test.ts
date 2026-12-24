@@ -16,6 +16,8 @@ test("result positions follow the inspector across deployment paths", () => {
   assert.equal(key("/contribute"), key("/contribute", "queue=suggestions&item=first"));
   assert.equal(key("/contribute", "queue=unmapped"), key("/contribute", "queue=unmapped&item=12"));
   assert.equal(key("/changes", "preview=true&file=1"), key("/changes", "preview=true&file=1&change=2"));
+  assert.equal(key("/changelog"), key("/changelog", "day=2026-12-23&change=added&item=3"));
+  assert.notEqual(key("/changelog"), key("/changelog", "date=2026-11-20"));
   assert.notEqual(key("/changes", "preview=true&file=1"), key("/changes", "preview=true&file=2"));
   assert.notEqual(key("/"), key("/sources"));
   assert.notEqual(key("/changes"), key("/changes", "submitted=true"));

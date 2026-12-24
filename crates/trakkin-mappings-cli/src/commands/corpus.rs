@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use trakkin_mappings_changelog::{Changelog, History};
 use trakkin_mappings_corpus::{Commit, Corpus, Edit, Location, Patch, Snapshot, cache_directory};
 use trakkin_mappings_index::{Error, Index, Projection};
 use trakkin_mappings_language::Digest;
@@ -367,10 +368,11 @@ pub(super) fn index(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let (index, _coordinator) = runtime.block_on(async {
+    let (index, changelog, _coordinator) = runtime.block_on(async {
         let pool = sqlx::PgPool::connect(url).await?;
         Index::install(&pool).await?;
-        let index = Index::new(pool);
+        Changelog::install(&pool).await?;
+        let index = Index::new(pool.clone());
         let coordinator = match index.try_coordinate().await? {
             Some(coordinator) => coordinator,
             None => {
@@ -380,12 +382,19 @@ pub(super) fn index(
                 index.coordinate().await?
             }
         };
-        Ok::<_, anyhow::Error>((index, coordinator))
+        Ok::<_, anyhow::Error>((index, Changelog::new(pool), coordinator))
     })?;
     progress.set("Updating corpus");
     let mut corpus = follow.open(&index, &runtime)?;
 
     let (status, retired) = runtime.block_on(index.refresh(&mut corpus, projection))?;
+    if let Some(revision) = &status.visible {
+        progress.set("Updating changelog");
+        let history = History::open(&corpus.location())?;
+        if let Err(error) = runtime.block_on(changelog.record_mappings(&history, revision)) {
+            eprintln!("Could not update the changelog: {error:#}");
+        }
+    }
     Ok(json!({
         "corpus": status.location.to_string(),
         "revision": status.visible.as_ref().map(Commit::as_str),

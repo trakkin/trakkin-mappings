@@ -15,6 +15,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use trakkin_mappings_changelog::History;
 use trakkin_mappings_corpus::{Corpus, Location};
 use trakkin_web::with_query;
 
@@ -85,6 +86,7 @@ pub async fn router(
         .route(&public_url.path(OAuth::AUTHORIZE_PATH), get(authorize))
         .route(&public_url.path(OAuth::TOKEN_PATH), post(access_token))
         .with_state(callback);
+    let history = History::open(&corpus.location())?;
     let github = GitHub {
         api,
         installation: Installation::testing(),
@@ -97,6 +99,7 @@ pub async fn router(
         public_url.absolute("/login").expect("demo public URL")
     );
     let mut app = App::new(pool, database_url, public_url, Some(github));
+    app.history = Some(history);
     app.maintenance = Some(crate::Maintenance {
         corpus: true,
         discovery: true,

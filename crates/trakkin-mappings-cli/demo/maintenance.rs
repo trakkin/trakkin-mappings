@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use sqlx::PgPool;
 use tokio::runtime::Handle;
 use trakkin_fixtures::{Universe, corpus};
+use trakkin_mappings_changelog::{Changelog, History};
 use trakkin_mappings_cli::worker::Progress;
 use trakkin_mappings_corpus::Corpus;
 use trakkin_mappings_discovery::{self as discovery, RuleSet, Sink};
@@ -29,7 +30,13 @@ pub(super) struct Catalog {
 impl Catalog {
     pub fn execute(&self, job: Job, source: Option<&str>, progress: &Progress) -> Result<()> {
         match job {
-            Job::Sync => self.sync(source, progress),
+            Job::Sync => {
+                self.sync(source, progress)?;
+                Handle::current().block_on(async {
+                    let pool = PgPool::connect(&self.url).await?;
+                    self.record(&pool, source).await
+                })
+            }
             Job::Index => {
                 for definition in &generated::SOURCES {
                     if source.is_some_and(|name| name != definition.namespace) {
@@ -70,6 +77,16 @@ impl Catalog {
         Ok(())
     }
 
+    pub async fn record(&self, pool: &PgPool, source: Option<&str>) -> Result<()> {
+        let changelog = Changelog::new(pool.clone());
+        for definition in &generated::SOURCES {
+            if source.is_none_or(|name| name == definition.namespace) {
+                changelog.record_entries(definition, true).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn refresh(
         &self,
         pool: &PgPool,
@@ -83,6 +100,12 @@ impl Catalog {
             .bind(checkout.instance(), &testing::location()?, false)
             .await?;
         let (status, _) = index.refresh(checkout, Projection::Delta).await?;
+        if let Some(target) = &status.visible {
+            let history = History::open(&checkout.location())?;
+            Changelog::new(pool.clone())
+                .record_mappings(&history, target)
+                .await?;
+        }
         progress.set(format!("{} assertions", status.assertion_count));
         Ok(())
     }

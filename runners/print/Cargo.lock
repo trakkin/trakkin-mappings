@@ -373,6 +373,7 @@ checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "num-traits",
+ "serde",
  "windows-link 0.2.1",
 ]
 
@@ -3123,6 +3124,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "trakkin-mappings-changelog"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "sqlx",
+ "tokio",
+ "trakkin-mappings-corpus",
+ "trakkin-mappings-language",
+ "trakkin-mappings-source",
+ "utoipa",
+]
+
+[[package]]
 name = "trakkin-mappings-cli"
 version = "0.0.0"
 dependencies = [
@@ -3136,6 +3152,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tokio-util",
+ "trakkin-mappings-changelog",
  "trakkin-mappings-corpus",
  "trakkin-mappings-discovery",
  "trakkin-mappings-index",
@@ -3274,6 +3291,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "chacha20poly1305",
+ "chrono",
  "getrandom 0.4.4",
  "hex",
  "hkdf",
@@ -3289,6 +3307,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower-http 0.7.1",
+ "trakkin-mappings-changelog",
  "trakkin-mappings-corpus",
  "trakkin-mappings-discovery",
  "trakkin-mappings-index",

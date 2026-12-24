@@ -26,7 +26,7 @@ fn asset(name: &str) -> Option<EmbeddedFile> {
 
 fn asset_name(path: &str) -> &str {
     match path {
-        "/" | "/entity" | "/sources" | "/contribute" | "/admin" | "/changes"
+        "/" | "/entity" | "/sources" | "/changelog" | "/contribute" | "/admin" | "/changes"
         | "/changes/review" => "index.html",
         path if path
             .strip_prefix("/mapping/")

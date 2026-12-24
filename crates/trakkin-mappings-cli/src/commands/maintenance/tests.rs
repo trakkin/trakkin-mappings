@@ -94,6 +94,11 @@ fn successful_sync_keeps_feed_gaps_in_job_details() -> Result<()> {
             .await?;
             let warning = format!("{} (item): Missing change pages", TvTracker.id());
             assert!(progress.contains(&warning));
+            let recorded: (i64, i64, bool) =
+                sqlx::query_as("SELECT added, updated, complete FROM changelog.entry")
+                    .fetch_one(&mut conn)
+                    .await?;
+            assert_eq!(recorded, (1, 0, true));
             Ok(())
         })
 }
@@ -157,6 +162,10 @@ fn one_shot_maintenance_syncs_then_stages_proposals_without_rescheduling() -> Re
             .fetch_all(&mut conn)
             .await?;
             assert_eq!(jobs, ["corpus", "sync", "discovery"]);
+            let recorded: String = sqlx::query_scalar("SELECT target FROM changelog.day")
+                .fetch_one(&mut conn)
+                .await?;
+            assert_eq!(recorded, before.as_str());
             let sink: String =
                 sqlx::query_scalar("SELECT sink FROM discovery.run WHERE finished_at IS NOT NULL")
                     .fetch_one(&mut conn)

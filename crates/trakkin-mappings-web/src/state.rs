@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use sqlx::PgPool;
+use trakkin_mappings_changelog::{Changelog, History};
 use trakkin_mappings_corpus::{Agreement, Commit, Location};
 use trakkin_mappings_discovery::proposals;
 use trakkin_mappings_index::Index;
@@ -19,6 +20,8 @@ pub(crate) struct App {
     pub(crate) database_url: String,
     pub(crate) catalog: Catalog,
     pub(crate) index: Index,
+    pub(crate) changelog: Changelog,
+    pub(crate) history: Option<History>,
     pub(crate) proposals: proposals::Store,
     pub(crate) public_url: PublicUrl,
     pub(crate) github: Option<GitHub>,
@@ -42,6 +45,8 @@ impl App {
         Self {
             catalog: Catalog::new(pool.clone()),
             index: Index::new(pool.clone()),
+            changelog: Changelog::new(pool.clone()),
+            history: None,
             proposals: proposals::Store::new(pool.clone()),
             public_url,
             github,

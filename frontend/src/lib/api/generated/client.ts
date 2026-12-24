@@ -54,6 +54,14 @@ export interface Attribution {
   url: string;
 }
 
+export type Change = (typeof Change)[keyof typeof Change];
+
+export const Change = {
+  added: "added",
+  updated: "updated",
+  removed: "removed",
+} as const;
+
 export interface Entry {
   icon: string;
   image: string | null;
@@ -94,6 +102,60 @@ export interface ChangeRow {
   content: RowContent;
   href: string;
   key: string;
+}
+
+export interface Coverage {
+  added: number;
+  label: string;
+  linked: number;
+}
+
+export interface ChangedMapping {
+  added: string[];
+  coverage: Coverage[];
+  detail: string;
+  entry: Entry;
+  key: string;
+  pair: Pair;
+  relation: string;
+  removed: string[];
+}
+
+export interface SourceLabel {
+  icon_url: string | null;
+  name: string;
+}
+
+export type ChangelogSources = { [key: string]: SourceLabel };
+
+export interface EntryChanges {
+  added: number;
+  complete: boolean;
+  removed: number;
+  source: string;
+  updated: number;
+}
+
+export interface MappingChanges {
+  added: number;
+  removed: number;
+  sources: string;
+  updated: number;
+}
+
+export interface Day {
+  day: string;
+  entries: EntryChanges[];
+  mappings: MappingChanges[];
+}
+
+export interface Changelog {
+  days: Day[];
+  earlier: string | null;
+  first: string | null;
+  last: string | null;
+  later: string | null;
+  sources: ChangelogSources;
 }
 
 export type PullStatus = (typeof PullStatus)[keyof typeof PullStatus];
@@ -774,6 +836,17 @@ export type GetJobsParams = {
   job?: Job;
 };
 
+export type GetChangelogParams = {
+  date?: string;
+};
+
+export type ListChangedMappingsParams = {
+  change: Change;
+  sources?: string;
+  offset?: number;
+  limit?: number;
+};
+
 export type GetChangesParams = {
   preview?: boolean;
   submitted?: boolean;
@@ -959,6 +1032,63 @@ export const manageJob = async (
   return generatedFetch<AcceptedJob>(getManageJobUrl(), {
     ...options,
     ...jsonRequestOptions("POST", jobAction, options?.headers),
+  });
+};
+
+export const getGetChangelogUrl = (params?: GetChangelogParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/changelog?${stringifiedParams}` : `/api/changelog`;
+};
+
+/**
+ * @summary List the days on which mappings or source entries changed
+ */
+export const getChangelog = async (
+  params?: GetChangelogParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<Changelog> => {
+  return generatedFetch<Changelog>(getGetChangelogUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListChangedMappingsUrl = (day: string, params: ListChangedMappingsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/changelog/${encodeURIComponent(String(day))}?${stringifiedParams}`
+    : `/api/changelog/${encodeURIComponent(String(day))}`;
+};
+
+/**
+ * @summary List the mappings that changed on one day
+ */
+export const listChangedMappings = async (
+  day: string,
+  params: ListChangedMappingsParams,
+  options?: Parameters<typeof generatedFetch>[1],
+): Promise<ChangedMapping[]> => {
+  return generatedFetch<ChangedMapping[]>(getListChangedMappingsUrl(day, params), {
+    ...options,
+    method: "GET",
   });
 };
 

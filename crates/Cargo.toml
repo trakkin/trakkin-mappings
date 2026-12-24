@@ -50,6 +50,7 @@ tokio = { version = "1.54.2", features = ["io-util", "macros", "process", "rt-mu
 tokio-util = "0.7.20"
 toml = "1.2.3"
 trakkin-fixtures = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
+trakkin-mappings-changelog = { path = "trakkin-mappings-changelog" }
 trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
 trakkin-mappings-discovery = { path = "trakkin-mappings-discovery" }
 trakkin-mappings-index = { path = "trakkin-mappings-index" }

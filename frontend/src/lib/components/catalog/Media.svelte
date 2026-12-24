@@ -1,10 +1,8 @@
 <script lang="ts">
 import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-import BookOpen from "@lucide/svelte/icons/book-open";
-import Film from "@lucide/svelte/icons/film";
-import Image from "@lucide/svelte/icons/image";
-import { Chip, CopyButton, MediaArtwork } from "@trakkin/svelte";
+import { Chip, CopyButton } from "@trakkin/svelte";
 import type { Entry } from "#/lib/api/generated/client.ts";
+import Artwork from "#/lib/components/catalog/Artwork.svelte";
 
 type Props = {
   media: Entry;
@@ -16,7 +14,6 @@ type Props = {
 
 let { media, detail, additional = 0, expanded = false, paired = false }: Props = $props();
 
-const Icon = $derived(media.icon === "book" ? BookOpen : media.icon === "film" ? Film : Image);
 const title = $derived(media.title || media.reference);
 const titleClass = $derived(expanded ? "text-heading font-semibold wrap-anywhere" : "truncate font-medium");
 const metadata = $derived([media.kind, media.year].filter(Boolean).join(" \u00b7 "));
@@ -39,18 +36,10 @@ const suffix = $derived(media.reference.lastIndexOf("/"));
 {/snippet}
 
 <div class={["@container/media flex min-w-0 flex-1 items-center", expanded ? "gap-3" : "gap-2"]}>
-  <MediaArtwork
-    frame={expanded ? "card" : "thumbnail"}
-    images={media.image ? [{ src: media.image, fit: "cover" }] : []}
-    class={["shrink-0", expanded ? "w-14 @md:w-16" : "w-(--thumbnail-width)"]}
-  >
-    {#snippet placeholder()}
-      <Icon
-        aria-hidden="true"
-        size={expanded ? 22 : 16}
-      />
-    {/snippet}
-  </MediaArtwork>
+  <Artwork
+    entry={media}
+    {expanded}
+  />
   <div class="min-w-0 flex-1">
     <div class="flex min-w-0 items-center gap-1.5">
       {#if media.title}

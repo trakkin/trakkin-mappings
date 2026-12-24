@@ -1,0 +1,26 @@
+[package]
+name = "trakkin-mappings-changelog"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Mappings changelog for Trakkin"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+serde.workspace = true
+sqlx = { workspace = true, features = ["chrono", "macros", "migrate", "runtime-tokio", "sqlx-toml"] }
+tokio.workspace = true
+trakkin-mappings-corpus.workspace = true
+trakkin-mappings-language.workspace = true
+trakkin-mappings-source.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+trakkin-mappings-corpus = { workspace = true, features = ["testing"] }
+trakkin-mappings-source = { workspace = true, features = ["testing"] }

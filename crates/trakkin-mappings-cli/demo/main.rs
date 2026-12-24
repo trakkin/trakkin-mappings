@@ -1,3 +1,4 @@
+mod changelog;
 #[cfg(test)]
 mod check;
 mod maintenance;
@@ -17,6 +18,7 @@ use trakkin_fixtures::{
     Universe, corpus,
     sandbox::{self, Sandbox},
 };
+use trakkin_mappings_changelog::Changelog;
 use trakkin_mappings_cli::worker;
 use trakkin_mappings_discovery as discovery;
 use trakkin_mappings_index::Index;
@@ -82,7 +84,11 @@ fn run(
         "The empty demo has no identifiers to update."
     );
     let root = sandbox.root.join("corpus");
+    let new = !root.try_exists()?;
     corpus::generate(&root, world, true)?;
+    if new && !world.has(Scenario::Empty) {
+        changelog::commits(&root, world)?;
+    }
     let mut checkout = corpus::checkout(&root)?;
     let db = Database::open(&sandbox.root)?;
     let url = db.url.as_str();
@@ -104,8 +110,15 @@ fn run(
         Index::install(&pool).await?;
         storage::install(&pool).await?;
         discovery::install(&pool).await?;
+        Changelog::install(&pool).await?;
         let queue = worker::connect(url).await?;
         let progress = worker::Progress::default();
+        if !world.has(Scenario::Empty) {
+            if new {
+                changelog::entries(&pool).await?;
+            }
+            catalog.record(&pool, None).await?;
+        }
         catalog.refresh(&pool, &mut checkout, &progress).await?;
         catalog.propose(&pool, &mut checkout, &progress).await?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
