@@ -47,6 +47,7 @@ test("mapping details keep titles separate from native references and respect re
   await expect(prompt).toHaveCount(0);
   await expect(page).toHaveURL(url);
   await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
   await results(page).last().click();
   await expect(details.getByRole("button", { name: "Next" })).toBeDisabled();
 });
