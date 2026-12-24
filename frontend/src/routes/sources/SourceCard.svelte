@@ -48,7 +48,7 @@ function browse(context: "mappings" | "catalog") {
     <MediaArtwork
       shape="square"
       images={source.icon_url ? [{ src: source.icon_url, fit: "contain" }] : []}
-      class="size-10 shrink-0 @xs:size-11"
+      class="size-10 shrink-0 @xs:size-11 [&_img]:p-[10%]"
     >
       {#snippet placeholder()}
         <Database

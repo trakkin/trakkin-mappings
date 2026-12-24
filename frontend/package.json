@@ -25,10 +25,10 @@
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
     "@lucide/svelte": "1.94.0",
-    "@trakkin/brand": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/brand",
-    "@trakkin/mapping-editor": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/mapping-editor",
-    "@trakkin/svelte": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/svelte",
-    "@trakkin/tokens": "github:trakkin/trakkin-design#c4c966e91fbcfd4025d487d8614a3f9e2e2a2b0d&path:/packages/tokens"
+    "@trakkin/brand": "github:trakkin/trakkin-design#e197e1f948fc7b9856db10d79b1dfb7e9fc67fdd&path:/packages/brand",
+    "@trakkin/mapping-editor": "github:trakkin/trakkin-design#e197e1f948fc7b9856db10d79b1dfb7e9fc67fdd&path:/packages/mapping-editor",
+    "@trakkin/svelte": "github:trakkin/trakkin-design#e197e1f948fc7b9856db10d79b1dfb7e9fc67fdd&path:/packages/svelte",
+    "@trakkin/tokens": "github:trakkin/trakkin-design#e197e1f948fc7b9856db10d79b1dfb7e9fc67fdd&path:/packages/tokens"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
