@@ -133,5 +133,5 @@ pub(super) fn drain(
             }
         }
     }
-    failures.finish()
+    failures.finish(storage)
 }

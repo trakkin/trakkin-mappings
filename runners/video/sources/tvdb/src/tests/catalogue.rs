@@ -10,7 +10,7 @@ use super::fixtures::{ordered_fixture, run_order_fixture, series_fixture};
 use crate::Tvdb;
 
 #[test]
-fn full_sync_resumes_later_domains_and_pages_without_refetching_committed_records() {
+fn full_sync_saves_every_domain_and_page_and_retries_a_failed_record_in_the_next_sync() {
     let database = Database::start();
     let domains = ["movie", "episode"];
     let options = SyncOptions::default();
@@ -45,24 +45,25 @@ fn full_sync_resumes_later_domains_and_pages_without_refetching_committed_record
     let mut provider =
         Tvdb::with_fixture_endpoint("fixture".into(), None, &domains, &endpoint).unwrap();
     let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", &domains).unwrap();
-    let error = sync(&mut provider, &mut store, options, 100, |_, _| {}).unwrap_err();
-    assert!(error.to_string().contains("TVDB fetch was not successful"));
+    let first = sync(&mut provider, &mut store, options, 100, |_, _| {}).unwrap();
     handle.join().unwrap();
-    let pending = status(&mut store)
-        .unwrap()
-        .scopes
-        .into_iter()
-        .next()
-        .unwrap()
-        .active
-        .unwrap();
-    assert_eq!(pending.report.fetched, 3);
+    assert_eq!(first.mode, Mode::Full);
+    assert_eq!(
+        first.report.failures,
+        [("episode:12".into(), "TVDB fetch was not successful".into())].into()
+    );
+    assert_eq!(first.report.discovered, 4);
+    assert_eq!(first.report.fetched, 3);
     assert_eq!(store.inspect("", 10, false).unwrap().len(), 3);
     drop(provider);
     drop(store);
 
     let (endpoint, handle) = server(vec![
         reply("/login", json!({"data":{"token":"fixture"}})),
+        reply(
+            "/updates?",
+            json!({"status":"success","data":[],"links":{"next":null}}),
+        ),
         reply(
             "/episodes/12/extended",
             json!({"status":"success","data":{"id":12}}),
@@ -73,16 +74,14 @@ fn full_sync_resumes_later_domains_and_pages_without_refetching_committed_record
     let mut store = PostgresStore::connect(database.url.as_str(), "com.thetvdb", &domains).unwrap();
     let summary = sync(&mut provider, &mut store, options, 200, |_, _| {}).unwrap();
     handle.join().unwrap();
-    assert_eq!(summary.id, pending.id);
-    assert_eq!(summary.mode, Mode::Full);
-    assert_eq!(summary.started_at, 100);
+    assert_eq!(summary.mode, Mode::Incremental);
     assert!(summary.report.complete);
-    assert_eq!(summary.report.discovered, 4);
-    assert_eq!(summary.report.fetched, 4);
-    assert_eq!(summary.report.changed, 4);
+    assert!(summary.report.failures.is_empty());
+    assert_eq!(summary.report.fetched, 1);
+    assert_eq!(summary.report.changed, 1);
     assert_eq!(store.inspect("", 10, false).unwrap().len(), 4);
     let scope = status(&mut store).unwrap().scopes.remove(0);
-    assert_eq!(scope.watermark, Some(100));
+    assert_eq!(scope.watermark, Some(200));
     assert!(scope.active.is_none());
 }
 

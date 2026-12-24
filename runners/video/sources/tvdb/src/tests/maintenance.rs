@@ -1,9 +1,9 @@
-use serde_json::json;
+use serde_json::{Value, json};
 use trakkin_mappings_source::{
     SyncOptions, TaskDescriptor, status,
     storage::PostgresStore,
     sync,
-    testing::{Database, reply, server},
+    testing::{Database, Reply, reply, server},
 };
 
 use super::fixtures::{
@@ -109,10 +109,10 @@ fn verification_resumes_failed_order_pages_and_finishes_in_the_next_invocation()
             "/updates?",
             json!({"status":"success","data":[],"links":{"next":null}}),
         ),
-        reply(
-            "/series/1/episodes/official?page=1",
-            json!({"status":"failure"}),
-        ),
+        Reply {
+            status: 403,
+            ..reply("/series/1/episodes/official?page=1", Value::Null)
+        },
     ]);
     let mut provider =
         Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();

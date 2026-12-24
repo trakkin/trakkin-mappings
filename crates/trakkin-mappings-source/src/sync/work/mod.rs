@@ -370,6 +370,7 @@ pub(super) fn sync(
                 );
             }
             if matches!(active.progress, RunProgress::Acquire) {
+                retain_failed_roots(storage, &checkpoint, &active)?;
                 active.progress = RunProgress::Absence {
                     after: String::new(),
                 };
@@ -413,8 +414,9 @@ pub(super) fn sync(
         }
         execution.request_reason = "verification";
         verify(provider, storage, &checkpoint, &mut active, &mut execution)?;
+        active.report.failures = storage.failed_roots()?;
         ensure!(
-            storage.pending_work()? == 0,
+            storage.pending_work()? == active.report.failures.len() as u64,
             "Acquisition work remains unfinished"
         );
         Ok(())
@@ -479,6 +481,23 @@ fn drain(
         })
 }
 
+fn retain_failed_roots(
+    storage: &mut PostgresStore,
+    checkpoint: &Checkpoint,
+    active: &ActiveRun,
+) -> Result<()> {
+    for root in storage.failed_roots()?.into_keys() {
+        let mut after = String::new();
+        let mut keys = vec![root.clone()];
+        while !keys.is_empty() {
+            persist(storage, checkpoint, Some(active), &Batch::default(), &keys)?;
+            keys = storage.children(&root, &after)?;
+            after = keys.last().cloned().unwrap_or_default();
+        }
+    }
+    Ok(())
+}
+
 fn verify(
     provider: &mut (impl Source + ?Sized),
     storage: &mut PostgresStore,
@@ -528,7 +547,10 @@ fn verify(
             let result = drain(provider, storage, checkpoint, active, None, execution);
             let states = storage.root_states(&roots)?;
             for root in &roots {
-                if !states.get(root).is_some_and(|(pending, _)| !pending) {
+                if !states
+                    .get(root)
+                    .is_some_and(|(pending, _)| !pending || result.is_ok())
+                {
                     break;
                 }
                 cursor = root.clone();

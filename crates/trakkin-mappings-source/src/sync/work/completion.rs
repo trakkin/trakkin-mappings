@@ -7,6 +7,8 @@ use crate::{
 
 pub(super) const COMPLETION_BATCH: usize = 64;
 
+const MAX_FAILED_ROOTS: u64 = 100;
+
 pub(super) struct Outcome {
     pub(super) task: Task,
     pub(super) result: Result<Acquired>,
@@ -20,10 +22,13 @@ pub(super) struct Failures {
 }
 
 impl Failures {
-    pub(super) fn finish(self) -> Result<()> {
-        match self.fatal.or(self.retryable) {
-            Some(error) => Err(error),
-            None => Ok(()),
+    pub(super) fn finish(self, storage: &mut PostgresStore) -> Result<()> {
+        if let Some(error) = self.fatal {
+            return Err(error);
+        }
+        match self.retryable {
+            Some(error) if storage.pending_work()? > MAX_FAILED_ROOTS => Err(error),
+            _ => Ok(()),
         }
     }
 }

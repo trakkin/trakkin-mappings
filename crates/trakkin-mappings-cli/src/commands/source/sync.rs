@@ -225,9 +225,16 @@ fn synchronize(
         };
         Ok((run, revision, search_current))
     })?;
-    if !run.report.feed_gaps.is_empty() {
+    let mut warnings = run.report.feed_gaps.clone();
+    warnings.extend(
+        run.report
+            .failures
+            .iter()
+            .map(|(root, error)| format!("The next sync retries {root}: {error}")),
+    );
+    if !warnings.is_empty() {
         let label = format!("{namespace} ({})", catalogue.root);
-        let warning = run.report.feed_gaps.join("\n");
+        let warning = warnings.join("\n");
         bars.suspend(|| eprintln!("Warning: {label}: {warning}"));
         tracker.source(&label, warning);
     }

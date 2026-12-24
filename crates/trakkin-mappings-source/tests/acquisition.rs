@@ -29,7 +29,7 @@ struct Fixture {
     fetched: Vec<AtomicUsize>,
     active: AtomicUsize,
     peak: AtomicUsize,
-    fail_once: AtomicBool,
+    failing: usize,
     panic_once: AtomicBool,
     replace_inflight: bool,
     gate: Option<Arc<(Mutex<Progress>, Condvar)>>,
@@ -44,7 +44,7 @@ impl Fixture {
             fetched: (0..count).map(|_| AtomicUsize::new(0)).collect(),
             active: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
-            fail_once: AtomicBool::new(false),
+            failing: 0,
             panic_once: AtomicBool::new(false),
             replace_inflight: false,
             gate: None,
@@ -85,7 +85,7 @@ impl Source for Fixture {
                 if id == 0 && self.panic_once.swap(false, Ordering::SeqCst) {
                     panic!("fixture worker interrupted");
                 }
-                if id == 0 && self.fail_once.swap(false, Ordering::SeqCst) {
+                if id < self.failing {
                     bail!("fixture temporary failure");
                 }
                 let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
@@ -204,10 +204,54 @@ fn fast_requests_cross_pages_and_commit_while_a_slow_request_is_in_flight() {
 }
 
 #[test]
-fn retry_resumes_only_unfinished_requests_after_siblings_are_saved() {
+fn a_failed_request_waits_for_the_next_sync_after_its_siblings_are_saved() {
     let database = Database::start();
     let mut source = Fixture::new("test.rolling_retry", 96);
-    source.fail_once.store(true, Ordering::SeqCst);
+    source.failing = 1;
+    let mut storage = store(&database, source.source());
+    let first = sync(
+        &mut source,
+        &mut storage,
+        SyncOptions::default(),
+        100,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(first.report.complete);
+    assert_eq!(
+        first.report.failures,
+        [("media:000".into(), "fixture temporary failure".into())].into()
+    );
+    assert_eq!(storage.inspect("", 100, false).unwrap().len(), 95);
+    assert_eq!(storage.pending_work().unwrap(), 1);
+    source.failing = 0;
+    source.count = 0;
+    let result = sync(
+        &mut source,
+        &mut storage,
+        SyncOptions::default(),
+        200,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(result.report.complete);
+    assert!(result.report.failures.is_empty());
+    assert_eq!(source.fetched[0].load(Ordering::SeqCst), 2);
+    assert!(
+        source.fetched[1..]
+            .iter()
+            .all(|count| count.load(Ordering::SeqCst) == 1)
+    );
+    assert_eq!(result.report.fetched, 1);
+    assert_eq!(result.report.changed, 1);
+    assert_eq!(storage.pending_work().unwrap(), 0);
+}
+
+#[test]
+fn a_sync_with_many_failed_requests_fails_and_resumes() {
+    let database = Database::start();
+    let mut source = Fixture::new("test.rolling_outage", 128);
+    source.failing = 101;
     let mut storage = store(&database, source.source());
     let first = sync(
         &mut source,
@@ -216,8 +260,14 @@ fn retry_resumes_only_unfinished_requests_after_siblings_are_saved() {
         100,
         |_, _| {},
     );
-    assert!(first.is_err());
-    assert_eq!(storage.inspect("", 100, false).unwrap().len(), 95);
+    assert!(
+        first
+            .unwrap_err()
+            .to_string()
+            .contains("fixture temporary failure")
+    );
+    assert_eq!(storage.inspect("", 200, false).unwrap().len(), 27);
+    source.failing = 0;
     let result = sync(
         &mut source,
         &mut storage,
@@ -228,14 +278,8 @@ fn retry_resumes_only_unfinished_requests_after_siblings_are_saved() {
     .unwrap();
     assert!(result.report.complete);
     assert_eq!(source.discoveries.load(Ordering::SeqCst), 1);
-    assert_eq!(source.fetched[0].load(Ordering::SeqCst), 2);
-    assert!(
-        source.fetched[1..]
-            .iter()
-            .all(|count| count.load(Ordering::SeqCst) == 1)
-    );
-    assert_eq!(result.report.fetched, 96);
-    assert_eq!(result.report.changed, 96);
+    assert_eq!(result.report.fetched, 128);
+    assert_eq!(result.report.changed, 128);
 }
 
 #[test]

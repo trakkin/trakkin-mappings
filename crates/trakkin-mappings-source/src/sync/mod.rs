@@ -39,6 +39,8 @@ pub struct Report {
     pub feed_complete: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub feed_gaps: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub failures: BTreeMap<String, String>,
     pub pending_work: u64,
     pub requests: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

@@ -11,7 +11,7 @@ use trakkin_mappings_source::{
     AcquisitionRequest, FetchRequest, Source, SyncOptions, TaskDescriptor, TaskRequest, status,
     storage::PostgresStore,
     sync,
-    testing::{self, Database, FetchPayloads, reply, server},
+    testing::{self, Database, FetchPayloads, Reply, reply, server},
 };
 
 use super::fixtures::{ordered_fixture, run_order_fixture, series_fixture, updates};
@@ -708,10 +708,10 @@ fn full_restart_acquires_the_current_order_after_a_partial_acquisition() {
             "/series/1/episodes/official?page=0",
             json!({"status":"success","data":{"series":{"id":1},"episodes":[{"id":10,"seriesId":1,"seasonNumber":1,"number":1}]},"links":{"next":"?page=1"}}),
         ),
-        reply(
-            "/series/1/episodes/official?page=1",
-            json!({"status":"failure"}),
-        ),
+        Reply {
+            status: 403,
+            ..reply("/series/1/episodes/official?page=1", Value::Null)
+        },
     ]);
     let mut provider =
         Tvdb::with_fixture_endpoint("fixture".into(), None, &["series"], &endpoint).unwrap();

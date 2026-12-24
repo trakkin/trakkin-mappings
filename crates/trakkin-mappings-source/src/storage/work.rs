@@ -470,6 +470,17 @@ impl PostgresStore {
             .get::<i64, _>(0) as u64)
     }
 
+    pub(crate) fn failed_roots(&mut self) -> Result<BTreeMap<String, String>> {
+        let statement = "SELECT DISTINCT ON (root) root,error FROM ingestion.acquisition_tasks
+             WHERE source=$1 AND scope=$2 AND error IS NOT NULL ORDER BY root,key";
+        Ok(self
+            .client
+            .query(statement, &[&self.source, &self.scope])?
+            .into_iter()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect())
+    }
+
     pub fn retry_errors(&mut self) -> Result<()> {
         let statement = "UPDATE ingestion.acquisition_tasks SET error=NULL WHERE source=$1 AND scope=$2 AND error IS NOT NULL";
         self.client
