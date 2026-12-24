@@ -36,5 +36,5 @@ url = "2.5.9"
 [profile.dev]
 debug = "line-tables-only"
 
-[profile.test]
-debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false

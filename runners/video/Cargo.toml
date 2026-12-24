@@ -79,5 +79,5 @@ trakkin-mappings-source = { path = "../../crates/trakkin-mappings-source" }
 [profile.dev]
 debug = "line-tables-only"
 
-[profile.test]
-debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
