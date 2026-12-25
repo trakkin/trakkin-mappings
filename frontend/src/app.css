@@ -2,13 +2,6 @@
 @import "@trakkin/svelte/styles.css";
 @import "@trakkin/mapping-editor/styles.css";
 
-@layer components {
-  #workspace:has(.inspector) {
-    --inspector-width: clamp(27rem, 36vw, 40rem);
-    margin-inline-end: var(--inspector-width);
-  }
-}
-
 @utility decision-bar {
   @apply bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-border-subtle bg-surface-workspace py-(--toolbar-padding);
 

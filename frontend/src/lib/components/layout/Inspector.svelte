@@ -2,10 +2,8 @@
 import { afterNavigate, goto } from "$app/navigation";
 import ChevronLeft from "@lucide/svelte/icons/chevron-left";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
-import X from "@lucide/svelte/icons/x";
-import { Dialog, IconButton } from "@trakkin/svelte";
+import { IconButton, Inspector } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
-import { MediaQuery } from "svelte/reactivity";
 import type { ComposeQuery } from "#/lib/api/generated/client.ts";
 import { composing, openComposer } from "#/lib/state/compose.ts";
 
@@ -33,7 +31,6 @@ let {
   actions,
 }: Props = $props();
 
-const wide = new MediaQuery("min-width: 80rem");
 let panel = $state<HTMLElement>();
 
 afterNavigate(({ shallow }) => {
@@ -66,11 +63,6 @@ function key(e: KeyboardEvent) {
       (e.target.isContentEditable || e.target.closest("input, textarea, select, [role=combobox], [role=menu]")))
   )
     return;
-  if (wide.current && e.key === "Escape") {
-    e.preventDefault();
-    close();
-    return;
-  }
   if (e.key === "e" && edit) {
     e.preventDefault();
     openComposer(edit);
@@ -121,51 +113,12 @@ function key(e: KeyboardEvent) {
   </div>
 {/snippet}
 
-{#snippet content()}
-  <Dialog.Body class="@container space-y-(--section-gap) [scrollbar-gutter:stable]">{@render children()}</Dialog.Body>
-  {#if actions}
-    <Dialog.Footer>{@render actions()}</Dialog.Footer>
-  {/if}
-{/snippet}
-
-{#if wide.current}
-  <aside
-    aria-label={title}
-    bind:this={panel}
-    tabindex="-1"
-    class="inspector absolute inset-y-0 right-0 flex w-(--inspector-width) flex-col border-l border-border-strong bg-surface-panel outline-none"
-  >
-    <header
-      class="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-(--dialog-padding) py-(--toolbar-padding)"
-    >
-      <h2 class="flex min-h-(--control-height-md) items-center text-heading font-semibold">{title}</h2>
-      <div class="control-group">
-        {@render navigation()}
-        <IconButton
-          size="sm"
-          label="Close details"
-          onclick={close}
-          icon={X}
-        />
-      </div>
-    </header>
-    {@render content()}
-  </aside>
-{:else}
-  <Dialog.Root
-    open
-    onOpenChange={(open) => {
-      if (!open) close();
-    }}
-  >
-    <Dialog.Drawer aria-describedby={undefined}>
-      <Dialog.Header
-        {title}
-        closeLabel="Close details"
-        onclose={close}
-        actions={navigation}
-      />
-      {@render content()}
-    </Dialog.Drawer>
-  </Dialog.Root>
-{/if}
+<Inspector
+  {title}
+  bind:ref={panel}
+  onclose={close}
+  actions={navigation}
+  footer={actions}
+>
+  {@render children()}
+</Inspector>
