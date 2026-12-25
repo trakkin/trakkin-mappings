@@ -19,26 +19,21 @@ use crate::{
     statement::{numbers, owned, quote, selection},
 };
 
-/// The annotation that says which units a contribution is about.
 const ANCHORED: &str = "anchored";
 const SIDES: [&str; 2] = ["left", "right"];
 
-/// Stands for a unit without an ID.
 const UNKNOWN: &str = "unknown";
 
-/// Longer ranges are about the numbers rather than about single units.
+// Long ranges follow position numbers. Short ones follow unit IDs across renumbering.
 const LONGEST: usize = 10_000;
 const BATCH: usize = 8;
 
-/// Where the sources keep the units that people wrote about. A source can number a unit anew, but
-/// its ID stays the same.
 #[derive(Default)]
 pub(crate) struct Anchors {
     ids: HashMap<Address, NativeRef>,
     places: HashMap<(NativeRef, Option<String>), Address>,
 }
 
-/// An entry as a whole or one of its units.
 #[derive(Clone, Eq, Hash, PartialEq)]
 struct Address {
     root: NativeRef,
@@ -107,7 +102,6 @@ impl Anchors {
         Ok(anchors)
     }
 
-    /// Writes a contribution anew when its units have moved or weren't noted yet.
     pub fn follow(&self, record: &Record) -> Option<Record> {
         let statement = record.statement();
         let now = [self.units(&statement.left)?, self.units(&statement.right)?];
@@ -124,7 +118,7 @@ impl Anchors {
             found.is_some_and(|found| found.address != noted.address)
         };
         if !pairs.any(|(found, noted)| moved(found, noted)) {
-            // Where nothing moved, a unit that is gone only got another ID.
+            // Unchanged positions can survive a change of unit ID.
             let ids = |units: &Sides<Unit>| {
                 let units = units.iter().flatten();
                 units.map(|unit| unit.id.clone()).collect::<Vec<_>>()
@@ -180,7 +174,6 @@ impl Anchors {
         self.ids.insert(address, id);
     }
 
-    /// The units on one side of a statement in its order, unless it leaves open which they are.
     fn units(&self, side: &Expression) -> Option<Vec<Unit>> {
         if side.composition == Composition::Collective {
             return None;
@@ -196,7 +189,6 @@ impl Anchors {
         Some(units)
     }
 
-    /// The same unit where it is now.
     fn find(&self, unit: &Unit) -> Option<Unit> {
         let address = match &unit.id {
             Some(id) => self.places.get(&(id.clone(), unit.address.view()))?,
@@ -210,7 +202,6 @@ impl Anchors {
 }
 
 impl Address {
-    /// The order that the number belongs to, if the source keeps several.
     fn view(&self) -> Option<String> {
         let place = self.place.as_ref()?;
         let descriptor = selector(&self.root, place.target.as_str())?;
@@ -296,7 +287,6 @@ fn expression(units: &[Unit]) -> String {
     }
 }
 
-/// Puts the IDs of the units in front of a contribution, and possibly changes its statement.
 fn anchored(record: &Record, statement: Option<String>, units: &Sides<Unit>) -> Option<Record> {
     if units.iter().flatten().all(|unit| unit.id.is_none()) {
         return None;
@@ -340,7 +330,6 @@ fn anchored(record: &Record, statement: Option<String>, units: &Sides<Unit>) -> 
         .then_some(record)
 }
 
-/// Reads the IDs in front of a contribution, unless somebody changed its statement since.
 fn noted(record: &Record, units: &Sides<Unit>) -> Option<Sides<Unit>> {
     let annotation = record.metadata().annotation(ANCHORED)?;
     let (statement, arguments) = annotation.arguments.split_first()?;
@@ -388,7 +377,6 @@ fn digest(record: &Record) -> Argument {
     Argument::Text(Digest::of_bytes(statement.as_bytes()).to_string())
 }
 
-/// Splits an ID into its kind and number.
 fn parts(id: &str) -> Option<(&str, u64)> {
     let (kind, digits) = id.split_at(id.trim_end_matches(|c: char| c.is_ascii_digit()).len());
     let number = digits.parse::<u64>().ok()?;

@@ -7,31 +7,23 @@ use crate::{
     place::Placement,
 };
 
-/// The least that two entries need to count as the same.
 const ENOUGH: f32 = 6.0;
 const ENOUGH_FOR_ONE_UNIT: f32 = 4.5;
 
-/// One ID is often wrong. Two that agree hardly ever are.
 const ONE_IDENTIFIER: f32 = 4.0;
 const NEUTRAL_IDENTIFIER: f32 = 5.5;
 pub(crate) const TWO_IDENTIFIERS: f32 = 6.0;
 
 const SAME_WEEK: f32 = 1.5;
 
-/// Services often list the same work with other dates.
 const OTHER_DATES: f32 = -1.0;
 
-/// How much a second name in common adds to the first.
 pub(crate) const SECOND_NAME: f32 = 1.0;
 
-/// How much better the best answer has to be than the next one.
 pub(crate) const LEAD: f32 = 2.0;
 
-/// With this much, people are asked.
 pub(crate) const WORTH_ASKING: f32 = 4.0;
 
-/// What speaks for two entries belonging together, by independent kinds. Negative values speak
-/// against it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Evidence {
     pub identifier: f32,
@@ -44,8 +36,7 @@ pub(crate) struct Evidence {
 }
 
 impl Evidence {
-    /// Services find each other's IDs by name. That both have the same one of a third service says
-    /// more.
+    // Services often infer IDs from titles. Agreement on a third service's ID carries more weight.
     pub fn one_identifier(neutral: bool) -> f32 {
         if neutral {
             NEUTRAL_IDENTIFIER
@@ -54,7 +45,6 @@ impl Evidence {
         }
     }
 
-    /// A person who maps two entries is as good as two IDs.
     pub fn contributed() -> Self {
         Self {
             identifier: TWO_IDENTIFIERS,
@@ -70,7 +60,6 @@ impl Evidence {
         [2.5, 3.0, 4.0][native]
     }
 
-    /// What a name says less when unrelated works share it by chance.
     pub fn chance(name: &Name, rare: bool) -> f32 {
         if !rare {
             1.5
@@ -92,22 +81,18 @@ impl Evidence {
         }
     }
 
-    /// Two names of one work can differ, for example because one is a translation. That only casts
-    /// doubt on a single ID.
     pub fn different_names(&mut self) {
         if self.name <= 0.0 && self.identifier < TWO_IDENTIFIERS {
             self.name = -1.0;
         }
     }
 
-    /// A third service has the two as different works, which leaves nothing of a single ID.
     pub fn different_identifiers(&mut self) {
         if self.identifier < TWO_IDENTIFIERS {
             self.identifier = if self.identifier > 0.0 { 0.0 } else { -1.0 };
         }
     }
 
-    /// Adds what the entries say about when they came out.
     pub fn first_dates(&mut self, one: &Entry, other: &Entry) {
         let (Some(a), Some(b)) = (one.first, other.first) else {
             return;
@@ -126,8 +111,6 @@ impl Evidence {
         };
     }
 
-    /// Compares how long two lists are, season by season, and how much of them is the same. One
-    /// that isn't over yet says nothing.
     pub fn sizes(one: &List, other: &List, linked: usize) -> f32 {
         let [ours, theirs] = [one, other].map(|list| {
             let segments = list.orders[0].segments.iter();
@@ -153,7 +136,6 @@ impl Evidence {
         }
     }
 
-    /// Adds what the units of two lists say.
     pub fn units(&mut self, placement: &Placement) {
         let net = |same: usize, different: usize| same as f32 - different as f32;
         let (titles, dates) = (placement.titles, placement.dates);
@@ -170,7 +152,6 @@ impl Evidence {
             }
             self.dates + units.max(0.0)
         } else if self.dates.min(units) < 0.0 && self.dates.max(units) <= 0.0 {
-            // Both say the same thing.
             self.dates.min(units)
         } else {
             self.dates + units
@@ -202,7 +183,6 @@ impl Evidence {
         self.total() >= least && independent
     }
 
-    /// How sure the total makes it that two entries belong together, in percent.
     pub fn confidence(&self) -> u8 {
         (100.0 / (1.0 + (0.75 * (WORTH_ASKING - self.total())).exp())) as u8
     }
@@ -222,7 +202,7 @@ impl Evidence {
     }
 }
 
-/// Services write a date they only know the year of as its first day.
+// January 1 is a common placeholder when only the year is known.
 fn year_only(day: i32) -> bool {
     NaiveDate::from_num_days_from_ce_opt(day).is_some_and(|date| date.ordinal() == 1)
 }

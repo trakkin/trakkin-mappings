@@ -23,13 +23,10 @@ const SHORT_NAME: usize = 8;
 const SHORTEST_PART: usize = 5;
 const YEARS: Range<i32> = 1900..2100;
 
-/// A tag tells something about an entry when no more than one in this many has it.
 const TELLING_TAG: usize = 4;
 
-/// A title without its case, spacing, punctuation and accents.
 pub(crate) type TitleKey = NonZeroU64;
 
-/// Every entry of every source, held in memory for one run.
 #[derive(Default)]
 pub(crate) struct Catalog {
     pub entries: Vec<Entry>,
@@ -50,7 +47,6 @@ pub(crate) struct Entry {
     pub names: Vec<Name>,
     pub tags: Vec<TitleKey>,
     pub links: Vec<u64>,
-    /// IDs that services without entries here gave the work, each with the kind of ID it is.
     pub identifiers: Vec<(u64, u64)>,
     pub relations: Vec<(RelationKind, u64)>,
     pub targets: Vec<(Identifier, ItemTarget)>,
@@ -59,15 +55,11 @@ pub(crate) struct Entry {
 pub(crate) struct Name {
     pub kind: TitleKind,
     pub key: TitleKey,
-    /// So short that unrelated works share it by chance.
     pub short: bool,
-    /// The name without its last words, longest first, and how many letters are left.
     pub prefixes: Box<[(TitleKey, usize)]>,
-    /// The name without its first words.
     pub suffixes: Box<[TitleKey]>,
 }
 
-/// A place in a shared episode. Each service fills it at most once.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Slot(u8);
 
@@ -80,7 +72,6 @@ impl Entry {
         self.shape == Shape::Container
     }
 
-    /// Whether the entry is one unit, such as a film, so that it and its only unit are the same.
     pub fn single(&self) -> bool {
         match self.shape {
             Shape::Single => true,
@@ -92,7 +83,6 @@ impl Entry {
         }
     }
 
-    /// Whether another service has both works, but as different ones.
     pub fn differs(&self, other: &Self) -> bool {
         let ours = self.identifiers.iter();
         ours.clone()
@@ -137,7 +127,6 @@ impl Catalog {
         self.index.get(&reference).copied()
     }
 
-    /// Whether so few entries have a tag that sharing it means something.
     pub fn telling(&self, tag: TitleKey) -> bool {
         self.tagged[&tag] * TELLING_TAG <= self.entries.len()
     }
@@ -286,7 +275,6 @@ impl Catalog {
 }
 
 impl Name {
-    /// Only entries that can be part of a longer work need the parts of their names.
     pub fn new(kind: TitleKind, normalized: &str, parts: bool) -> Option<Self> {
         let starts = normalized
             .match_indices(' ')
@@ -316,7 +304,6 @@ impl Name {
     }
 }
 
-/// The revision each source is at. Fails while one of them is being indexed.
 pub(crate) async fn revisions(conn: &mut PgConnection) -> Result<BTreeMap<String, i64>> {
     let rows: Vec<(String, i64, bool, String)> = sqlx::query_as(
         "SELECT source, revision, key IS NULL AND NOT rebuilding AS finished, fingerprint
@@ -355,7 +342,6 @@ pub(crate) fn title_key(normalized: &str) -> Option<TitleKey> {
     (!empty).then(|| NonZeroU64::new(hasher.finish()).unwrap_or(NonZeroU64::MIN))
 }
 
-/// The name without the year that some services add to tell two works apart.
 fn without_year(normalized: &str, first: Option<i32>) -> Option<&str> {
     let (name, year) = normalized.rsplit_once(' ')?;
     let year = year
@@ -368,14 +354,12 @@ fn without_year(normalized: &str, first: Option<i32>) -> Option<&str> {
         .then_some(name)
 }
 
-/// How much a name says. Scripts without letters need about a third of the characters.
 fn length(normalized: &str) -> usize {
     let letters = normalized.chars().filter(|c| *c != ' ');
     letters.map(|c| if c < '\u{2e80}' { 1 } else { 3 }).sum()
 }
 
-/// The marks of Latin, Greek and Cyrillic letters, which services often leave out. Those of other
-/// scripts make a different sound.
+// In other scripts, removing combining marks can change the sound of a word.
 fn is_accent(letter: char) -> bool {
     ('\u{300}'..='\u{36f}').contains(&letter)
 }

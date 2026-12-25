@@ -7,43 +7,35 @@ use crate::{
     lists::Lists,
 };
 
-/// An entry or one of its units. An entry that is one unit is the same node as that unit.
+// A single-unit entry and its unit share a node.
 pub(crate) type Node = u32;
 
-/// Numbers the entries first and then the units of every list.
 pub(crate) struct Nodes<'a> {
     pub catalog: &'a Catalog,
     pub lists: &'a Lists,
     starts: HashMap<(u32, usize), Node>,
-    /// The first unit of each list, in order, with the entry and list it belongs to.
     owners: Vec<(Node, u32, usize)>,
     count: u32,
 }
 
-/// Something that says two nodes are the same.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Claim {
     pub nodes: [Node; 2],
-    /// The comparison that says so.
     pub pair: u32,
     pub strength: f32,
-    /// Enough speaks for it. Otherwise it is only a rival of others.
     pub accepted: bool,
-    /// The two were recognized for certain, so a rival can only be a second copy.
     pub certain: bool,
 }
 
-/// Nodes that are the same work or episode, with at most one from each slot.
 #[derive(Clone)]
 pub(crate) struct Clusters<'a> {
     pub nodes: &'a Nodes<'a>,
-    /// The nodes of a cluster form a ring.
+    // Each cluster forms a ring.
     next: Vec<Node>,
     pub decisions: &'a Decisions,
 }
 
-/// Settles which claims hold. A pair that loses most of its claims to others is a second copy of
-/// an entry, so what is left of it doesn't count either.
+// Losing most of a pair's claims usually means a duplicate listing. Discard its remaining claims too.
 pub(crate) fn settle<'a>(
     nodes: &'a Nodes<'a>,
     decisions: &'a Decisions,
@@ -73,7 +65,6 @@ pub(crate) fn settle<'a>(
 }
 
 impl Claim {
-    /// What people say comes before anything else.
     fn contributed(nodes: [Node; 2]) -> Self {
         Self {
             nodes,
@@ -117,7 +108,6 @@ impl<'a> Nodes<'a> {
         self.owner(node).0
     }
 
-    /// The entry of a node, and which list and unit it is unless it stands for the entry.
     pub fn owner(&self, node: Node) -> (u32, Option<(usize, u32)>) {
         if (node as usize) < self.catalog.entries.len() {
             return (node, None);
@@ -150,18 +140,17 @@ impl<'a> Clusters<'a> {
         })
     }
 
-    /// Every cluster with more than one node, by its first node.
     pub fn iter(&self) -> impl Iterator<Item = Vec<Node>> {
-        (0..self.nodes.count).filter_map(|node| {
-            let mut found = self.of(node).collect::<Vec<_>>();
-            (found.len() > 1 && found.iter().all(|other| node <= *other)).then(|| {
-                found.sort_unstable();
-                found
+        (0..self.nodes.count)
+            .filter(|&node| self.next[node as usize] != node)
+            .filter(|&node| self.of(node).all(|other| node <= other))
+            .map(|node| {
+                let mut cluster = self.of(node).collect::<Vec<_>>();
+                cluster.sort_unstable();
+                cluster
             })
-        })
     }
 
-    /// Joins two clusters unless they have a different node of the same slot.
     fn join(&mut self, one: Node, other: Node) -> bool {
         let ours = self.of(one).collect::<Vec<_>>();
         if ours.contains(&other) {
@@ -181,8 +170,6 @@ impl<'a> Clusters<'a> {
         fits
     }
 
-    /// Joins what the claims say, strongest first, and tells which of them hold. Between rivals of
-    /// about the same strength neither is chosen.
     fn join_all(&mut self, claims: &[Claim]) -> Vec<bool> {
         let nodes = self.nodes;
         let ends = |claim: &Claim| {

@@ -22,25 +22,18 @@ use crate::{
     statement::discovered,
 };
 
-/// Everything that one run found.
 pub(crate) struct Discovery {
-    /// Certain enough to publish without anyone looking.
     pub mappings: Vec<Found>,
-    /// Likely, but for people to decide.
     pub suggestions: Vec<Found>,
-    /// Contributions to write anew, by the ID they have now.
     pub followed: BTreeMap<Digest, Record>,
-    /// How much each source lists.
     pub sources: BTreeMap<String, Size>,
 }
 
-/// A statement about two entries.
 pub(crate) struct Found {
     pub id: Digest,
     pub text: String,
     pub entries: [u32; 2],
-    /// How sure it is that the two belong together, in percent. Unknown when they were only found
-    /// through other entries.
+    // Indirect matches have no confidence score.
     pub confidence: Option<u8>,
 }
 
@@ -52,7 +45,6 @@ struct Author<'a> {
     comparisons: HashMap<[u32; 2], &'a Comparison>,
 }
 
-/// Works out every mapping from the source data and what people contributed.
 pub(crate) fn discover(
     url: &str,
     connections: NonZeroUsize,
@@ -106,7 +98,6 @@ pub(crate) fn discover(
     })
 }
 
-/// Only entries that have something to be compared with need their lists.
 fn wanted(catalog: &Catalog, found: &[Candidate]) -> Vec<u32> {
     let compared = found.iter().flat_map(|pair| [pair.left, pair.right]);
     let entries = (0..).zip(&catalog.entries);
@@ -153,7 +144,6 @@ impl Author<'_> {
             .collect()
     }
 
-    /// Whether people can decide about a comparison, because its entries have nothing else yet.
     fn open(&self, found: &Comparison, taken: &HashSet<(u32, Slot)>) -> bool {
         let [left, right] = found.entries().map(|entry| self.catalog.get(entry));
         let part = left.container() != right.container();
@@ -165,7 +155,6 @@ impl Author<'_> {
             && (part || !taken.contains(&(found.right, left.slot())))
     }
 
-    /// Units follow by themselves once people say that two entries are the same.
     fn suggestions(&self, found: &Comparison) -> Vec<Found> {
         let entries = found.entries();
         let mut same = found.same(self.clusters.nodes);

@@ -10,15 +10,13 @@ use crate::{
     patch::{Changes, Update},
 };
 
-/// Changes below this number are never unusual.
 const FEW: usize = 50;
 
-/// On a normal day, a source loses about 0.02 percent and discovery changes even less.
+// A typical source loses about 0.02 percent of its entries per day.
 const LOST_FROM_SOURCE: f64 = 0.005;
 const REMOVED: f64 = 0.01;
 const ADDED: f64 = 0.05;
 
-/// What a run did or, while it awaits a review, would do.
 #[derive(Deserialize, Serialize)]
 pub struct Report {
     pub run: String,
@@ -37,13 +35,12 @@ pub struct Report {
     pub projections: BTreeMap<String, String>,
 }
 
-/// How much a source listed at one revision. Units only count for entries that were compared.
+// Only compared entries contribute to the unit count.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Size {
     pub revision: i64,
     pub entries: usize,
-    /// How many entries have a mapping.
     pub mapped: usize,
     pub units: usize,
 }
@@ -96,7 +93,6 @@ impl Report {
     }
 }
 
-/// Says what looks unlike a normal day.
 fn alerts(
     previous: &BTreeMap<String, Size>,
     sources: &BTreeMap<String, Size>,

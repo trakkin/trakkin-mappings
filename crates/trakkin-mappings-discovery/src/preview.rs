@@ -21,7 +21,6 @@ use crate::{
     run::find,
 };
 
-/// What a run would do now.
 #[derive(Serialize)]
 pub struct Preview {
     #[serde(flatten)]
@@ -30,14 +29,13 @@ pub struct Preview {
     pub sample: Sample,
 }
 
-/// How the published mappings and the new ones do against the judged ones.
 #[derive(Serialize)]
 pub struct Audited {
     pub published: Score,
     pub found: Score,
 }
 
-/// Random mappings for a person to judge. The same data gives the same ones.
+// The sample is deterministic for a given set of mappings.
 #[derive(Serialize)]
 pub struct Sample {
     pub found: Vec<String>,
@@ -46,7 +44,6 @@ pub struct Sample {
     pub suggested: Vec<String>,
 }
 
-/// Shows what a run would do without saving anything.
 pub async fn preview(
     pool: &PgPool,
     url: &str,

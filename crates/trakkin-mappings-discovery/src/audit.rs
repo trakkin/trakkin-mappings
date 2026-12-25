@@ -33,7 +33,6 @@ struct File {
     audit: Vec<Entry>,
 }
 
-/// Mappings that people judged.
 #[derive(Default)]
 pub struct Audit(Vec<Case>);
 
@@ -43,14 +42,10 @@ struct Case {
     meaning: Meaning,
 }
 
-/// How a set of mappings does against the judged ones.
 #[derive(Debug, Default, Serialize)]
 pub struct Score {
-    /// How many of the correct ones it has in full.
     pub correct: usize,
-    /// The correct ones it doesn't have, or only in part.
     pub lost: Vec<String>,
-    /// The incorrect ones it has at least a part of.
     pub incorrect: Vec<String>,
 }
 
@@ -77,7 +72,6 @@ impl Audit {
         sides.map(|interval| interval.domain.root()).collect()
     }
 
-    /// Compares the judged mappings with others that have one of their entries.
     pub(crate) fn score(&self, mappings: impl Iterator<Item = Meaning>) -> Score {
         let mut found = HashMap::<_, Vec<Fragment>>::new();
         for fragment in mappings.flat_map(|meaning| fragments(&meaning)) {
@@ -122,7 +116,6 @@ enum Share {
     All,
 }
 
-/// How much of a fragment is also in others between the same two domains.
 fn share(fragment: &Fragment, others: &[Fragment]) -> Share {
     let mut same = BigRational::zero();
     let mut shares = Share::None;

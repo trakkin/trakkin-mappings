@@ -14,18 +14,14 @@ use crate::{
     place::{Link, place},
 };
 
-/// How far a franchise is followed from one entry to the next.
 const ROUNDS: usize = 4;
 
-/// Units found by this much more than the next best place are where they were found.
-const CLEAR: f32 = 2.0;
+const MIN_LINK_LEAD: f32 = 2.0;
 
-/// With this much from titles, two entries are the same even if a third one is as well.
-const CERTAIN: f32 = 6.0;
+const CERTAIN_TITLE_SCORE: f32 = 6.0;
 
 const CHUNK: usize = 64;
 
-/// What comparing two entries found.
 pub(crate) struct Comparison {
     pub left: u32,
     pub right: u32,
@@ -33,15 +29,13 @@ pub(crate) struct Comparison {
     pub lists: Vec<Placed>,
 }
 
-/// Where the units of one list are in the list of the same target on the other side.
 pub(crate) struct Placed {
     pub left: usize,
     pub right: usize,
     pub links: Vec<Link>,
 }
 
-/// Compares every candidate. A run that belongs to a container suggests the same container for
-/// the runs it is related to, so those are compared next.
+// A match to a container gives us a candidate for each related run in the next round.
 pub(crate) fn compare(
     catalog: &Catalog,
     lists: &Lists,
@@ -50,7 +44,13 @@ pub(crate) fn compare(
 ) -> Vec<Comparison> {
     let mut comparisons = Vec::<Comparison>::new();
     let mut known = HashMap::<(u32, u32), usize>::new();
-    for _ in 0..ROUNDS {
+    for round in 0..ROUNDS {
+        if round > 0 {
+            candidates = merge(related(catalog, &comparisons));
+        }
+        if candidates.is_empty() {
+            break;
+        }
         candidates.retain(|pair| match known.get(&(pair.left, pair.right)) {
             Some(&index) => {
                 let relation = &mut comparisons[index].evidence.relation;
@@ -61,7 +61,6 @@ pub(crate) fn compare(
         });
         let found = in_parallel(threads, &candidates, |pair| pair.compare(catalog, lists));
         for comparison in found {
-            // Only these can be suggested again.
             if part(catalog, comparison.left, comparison.right) {
                 known.insert((comparison.left, comparison.right), comparisons.len());
             } else if !comparison.likely() {
@@ -69,7 +68,6 @@ pub(crate) fn compare(
             }
             comparisons.push(comparison);
         }
-        candidates = merge(related(catalog, &comparisons));
     }
     comparisons.retain(Comparison::likely);
     comparisons
@@ -80,12 +78,11 @@ impl Comparison {
         [self.left, self.right]
     }
 
-    pub fn likely(&self) -> bool {
+    fn likely(&self) -> bool {
         self.evidence.total() >= WORTH_ASKING
     }
 
-    /// Whether the two are the same work rather than parts of one another. A container can list
-    /// more seasons than another, but a longer run is a different one unless an ID says otherwise.
+    // Containers can omit seasons. A longer standalone run needs a matching ID.
     fn covers(&self, catalog: &Catalog, lists: &Lists) -> bool {
         let containers = catalog.get(self.left).container();
         self.evidence.identifier > 0.0
@@ -98,14 +95,16 @@ impl Comparison {
             })
     }
 
-    /// The entries and units that are the same if the comparison is right.
     pub fn same(&self, nodes: &Nodes) -> Vec<[Node; 2]> {
         let [left, right] = [self.left, self.right].map(|entry| nodes.catalog.get(entry));
         let alike = left.container() == right.container()
             && left.single() == right.single()
             && self.covers(nodes.catalog, nodes.lists);
         let units = self.lists.iter().flat_map(|placed| {
-            let clear = placed.links.iter().filter(|link| link.lead >= CLEAR);
+            let clear = placed
+                .links
+                .iter()
+                .filter(|link| link.lead >= MIN_LINK_LEAD);
             clear.map(|link| {
                 [
                     nodes.unit(self.left, placed.left, link.left),
@@ -136,7 +135,8 @@ impl Candidate {
             evidence.different_names();
         }
         if !left.single() || !right.single() {
-            let mut placements = Vec::new();
+            let mut most_links = 0;
+            let initial = evidence;
             for (a, ours) in lists.of(self.left).iter().enumerate() {
                 for (b, theirs) in lists.of(self.right).iter().enumerate() {
                     if ours.target != theirs.target
@@ -146,22 +146,20 @@ impl Candidate {
                         continue;
                     }
                     let mut placement = place(ours, theirs, part, &lists.common);
-                    if !part {
-                        placement.fit = Evidence::sizes(ours, theirs, placement.links.len());
+                    if placement.links.len() >= most_links {
+                        most_links = placement.links.len();
+                        if !part {
+                            placement.fit = Evidence::sizes(ours, theirs, most_links);
+                        }
+                        evidence = initial;
+                        evidence.units(&placement);
                     }
                     placed.push(Placed {
                         left: a,
                         right: b,
-                        links: placement.links.clone(),
+                        links: placement.links,
                     });
-                    placements.push(placement);
                 }
-            }
-            let best = placements
-                .iter()
-                .max_by_key(|placement| placement.links.len());
-            if let Some(best) = best {
-                evidence.units(best);
             }
         }
         Comparison {
@@ -173,12 +171,10 @@ impl Candidate {
     }
 }
 
-/// Whether the left entry can only be a part of the right one.
 fn part(catalog: &Catalog, left: u32, right: u32) -> bool {
     !catalog.get(left).container() && catalog.get(right).container()
 }
 
-/// Suggests the container that each run surely belongs to for every run related to it.
 fn related(catalog: &Catalog, comparisons: &[Comparison]) -> Vec<Candidate> {
     let mut homes = HashMap::<(u32, Slot), (f32, f32, &Comparison)>::new();
     for comparison in comparisons {
@@ -216,24 +212,28 @@ fn related(catalog: &Catalog, comparisons: &[Comparison]) -> Vec<Candidate> {
     found
 }
 
-/// Runs the work on several threads and returns the results in order.
 pub(crate) fn in_parallel<T: Sync, R: Send>(
     threads: NonZeroUsize,
     items: &[T],
     work: impl Fn(&T) -> R + Sync,
 ) -> Vec<R> {
-    let chunks = items.chunks(CHUNK).collect::<Vec<_>>();
+    let worker_count = threads.get().min(items.len().div_ceil(CHUNK));
+    if worker_count <= 1 {
+        return items.iter().map(work).collect();
+    }
     let next = AtomicUsize::new(0);
     let mut results = thread::scope(|scope| {
-        let workers = (0..threads.get())
+        let workers = (0..worker_count)
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
-                    while let Some(chunk) = {
+                    loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
-                        chunks.get(index).map(|chunk| (index, *chunk))
-                    } {
-                        done.push((chunk.0, chunk.1.iter().map(&work).collect::<Vec<_>>()));
+                        let Some(chunk) = items.chunks(CHUNK).nth(index) else {
+                            break;
+                        };
+                        let chunk = chunk.iter().map(&work).collect::<Vec<_>>();
+                        done.push((index, chunk));
                     }
                     done
                 })
@@ -251,12 +251,11 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(
         .collect()
 }
 
-/// Turns the comparisons into claims about entries and units.
 pub(crate) fn claims(nodes: &Nodes, comparisons: &[Comparison]) -> Vec<Claim> {
     let claims = (0..).zip(comparisons).flat_map(|(pair, found)| {
         let strength = found.evidence.total();
         let accepted = found.accepted(nodes.catalog);
-        let certain = found.evidence.titles >= CERTAIN;
+        let certain = found.evidence.titles >= CERTAIN_TITLE_SCORE;
         let same = found.same(nodes).into_iter();
         same.map(move |nodes| Claim {
             nodes,

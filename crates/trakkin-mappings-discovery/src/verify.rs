@@ -20,7 +20,6 @@ pub struct Verification {
     pub samples: BTreeMap<Digest, Vec<Finding>>,
 }
 
-/// Checks that everything the mappings select exists in the sources.
 pub fn verify(
     url: &str,
     snapshot: &Snapshot,

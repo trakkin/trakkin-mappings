@@ -10,8 +10,6 @@ use crate::{
     statement::owned,
 };
 
-/// How many mappings a run adds, changes, removes and keeps. Contributions only count when they
-/// follow their units.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Changes {
     pub added: usize,
@@ -20,11 +18,9 @@ pub struct Changes {
     pub kept: usize,
 }
 
-/// The way from what discovery published before to what it found now.
 pub(crate) struct Update<'a> {
     pub patch: Patch,
     pub added: Vec<&'a Found>,
-    /// By the two sources that a mapping connects.
     pub changes: BTreeMap<String, Changes>,
 }
 
@@ -109,7 +105,6 @@ impl<'a> Update<'a> {
         }
     }
 
-    /// Identifies what a run would do, so that exactly this can be approved.
     pub fn digest(&self, snapshot: &Snapshot) -> Digest {
         let edits = self.patch.edits.iter();
         let edits = edits

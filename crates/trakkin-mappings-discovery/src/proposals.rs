@@ -72,7 +72,6 @@ LEFT JOIN ingestion.item AS counterpart_item
     AND proposal.counterpart_digest = counterpart_item.digest
 WHERE ";
 
-/// Whether a suggestion could be published as it is or needs someone to look at it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
@@ -226,7 +225,6 @@ LIMIT $2
         .await
     }
 
-    /// Lists the pairs of entries with suggestions, or nothing before the first discovery run.
     pub async fn pairs(
         &self,
         revision: &str,

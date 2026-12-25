@@ -7,24 +7,18 @@ use crate::{
     evidence::{Evidence, SECOND_NAME, TWO_IDENTIFIERS},
 };
 
-/// Entries that share a name are all compared while they are few. After that, only those that
-/// came out at the same time are.
 const NAMESAKES: usize = 64;
 const SAME_TIME: i32 = 45;
 
-/// Entries with this many days between them are different works, unless more than a name that
-/// others have as well speaks for them.
 const DIFFERENT_WORK: i32 = 800;
 const POPULAR_NAME: usize = 5;
 
-/// An ID that more entries than this share identifies nothing.
 const SHARED_IDENTIFIER: usize = 12;
 
 const PREFIXES: usize = 2;
 const PREFIX_NAMESAKES: usize = 5;
 
-/// Two entries of different services that may belong together. A run is always on the left of a
-/// container.
+// For a partial match the container is always on the right.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Candidate {
     pub left: u32,
@@ -34,13 +28,12 @@ pub(crate) struct Candidate {
 
 struct Names(Vec<(TitleKey, u32)>);
 
-/// Finds the pairs that IDs or names suggest. Everything else about them is compared later.
 pub(crate) fn candidates(catalog: &Catalog) -> Vec<Candidate> {
     let names = Names::new(catalog);
     let mut found = identified(catalog, &names);
     found.extend(namesakes(catalog, &names));
     found.extend(shortened(catalog, &names));
-    merge(found)
+    found
 }
 
 pub(crate) fn merge(mut found: Vec<Candidate>) -> Vec<Candidate> {
@@ -58,7 +51,6 @@ pub(crate) fn merge(mut found: Vec<Candidate>) -> Vec<Candidate> {
 }
 
 impl Candidate {
-    /// Puts two entries in order, or rejects a pair that can't have anything in common.
     pub fn new(catalog: &Catalog, a: u32, b: u32, evidence: Evidence) -> Option<Self> {
         let (one, other) = (catalog.get(a), catalog.get(b));
         let comparable = match (one.shape, other.shape) {
@@ -66,6 +58,9 @@ impl Candidate {
             (Shape::Single, _) | (_, Shape::Single) => one.single() && other.single(),
             _ => true,
         };
+        if one.source == other.source || one.class != other.class || !comparable {
+            return None;
+        }
         let shared = one.tags.iter().filter(|tag| other.tags.contains(tag));
         let shared = shared.map(|tag| catalog.telling(*tag)).max();
         let tags = match (one.tags.is_empty(), other.tags.is_empty(), shared) {
@@ -74,9 +69,6 @@ impl Candidate {
             (.., Some(true)) => 1.0,
             (.., None) => -1.0,
         };
-        if one.source == other.source || one.class != other.class || !comparable {
-            return None;
-        }
         let swap = (one.container(), a) > (other.container(), b);
         let (left, right) = if swap { (b, a) } else { (a, b) };
         Some(Self {
@@ -203,7 +195,6 @@ fn namesakes(catalog: &Catalog, names: &Names) -> Vec<Candidate> {
         .collect()
 }
 
-/// A season can carry the name of its show and more, so its first words are looked up as well.
 fn shortened(catalog: &Catalog, names: &Names) -> Vec<Candidate> {
     let mut pairs = Vec::new();
     for (index, entry) in catalog.entries.iter().enumerate() {

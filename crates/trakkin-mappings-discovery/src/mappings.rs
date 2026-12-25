@@ -13,14 +13,11 @@ use crate::{
     statement::{numbers, quote, selection},
 };
 
-/// Two segments are the same when at least four in five units of each are in the other.
 const SAME: usize = 4;
 const OF: usize = 5;
 
-/// What two entries have in common.
 pub(crate) struct Mappings {
     pub entries: [u32; 2],
-    /// The sources of the other entries that also have it.
     pub others: BTreeSet<u8>,
     pub statements: BTreeSet<String>,
 }
@@ -29,14 +26,11 @@ struct Writer<'a> {
     clusters: &'a Clusters<'a>,
     entries: [u32; 2],
     orders: usize,
-    /// Both entries are the same work.
     whole: bool,
-    /// The units that are the same, each with the list it is in.
     units: BTreeSet<[(usize, u32); 2]>,
     statements: BTreeSet<String>,
 }
 
-/// One order of one list of an entry.
 #[derive(Clone, Copy)]
 struct View<'a> {
     entry: u32,
@@ -47,17 +41,13 @@ struct View<'a> {
     order: &'a Order,
 }
 
-/// Places that follow each other on both sides.
 struct Stretch {
     left: Range<usize>,
     right: Range<usize>,
 }
 
-/// How many places two segments share.
 type Shared = BTreeMap<[usize; 2], usize>;
 
-/// Writes every two entries that share something, in all the orders of both. Only entries of
-/// published sources get mappings.
 pub(crate) fn mappings(clusters: &Clusters, published: &[bool]) -> Vec<Mappings> {
     let nodes = clusters.nodes;
     let source = |entry: u32| nodes.catalog.get(entry).source;
@@ -97,7 +87,6 @@ pub(crate) fn mappings(clusters: &Clusters, published: &[bool]) -> Vec<Mappings>
         .collect()
 }
 
-/// Writes what two entries share if these nodes are the same, in so many orders of each.
 pub(crate) fn write(
     clusters: &Clusters,
     entries: [u32; 2],
@@ -199,7 +188,6 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// For every unit on the left, its places on the right.
     fn places(&self, left: View, right: View) -> HashMap<u32, Vec<usize>> {
         let mut listed = HashMap::<_, Vec<_>>::new();
         for (at, place) in right.order.places.iter().enumerate() {
@@ -257,8 +245,6 @@ impl<'a> Writer<'a> {
         shared
     }
 
-    /// A list that only counts what is out so far goes on for as long as the other one does. Tells
-    /// whether neither has an end, and how many places it added.
     fn grow(&self, stretch: &mut Stretch, left: View, right: View) -> (bool, usize) {
         let ends = stretch.left.end == left.order.places.len();
         let others_end = stretch.right.end == right.order.places.len();
@@ -277,8 +263,6 @@ impl<'a> Writer<'a> {
         (false, more)
     }
 
-    /// Counts the places after a range, up to the end of its segment, that the other source has
-    /// nothing else for.
     fn free(&self, view: View, range: &Range<usize>, other: u32) -> usize {
         let nodes = self.clusters.nodes;
         let slot = nodes.catalog.get(other).slot();
@@ -292,7 +276,6 @@ impl<'a> Writer<'a> {
             .count()
     }
 
-    /// Writes the segments or whole entries that have the same units.
     fn segments(&mut self, left: View, right: View, shared: &Shared) {
         let segments = left.order.segments.iter().enumerate();
         for (index, segment) in segments.filter(|(_, segment)| !segment.extra) {
@@ -340,7 +323,6 @@ impl View<'_> {
         }
     }
 
-    /// Whether the only segment besides extras stands for the entry as a whole.
     fn regular(&self) -> bool {
         let segments = self.order.segments.iter();
         segments.filter(|segment| !segment.extra).count() == 1

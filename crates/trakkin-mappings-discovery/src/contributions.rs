@@ -17,31 +17,23 @@ use crate::{
     statement::owned,
 };
 
-/// How much work checking one statement against the contributions around it may take.
 const RESOLUTION_LIMIT: usize = 200_000;
 
-/// What people decided. Everything that is found has to fit around it.
 #[derive(Default)]
 pub(crate) struct Contributions {
     meanings: Vec<Meaning>,
-    /// The meanings that each entry is part of.
     entries: BTreeMap<NativeRef, BTreeSet<usize>>,
-    /// The contributions that are written anew because their units moved.
     pub followed: BTreeMap<Digest, Record>,
 }
 
-/// What the contributions say about single entries and units.
 #[derive(Default)]
 pub(crate) struct Decisions {
     pub same: Vec<[Node; 2]>,
-    /// The smaller one comes first.
     different: HashSet<[Node; 2]>,
-    /// All that a node is on another service, which can be nothing.
     settled: HashMap<(Node, Slot), Vec<Node>>,
     stated: HashSet<[Address; 2]>,
 }
 
-/// A place in one order of one list of an entry.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Address {
     pub entry: u32,
@@ -88,7 +80,6 @@ impl Contributions {
         contributions
     }
 
-    /// Every two entries that people mapped to each other.
     pub fn candidates(&self, catalog: &Catalog) -> Vec<Candidate> {
         let mapped = self.meanings.iter();
         mapped
@@ -107,7 +98,6 @@ impl Contributions {
             .collect()
     }
 
-    /// Works out which entries and units people meant.
     pub fn decisions(&self, nodes: &Nodes) -> Decisions {
         let mut decisions = Decisions::default();
         for meaning in &self.meanings {
@@ -134,7 +124,6 @@ impl Contributions {
         decisions
     }
 
-    /// Whether a statement says something new that no contribution speaks against.
     pub fn allow(&self, record: &Record) -> bool {
         let selections = record.statement().selections();
         let mut roots = selections.map(|selection| &selection.root);
@@ -144,8 +133,6 @@ impl Contributions {
         evaluate(record, &mut Default::default()).is_ok_and(|meaning| self.fits(meaning))
     }
 
-    /// Follows the contributions around a statement and checks that all of them can be true
-    /// together.
     fn fits(&self, candidate: Meaning) -> bool {
         let mut pending = roots(&candidate).collect::<BTreeSet<_>>();
         let mut visited = BTreeSet::new();
@@ -177,7 +164,6 @@ impl Contributions {
 }
 
 impl Decisions {
-    /// Whether two nodes can't be the same, because people said so or mapped them to others.
     pub fn apart(&self, nodes: &Nodes, one: Node, other: Node) -> bool {
         let elsewhere = |a: Node, b: Node| {
             let known = self.settled.get(&(a, nodes.slot(b)));
@@ -193,12 +179,10 @@ impl Decisions {
             })
     }
 
-    /// Whether a contribution already maps two places to each other.
     pub fn states(&self, one: Address, other: Address) -> bool {
         self.stated.contains(&[one, other])
     }
 
-    /// Notes that people decided what these units are on another service.
     fn settle(&mut self, nodes: &Nodes, units: &[Interval], others: &[Interval]) {
         for unit in units.iter().flat_map(|interval| numbered(nodes, interval)) {
             let entries = others.iter().map(|interval| interval.domain.root());
@@ -245,7 +229,7 @@ fn pairs(nodes: &Nodes, fragment: &Fragment) -> Vec<[Numbered; 2]> {
         .collect()
 }
 
-/// Everything in an interval by its number. An entry as a whole is number zero of its own.
+// Position zero represents the whole entry.
 fn numbered(nodes: &Nodes, interval: &Interval) -> Vec<Numbered> {
     let Some(entry) = find(nodes.catalog, interval.domain.root()) else {
         return Vec::new();

@@ -24,27 +24,22 @@ use crate::{
 const BATCH: usize = 8;
 const SHORTEST_TITLE: usize = 4;
 
-/// A title that this many lists use, such as "Pilot", is common.
 const COMMON_TITLE: u32 = 20;
 
-/// The units of one entry, such as its episodes, in every order the source keeps.
 pub(crate) struct List {
     pub target: Identifier,
-    /// The target that counts whole segments, such as seasons.
     pub coarse: Option<Identifier>,
     pub units: Vec<Unit>,
-    /// The first order is the one that is compared. The others follow from it.
+    // Compare the first order only. The other orders refer to the same units.
     pub orders: Vec<Order>,
-    /// The source only counts what is out so far, so the end is unknown.
+    // Some sources only count released units, so the last listed unit need not be the end.
     pub open: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct Unit {
     pub day: Option<i32>,
-    /// The titles that no other unit of the list resembles.
     pub titles: Vec<TitleKey>,
-    /// The number in a title that says nothing else.
     pub counter: Option<i64>,
 }
 
@@ -54,7 +49,6 @@ pub(crate) struct Order {
     pub places: Vec<Place>,
 }
 
-/// A part of a list with its own numbering, such as a season.
 pub(crate) struct Segment {
     pub at: Coordinates,
     pub extra: bool,
@@ -67,11 +61,9 @@ pub(crate) struct Place {
     pub unit: u32,
 }
 
-/// The lists of the entries that have something to be compared with.
 #[derive(Default)]
 pub(crate) struct Lists {
     entries: HashMap<u32, Vec<List>>,
-    /// Titles that say where a unit is, but not which work it belongs to.
     pub common: HashSet<TitleKey>,
 }
 
@@ -174,7 +166,6 @@ impl List {
         list
     }
 
-    /// How many units are part of the work itself rather than extras.
     pub fn regular(&self) -> usize {
         let segments = self.orders.first().map_or(&[][..], |order| &order.segments);
         segments
@@ -184,7 +175,6 @@ impl List {
             .sum()
     }
 
-    /// Adds units that are announced but not listed yet.
     pub fn extend(&mut self, length: usize) {
         while self.units.len() < length {
             if self.orders.is_empty() {
@@ -206,7 +196,6 @@ impl List {
         }
     }
 
-    /// What the entry says about itself also describes its first and last unit.
     fn fill(&mut self, entry: &Entry) {
         if let Some(unit) = self.units.first_mut() {
             unit.day = unit.day.or(entry.first);
@@ -226,8 +215,6 @@ impl List {
 }
 
 impl Segment {
-    /// Whether two services give a segment the same name, apart from the order it is in. Lists
-    /// without segments are all named the same.
     pub fn named_like(&self, other: &Self) -> bool {
         let shared = |a: &Self, b: &Self| {
             a.at.iter()
@@ -250,13 +237,11 @@ impl Order {
             .partition_point(|segment| segment.places.end <= at)
     }
 
-    /// Whether a place has the number after the place before it.
     pub fn follows(&self, at: usize) -> bool {
         at > self.segment(at).places.start
             && self.places[at - 1].number + 1 == self.places[at].number
     }
 
-    /// Adds the next place unless its number is already taken.
     fn push(&mut self, at: Coordinates, descriptor: &TargetDescriptor, place: Place) -> bool {
         let end = self.places.len();
         match self.segments.last_mut().filter(|last| last.at == at) {
@@ -290,7 +275,6 @@ fn descriptor(entry: &Entry, target: &Identifier) -> TargetDescriptor {
     selector(&entry.reference, target.as_str()).expect("an indexed target is described")
 }
 
-/// Finds the target that numbers the segments, such as season for episode.
 fn coarse(entry: &Entry, fine: &TargetDescriptor) -> Option<Identifier> {
     let segments = |descriptor: &TargetDescriptor| {
         descriptor
@@ -364,7 +348,6 @@ fn pattern(title: &str) -> String {
         .collect()
 }
 
-/// Scripts without letters say as much in two characters as others do in four.
 fn telling(pattern: &str) -> bool {
     let length = pattern.chars().count();
     length >= SHORTEST_TITLE || (length >= 2 && !pattern.contains(|c: char| c < '\u{2e80}'))

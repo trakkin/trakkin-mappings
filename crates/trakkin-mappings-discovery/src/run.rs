@@ -25,7 +25,6 @@ const BULK_LIMITS: PatchLimits = PatchLimits {
 
 type Push<'a> = dyn Fn(Commit, Commit) -> BoxFuture<'a, Result<()>> + Sync + 'a;
 
-/// Reports progress. Fails when the run was cancelled.
 pub(crate) type Step<'a> = dyn Fn(Progress) -> Result<()> + Sync + 'a;
 
 pub(crate) type Notify = Arc<dyn Fn(Progress) + Send + Sync>;
@@ -39,7 +38,6 @@ pub enum Sink<'a> {
 
 #[derive(Clone)]
 pub struct Options {
-    /// The patch that a person reviewed because the run looked unusual.
     pub approval: Option<Digest>,
     pub connections: NonZeroUsize,
     pub job: Option<JobControl>,
@@ -53,9 +51,7 @@ pub struct JobControl {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Progress {
-    /// How many entries were read so far.
     Reading(usize),
-    /// For how many entries the units were read, and how many need it.
     Listing(usize, usize),
     Comparing(usize),
     Writing(usize),
@@ -101,7 +97,6 @@ impl fmt::Display for Progress {
     }
 }
 
-/// Works out all mappings anew and publishes the difference to the last run.
 pub async fn run(
     pool: &PgPool,
     url: &str,
@@ -202,7 +197,6 @@ async fn lock_publication(pool: &PgPool) -> Result<PgConnection> {
     Ok(conn)
 }
 
-/// Reads the sources and works out all mappings, unless a source changes in the meantime.
 pub(crate) async fn find(
     pool: &PgPool,
     conn: &mut PgConnection,

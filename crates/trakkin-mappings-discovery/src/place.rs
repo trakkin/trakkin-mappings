@@ -8,16 +8,12 @@ use crate::{
     lists::{List, Segment, Unit},
 };
 
-/// How many shifts the units of one segment may suggest.
 const SUGGESTIONS: usize = 7;
 const SHIFTS: usize = 64;
 
-/// How much better a new shift has to be before the path changes to it.
 const CHANGE: f32 = 2.5;
-/// Running on from the end of one segment into the next is hardly a change.
 const CONTINUE: f32 = 0.3;
 
-/// How much the same numbers in the segment of the same name are ahead to begin with.
 const USUAL: f32 = 2.0;
 
 const SKIPPED: f32 = -0.05;
@@ -25,29 +21,23 @@ const ABSENT: f32 = -1.5;
 const TITLE: f32 = 3.0;
 const DATE: f32 = 1.0;
 const COUNTER: f32 = 0.7;
-/// Anything lower speaks against a place.
 const AGAINST: f32 = -0.5;
 
-/// Two dates of the same release can differ by a day between time zones.
+// The same release can fall on different days across time zones.
 const SAME_RELEASE: i32 = 1;
 
-/// How many days there are between the units of a list that has a new one every week.
 const WEEKLY: i32 = 8;
 
-/// Services can list a whole season a week or more apart, which looks like a shift by dates.
+// Release dates can differ by weeks across services, mimicking a numbering shift.
 const LATE_LISTING: i32 = 21;
 
-/// Where the units of one list are in another.
 #[derive(Default)]
 pub(crate) struct Placement {
     pub links: Vec<Link>,
     pub titles: Tally,
     pub dates: Tally,
-    /// Units that aren't where the rest of the run says they should be.
     pub absent: usize,
-    /// How well a run fills the segments it is in.
     pub fit: f32,
-    /// How well the first and last date of a run agree with its place.
     pub span: f32,
 }
 
@@ -55,9 +45,8 @@ pub(crate) struct Placement {
 pub(crate) struct Link {
     pub left: u32,
     pub right: u32,
-    /// How well the two units agree.
     pub agreement: f32,
-    /// How much worse the next best place for this part of the list is.
+    // Margin over the next best placement.
     pub lead: f32,
 }
 
@@ -67,7 +56,7 @@ pub(crate) struct Tally {
     pub different: usize,
 }
 
-/// A segment of the right list, and what to add to a left number to find it there.
+// Add the offset to the left unit number to find its counterpart in the right segment.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Shift {
     segment: usize,
@@ -77,11 +66,9 @@ struct Shift {
 struct Placer<'a> {
     left: Listing<'a>,
     right: Listing<'a>,
-    /// The left list is a run that is part of the right one.
     part: bool,
     open: bool,
     common: &'a HashSet<TitleKey>,
-    /// The right segment with the same name as each left one.
     homes: Vec<Option<usize>>,
 }
 
@@ -90,20 +77,17 @@ struct Listing<'a> {
     units: Vec<&'a Unit>,
     numbers: Vec<i64>,
     titles: HashMap<TitleKey, usize>,
-    /// Where each counter of a segment is, unless several of its units have it.
+    // A repeated counter is ambiguous.
     counters: HashMap<(usize, i64), Option<usize>>,
     days: HashMap<i32, Vec<usize>>,
 }
 
-/// Consecutive left places that share a shift.
 struct Piece {
     places: Range<usize>,
     shift: Shift,
     lead: f32,
 }
 
-/// Compares the first order of two lists that have units. A run can be anywhere in a list that it
-/// is only a part of. Otherwise, the same number in the segment of the same name comes first.
 pub(crate) fn place(
     left: &List,
     right: &List,
@@ -111,15 +95,17 @@ pub(crate) fn place(
     common: &HashSet<TitleKey>,
 ) -> Placement {
     let (left_segments, right_segments) = (&left.orders[0].segments, &right.orders[0].segments);
+    let match_segments = !part && (left.coarse.is_some() || begin_alike(left, right));
     let placer = Placer {
         homes: left_segments
             .iter()
             .map(|segment| {
-                right_segments.iter().position(|other| {
-                    !part
-                        && segment.named_like(other)
-                        && (left.coarse.is_some() || begin_alike(left, right))
-                })
+                if !match_segments {
+                    return None;
+                }
+                right_segments
+                    .iter()
+                    .position(|other| segment.named_like(other))
             })
             .collect(),
         left: Listing::new(left),
@@ -157,25 +143,21 @@ pub(crate) fn place(
         .collect::<Vec<_>>();
     found.sort_unstable_by_key(|(at, ..)| *at);
     if part {
-        let find = |at: usize| {
-            let index = found.binary_search_by_key(&at, |(at, ..)| *at).ok()?;
-            Some(found[index].1)
-        };
         let last = placer.left.units.len() - 1;
-        let (first, end) = (find(0), find(last));
+        let first = found.first().filter(|(at, ..)| *at == 0).map(|item| item.1);
+        let end = found
+            .last()
+            .filter(|(at, ..)| *at == last)
+            .map(|item| item.1);
         placement.span = first.map_or(0.0, |other| placer.beginning(other))
             + end.map_or(0.0, |other| placer.end(other));
         placement.fit = placer.fit(first, end);
-        placement.absent = placement
-            .absent
-            .max((0..=last).filter(|&at| find(at).is_none()).count());
+        placement.absent = placement.absent.max(placer.left.units.len() - found.len());
     }
     placement.links = found.into_iter().map(|(.., link)| link).collect();
     placement
 }
 
-/// Whether two runs count from the same unit. If one is longer, that can be a prologue at the
-/// start as well as something at the end.
 fn begin_alike(left: &List, right: &List) -> bool {
     let same = |a: Option<&Unit>, b: Option<&Unit>| {
         a.zip(b)
@@ -234,7 +216,6 @@ impl<'a> Listing<'a> {
             .partition_point(|segment| segment.places.end <= at)
     }
 
-    /// Whether a unit and the next one of its segment came out within a week.
     fn weekly(&self, at: usize) -> bool {
         let next = self.units.get(at + 1).and_then(|unit| unit.day);
         let days = self.units[at].day.zip(next);
@@ -274,12 +255,10 @@ impl Placer<'_> {
         }
     }
 
-    /// Splits a segment into pieces that each have one place in the other list.
     fn pieces(&self, segment: &Segment) -> Vec<Piece> {
         let pieces = self.route(segment);
         let home = self.home(segment.places.start);
         let shifted = pieces.iter().any(|piece| Some(piece.shift) != home);
-        // A season that is as long in both lists is in the other from its first unit to its last.
         if !shifted
             && let Some(first) = pieces.first()
             && self.whole(segment, first.shift.segment) == home
@@ -308,7 +287,6 @@ impl Placer<'_> {
             .collect()
     }
 
-    /// Finds the best way through the shifts for one segment.
     fn route(&self, segment: &Segment) -> Vec<Piece> {
         let shifts = self.shifts(segment);
         let places = segment.places.clone();
@@ -355,7 +333,6 @@ impl Placer<'_> {
             {
                 piece.lead = piece.lead.max(before.lead);
             }
-            // What follows a shift that holds has moved along with it.
             let kept = pieces.last().is_some_and(|before| {
                 let same = before.shift.segment == shift.segment;
                 self.prologue(before, &piece)
@@ -370,8 +347,7 @@ impl Placer<'_> {
         pieces
     }
 
-    /// Specials aren't in the same order everywhere, so each one needs evidence of its own or on
-    /// both sides.
+    // Extras can be reordered, so matching the surrounding range alone is insufficient.
     fn supported(&self, piece: Piece) -> Vec<Piece> {
         let Some(piece) = self.trimmed(piece, f32::EPSILON) else {
             return Vec::new();
@@ -389,7 +365,6 @@ impl Placer<'_> {
             .collect()
     }
 
-    /// Starts and ends a piece with units that have enough evidence.
     fn trimmed(&self, piece: Piece, least: f32) -> Option<Piece> {
         let mut places = piece.places.clone();
         let enough = |at: &usize| self.evidence(*at, piece.shift) >= least;
@@ -442,7 +417,6 @@ impl Placer<'_> {
         path
     }
 
-    /// Whether a list runs from the end of one segment into the start of the next at this place.
     fn continues(&self, at: usize, before: Shift, after: Shift) -> bool {
         after.segment == before.segment + 1
             && at > 0
@@ -451,9 +425,6 @@ impl Placer<'_> {
             && self.target(at, after) == Some(self.right.segments[after.segment].places.start)
     }
 
-    /// Whether the first piece is a prologue listed elsewhere, and the second all of a segment. If
-    /// the prologue is an extra from before, a run can also be the first part of one, up to the
-    /// same date.
     fn prologue(&self, before: &Piece, piece: &Piece) -> bool {
         let all = &self.right.segments[piece.shift.segment].places;
         let last = piece.places.end - 1;
@@ -512,7 +483,6 @@ impl Placer<'_> {
         shifts.into_iter().take(SHIFTS).collect()
     }
 
-    /// The place in every segment where a run that starts there would be.
     fn beginnings(&self, start: usize) -> impl Iterator<Item = Shift> {
         self.right
             .segments
@@ -539,14 +509,12 @@ impl Placer<'_> {
         found
     }
 
-    /// The segment of the same name, from its first unit if it has as many.
     fn home(&self, at: usize) -> Option<Shift> {
         let segment = self.homes[self.left.segment(at)]?;
         let own = &self.left.segments[self.left.segment(at)];
         self.whole(own, segment).or(Some(Shift { segment, by: 0 }))
     }
 
-    /// The shift between two segments of the same length.
     fn whole(&self, own: &Segment, segment: usize) -> Option<Shift> {
         let other = &self.right.segments[segment];
         let first = self.between(own.places.start, other.places.start);
@@ -554,7 +522,6 @@ impl Placer<'_> {
         (own.places.len() == other.places.len() && first == last && !other.extra).then_some(first)
     }
 
-    /// Where a segment is in this one if nothing speaks for another place.
     fn usual(&self, segment: &Segment, other: usize) -> Option<Shift> {
         if self.part {
             let other = &self.right.segments[other];
@@ -565,8 +532,7 @@ impl Placer<'_> {
         }
     }
 
-    /// Doubts a shift within a segment that only dates speak for. If the usual place fits as well,
-    /// the units go there or nowhere.
+    // Avoid shifting a segment on dates alone if the usual numbering fits.
     fn settle(&self, segment: &Segment, mut piece: Piece) -> Option<Piece> {
         let Some(usual) = self
             .usual(segment, piece.shift.segment)
@@ -629,7 +595,6 @@ impl Placer<'_> {
         score
     }
 
-    /// What the titles, dates and counters of two units say.
     fn evidence(&self, at: usize, shift: Shift) -> f32 {
         let Some(other) = self.target(at, shift) else {
             return ABSENT;
@@ -716,9 +681,6 @@ impl Placer<'_> {
         }
     }
 
-    /// A run that fills whole segments is more likely to belong there. One unit always does if the
-    /// segment has no more either. But anything that comes out while a segment does has the date of
-    /// one of its units.
     fn fit(&self, first: Option<usize>, last: Option<usize>) -> f32 {
         let segment = |at: usize| &self.right.segments[self.right.segment(at)];
         if first.or(last).is_some_and(|at| segment(at).extra) {

@@ -38,7 +38,6 @@ pub async fn history(pool: &PgPool, limit: u32) -> Result<Vec<RunSummary>> {
     .await?)
 }
 
-/// How large the sources were when mappings were last published.
 pub(crate) async fn previous(conn: &mut PgConnection) -> Result<BTreeMap<String, Size>> {
     let sources: Option<Json<BTreeMap<String, Size>>> = sqlx::query_scalar(
         "SELECT report -> 'sources' AS sources

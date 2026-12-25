@@ -9,8 +9,6 @@ use trakkin_mappings_source::projection::capitalized;
 const IDENTIFIER: &str = "identifier";
 const THROUGH: &str = "through";
 
-/// Puts what speaks for a statement in front of it. Two entries that were never compared with each
-/// other were found through other services.
 pub(crate) fn discovered<'a>(
     evidence: impl Iterator<Item = &'static str>,
     through: impl Iterator<Item = &'a str>,
@@ -28,7 +26,6 @@ pub(crate) fn discovered<'a>(
     format!("{annotation}\n{statement}\n")
 }
 
-/// Writes a segment of an entry or numbers in it.
 pub(crate) fn selection(
     root: &NativeRef,
     target: &Identifier,
@@ -43,7 +40,6 @@ pub(crate) fn selection(
     format!("{} :: {target}({at})", quote(root))
 }
 
-/// Writes the numbers from the first to the last, or all from the first on.
 pub(crate) fn numbers(first: i64, last: Option<i64>) -> String {
     match last {
         Some(last) if last == first => first.to_string(),
@@ -56,7 +52,6 @@ pub(crate) fn quote(value: impl ToString) -> String {
     serde_json::to_string(&value.to_string()).expect("a string is valid JSON")
 }
 
-/// Says in words what speaks for a statement.
 pub fn evidence(record: &Record) -> Vec<String> {
     let mut words = record
         .metadata()
@@ -78,7 +73,6 @@ pub fn evidence(record: &Record) -> Vec<String> {
     evidence
 }
 
-/// Whether discovery wrote a record. All others are contributions.
 pub(crate) fn owned(record: &Record) -> bool {
     record.statement().operator.relation == Relation::Eq
         && record.statement().operator.polarity == Polarity::Assert
