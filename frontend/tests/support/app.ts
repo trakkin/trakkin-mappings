@@ -30,3 +30,8 @@ export async function signOut(page: Page) {
 export function results(page: Page) {
   return page.getByRole("link", { name: /^Inspect / });
 }
+
+export function inspector(page: Page, title: string) {
+  const name = { name: title, exact: true };
+  return page.getByRole("complementary", name).or(page.getByRole("dialog", name));
+}

@@ -1,4 +1,4 @@
-import { expect, results, test } from "#tests/support/app.ts";
+import { expect, inspector, results, test } from "#tests/support/app.ts";
 
 test("keyboard search brings the active filter into view on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
@@ -29,16 +29,15 @@ test("search finds entries by any of their titles, not by the titles of their ep
   await expect(page.getByRole("link", { name: "Inspect Harbor Lights", exact: true })).toHaveCount(0);
 });
 
-test("a mapping opens from its entry and leads back to it", async ({ page, isMobile }) => {
+test("a mapping opens from its entry and leads back to it", async ({ page }) => {
   await page.goto("./?q=harbor+lights&source=example.tv-tracker");
   await page.getByRole("link", { name: "Inspect Harbor Lights", exact: true }).click();
-  const role = isMobile ? "dialog" : "complementary";
-  const entry = page.getByRole(role, { name: "Catalog entry" });
+  const entry = inspector(page, "Catalog entry");
   await expect(entry.getByRole("button", { name: "Previous" })).toBeDisabled();
   await expect(entry.getByRole("heading", { name: /^Anime Tracker/ })).toBeVisible();
   await expect(entry.getByRole("link", { name: "New mapping" })).toBeVisible();
   await entry.getByRole("link", { name: /Third Watch/ }).click();
-  const mapping = page.getByRole(role, { name: "Mapping" });
+  const mapping = inspector(page, "Mapping");
   await expect(mapping.getByRole("button", { name: "Copy record" })).toBeVisible();
   await expect(mapping).toContainText("example.tv-tracker://");
   await expect(mapping).toContainText("example.anime-tracker://");

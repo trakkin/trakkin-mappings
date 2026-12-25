@@ -1,4 +1,4 @@
-import { expect, results, signIn, test } from "#tests/support/app.ts";
+import { expect, inspector, results, signIn, test } from "#tests/support/app.ts";
 
 const harborLights = "./entry?reference=example.tv-tracker%3A%2F%2Fseries%2F20000001";
 
@@ -10,7 +10,7 @@ test("an entry opens level by level and leads back to the search", async ({ page
   await expect(results(page)).toHaveCount(2);
   await page.getByRole("link", { name: "Open Disc 2" }).click();
   await results(page).first().click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Episode" });
+  const details = inspector(page, "Episode");
   await expect(details.getByRole("heading", { name: /^TV Tracker/ })).toBeVisible();
   await page.keyboard.press("Escape");
   const trail = page.getByRole("navigation", { name: "Catalog hierarchy" });

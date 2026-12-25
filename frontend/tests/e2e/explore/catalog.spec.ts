@@ -1,4 +1,4 @@
-import { expect, results, test } from "#tests/support/app.ts";
+import { expect, inspector, results, test } from "#tests/support/app.ts";
 
 test("an entry opens from a filtered list and closes without losing the search", async ({ page, isMobile }) => {
   await page.goto("./");
@@ -29,7 +29,7 @@ test("an entry opens from a filtered list and closes without losing the search",
   await expect(trigger).toBeInViewport({ ratio: 1 });
   const workspace = page.getByRole("main");
   await trigger.click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Catalog entry" });
+  const details = inspector(page, "Catalog entry");
   await expect(details).toContainText(`${count - 1} / ${count}`);
   await expect(details).toContainText("example.tv-tracker://");
   await expect(details.getByRole("button", { name: /Copy reference/ })).toBeVisible();

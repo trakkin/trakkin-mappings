@@ -1,9 +1,9 @@
-import { expect, results, signIn, signOut, test } from "#tests/support/app.ts";
+import { expect, inspector, results, signIn, signOut, test } from "#tests/support/app.ts";
 
-test("anonymous visitors browse contributions and sign in when they act", async ({ page, isMobile }) => {
+test("anonymous visitors browse contributions and sign in when they act", async ({ page }) => {
   await page.goto("./contribute");
   await results(page).first().click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review suggestion" });
+  const details = inspector(page, "Review suggestion");
   const prompt = page.getByRole("alertdialog", { name: "Sign in to contribute" });
   await details.getByRole("button", { name: /^Accept/ }).click();
   await prompt.getByRole("button", { name: "Cancel" }).click();

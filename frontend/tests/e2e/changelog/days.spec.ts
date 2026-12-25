@@ -1,6 +1,6 @@
-import { expect, test } from "#tests/support/app.ts";
+import { expect, inspector, test } from "#tests/support/app.ts";
 
-test("a day opens its changed mappings and their details", async ({ page, isMobile }) => {
+test("a day opens its changed mappings and their details", async ({ page }) => {
   await page.goto("./changelog");
   const yesterday = page.getByRole("region", { name: /^Yesterday/ });
   const toggle = yesterday.getByRole("button", { name: /^Yesterday/ });
@@ -13,7 +13,7 @@ test("a day opens its changed mappings and their details", async ({ page, isMobi
   await yesterday.getByRole("button", { name: /updated$/ }).click();
   await expect(yesterday.getByRole("listitem")).toHaveCount(2);
   await yesterday.getByRole("listitem").first().getByRole("link").click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Mapping" });
+  const details = inspector(page, "Mapping");
   await expect(details).toContainText("1 / 2");
   await expect(details).toContainText(/\+\s*example.tv-tracker:\/\/series\/3 :: episode\(episode=1\.\.24\)/);
   await expect(details).toContainText(/\u2212\s*example.tv-tracker:\/\/series\/3 :: episode\(episode=1\.\.12\)/);
@@ -28,7 +28,7 @@ test("a day opens its changed mappings and their details", async ({ page, isMobi
   await expect(yesterday.getByRole("listitem")).toHaveCount(0);
 });
 
-test("a large day is read page by page and by source", async ({ page, isMobile }) => {
+test("a large day is read page by page and by source", async ({ page }) => {
   await page.goto("./changelog");
   const day = page.getByRole("region", { name: /2025/ });
   await day.getByRole("button", { name: /new$/ }).click();
@@ -37,7 +37,7 @@ test("a large day is read page by page and by source", async ({ page, isMobile }
   const first = await day.getByRole("listitem").first().textContent();
   const size = await day.getByRole("listitem").count();
   await day.getByRole("listitem").last().getByRole("link").click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Mapping" });
+  const details = inspector(page, "Mapping");
   await expect(details).toContainText("What changed");
   await page.keyboard.press("j");
   await expect(page).toHaveURL(new RegExp(`item=${size}$`));
@@ -60,7 +60,7 @@ test("a source that has not finished is named on its day", async ({ page }) => {
   await expect(day.getByRole("definition").first()).toHaveText(/\+17\s*~64\s*Incomplete/);
 });
 
-test("a date opens the days up to it and links keep that page", async ({ page, isMobile }) => {
+test("a date opens the days up to it and links keep that page", async ({ page }) => {
   await page.goto("./changelog");
   const days = page.getByRole("main").getByRole("region");
   const dates = page.getByRole("navigation", { name: "Changelog dates" });
@@ -72,7 +72,7 @@ test("a date opens the days up to it and links keep that page", async ({ page, i
   await expect(days).toHaveCount(1);
   await days.getByRole("button", { name: /new$/ }).click();
   await days.getByRole("listitem").first().getByRole("link").click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Mapping" });
+  const details = inspector(page, "Mapping");
   await expect(details).toContainText("What changed");
   await page.reload();
   await expect(details).toContainText("What changed");

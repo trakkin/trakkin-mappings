@@ -1,9 +1,9 @@
-import { expect, results, signIn, test } from "#tests/support/app.ts";
+import { expect, inspector, results, signIn, test } from "#tests/support/app.ts";
 
-test("suggestions can be marked as not equivalent without dismissing the match", async ({ page, isMobile }) => {
+test("suggestions can be marked as not equivalent without dismissing the match", async ({ page }) => {
   await signIn(page);
   await results(page).first().click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review suggestion" });
+  const details = inspector(page, "Review suggestion");
   await details.getByRole("link", { name: "Mark as not equivalent" }).first().click();
   const editor = page.getByRole("dialog", { name: "New mapping" });
   await editor.getByRole("tab", { name: "DSL" }).click();
@@ -29,7 +29,7 @@ test("a comparison only highlights values that really differ", async ({ page }) 
   await expect(table.getByRole("cell", { name: /differs/i })).toHaveText([/2025/]);
 });
 
-test("outdated suggestions explain why they can only be dismissed", async ({ page, isMobile }) => {
+test("outdated suggestions explain why they can only be dismissed", async ({ page }) => {
   await page.route("**/api/suggestions?*", async (route) => {
     const list = await (await route.fetch()).json();
     for (const pair of list.pairs) pair.current = false;
@@ -37,13 +37,13 @@ test("outdated suggestions explain why they can only be dismissed", async ({ pag
   });
   await page.goto("./contribute");
   await results(page).first().click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review suggestion" });
+  const details = inspector(page, "Review suggestion");
   await expect(details.getByText(/This suggestion is out of date/)).toBeVisible();
   await expect(details.getByRole("button", { name: "Dismiss" })).toBeVisible();
   await expect(details.getByRole("button", { name: /^Accept/ })).toHaveCount(0);
 });
 
-test("an entry without a mapping can be mapped to a search result", async ({ page, isMobile }) => {
+test("an entry without a mapping can be mapped to a search result", async ({ page }) => {
   await signIn(page);
   await page.goto("./contribute/not-mapped");
   await page.getByRole("combobox", { name: "Source", exact: true }).click();
@@ -55,7 +55,7 @@ test("an entry without a mapping can be mapped to a search result", async ({ pag
   await input.fill("the cartographers");
   await input.press("Enter");
   await page.getByRole("link", { name: "Inspect The Cartographers", exact: true }).click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review entry" });
+  const details = inspector(page, "Review entry");
   await expect(details.getByRole("heading", { name: "Find it at Anime Tracker" })).toBeVisible();
   await details.getByRole("link", { name: "Map to The Cartographers", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "New mapping" });
@@ -87,11 +87,11 @@ test("suggestion selections survive paging and clear with the search", async ({ 
   await expect(page.getByRole("button", { name: "Accept", exact: true })).toHaveCount(0);
 });
 
-test("positions left over on both sides can be mapped to each other", async ({ page, isMobile }) => {
+test("positions left over on both sides can be mapped to each other", async ({ page }) => {
   await signIn(page);
   await page.goto("./contribute/partly-mapped");
   await page.getByRole("link", { name: /^Inspect Harbor Lights: Third Watch/ }).click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Partly mapped" });
+  const details = inspector(page, "Partly mapped");
   const compose = details.getByRole("button", { name: "New mapping" });
   await details.getByRole("button", { name: "Episode 9", exact: true }).click();
   await expect(compose).toBeDisabled();
@@ -106,12 +106,12 @@ test("positions left over on both sides can be mapped to each other", async ({ p
   );
 });
 
-test("a dismissed pair leaves the partly mapped entries", async ({ page, isMobile }) => {
+test("a dismissed pair leaves the partly mapped entries", async ({ page }) => {
   await signIn(page);
   await page.goto("./contribute/partly-mapped");
   const pair = page.getByRole("link", { name: /^Inspect Morning Bell/ });
   await pair.click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Partly mapped" });
+  const details = inspector(page, "Partly mapped");
   await details.getByRole("button", { name: "Dismiss" }).click();
   await expect(details).toHaveCount(0);
   await expect(results(page).first()).toBeVisible();

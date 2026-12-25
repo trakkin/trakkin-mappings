@@ -1,4 +1,4 @@
-import { expect, results, signIn, test } from "#tests/support/app.ts";
+import { expect, inspector, results, signIn, test } from "#tests/support/app.ts";
 
 test("a suggestion can be edited, submitted, revised and withdrawn", async ({ page }) => {
   await signIn(page);
@@ -61,7 +61,7 @@ test("a suggestion can be edited, submitted, revised and withdrawn", async ({ pa
 test("accepting advances the queue and changes can be discarded one by one", async ({ page, isMobile }) => {
   await signIn(page);
   await results(page).first().click();
-  const details = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Review suggestion" });
+  const details = inspector(page, "Review suggestion");
   await expect(details.getByRole("table", { name: "Comparison" })).toBeVisible();
   const accepted = page.url();
   await details.getByRole("button", { name: "Accept", exact: true }).click();
@@ -71,7 +71,7 @@ test("accepting advances the queue and changes can be discarded one by one", asy
   if (isMobile) await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole(isMobile ? "menuitem" : "link", { name: "Changes 2", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Changes", exact: true })).toBeVisible();
-  const change = page.getByRole(isMobile ? "dialog" : "complementary", { name: "Change" });
+  const change = inspector(page, "Change");
   await expect(results(page)).toHaveCount(2);
   await results(page).first().click();
   await expect(change).toContainText("1 / 2");
