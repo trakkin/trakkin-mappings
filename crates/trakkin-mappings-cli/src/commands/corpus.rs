@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use trakkin_mappings_changelog::{Changelog, History};
+use trakkin_mappings_changelog::Changelog;
 use trakkin_mappings_corpus::{Commit, Corpus, Edit, Location, Patch, Snapshot, cache_directory};
 use trakkin_mappings_index::{Error, Index, Projection};
 use trakkin_mappings_language::Digest;
@@ -392,12 +392,10 @@ pub(super) fn index(
     let (status, retired) = runtime.block_on(index.refresh(&mut corpus, projection))?;
     if let Some(revision) = &status.visible {
         progress.set("Updating changelog");
-        let history = History::open(&corpus.location())?;
-        if let Err(error) = runtime.block_on(changelog.record_mappings(&history, revision)) {
+        let location = corpus.location();
+        if let Err(error) = runtime.block_on(changelog.record_mappings(&location, revision)) {
             eprintln!("Could not update the changelog: {error:#}");
         }
-        progress.set("Counting coverage");
-        runtime.block_on(index.count_coverage())?;
     }
     Ok(json!({
         "corpus": status.location.to_string(),

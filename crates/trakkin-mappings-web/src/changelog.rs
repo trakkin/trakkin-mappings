@@ -348,8 +348,7 @@ mod tests {
                 let mut app = App::new(pool, url.into(), PublicUrl::default(), None);
                 let location =
                     Location::new(repository.root().to_str().unwrap(), "main").unwrap();
-                let history = History::open(&location).unwrap();
-                app.history = Some(history.clone());
+                app.history = Some(History::open(&location).unwrap());
                 let app = WebState::new(app);
                 let days = async || {
                     let query = Query(DaysQuery { date: None });
@@ -381,7 +380,7 @@ mod tests {
                 };
 
                 assert_eq!(days().await["days"], json!([]));
-                app.changelog.record_mappings(&history, &head).await.unwrap();
+                app.changelog.record_mappings(&location, &head).await.unwrap();
                 let listed = days().await;
                 assert_eq!(listed["earlier"], Value::Null);
                 let day = &listed["days"][0]["day"];
@@ -401,7 +400,7 @@ mod tests {
                     ),
                 );
                 let head = commit("2026-12-23T12:00:00Z");
-                app.changelog.record_mappings(&history, &head).await.unwrap();
+                app.changelog.record_mappings(&location, &head).await.unwrap();
                 let listed = days().await;
                 assert_eq!(listed["days"].as_array().unwrap().len(), 2);
                 let day = &listed["days"][0]["day"];

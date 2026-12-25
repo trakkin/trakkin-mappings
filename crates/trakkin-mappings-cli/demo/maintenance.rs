@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use sqlx::PgPool;
 use tokio::runtime::Handle;
 use trakkin_fixtures::{Universe, corpus};
-use trakkin_mappings_changelog::{Changelog, History};
+use trakkin_mappings_changelog::Changelog;
 use trakkin_mappings_cli::worker::Progress;
 use trakkin_mappings_corpus::Corpus;
 use trakkin_mappings_discovery::{self as discovery, RuleSet, Sink};
@@ -34,8 +34,7 @@ impl Catalog {
                 self.sync(source, progress)?;
                 Handle::current().block_on(async {
                     let pool = PgPool::connect(&self.url).await?;
-                    self.record(&pool, source).await?;
-                    Ok(Index::new(pool).count_coverage().await?)
+                    self.record(&pool, source).await
                 })
             }
             Job::Index => {
@@ -88,7 +87,7 @@ impl Catalog {
                 changelog.record_entries(definition, true).await?;
             }
         }
-        Ok(())
+        Ok(Index::new(pool.clone()).count_coverage().await?)
     }
 
     pub async fn refresh(
@@ -105,12 +104,10 @@ impl Catalog {
             .await?;
         let (status, _) = index.refresh(checkout, Projection::Delta).await?;
         if let Some(target) = &status.visible {
-            let history = History::open(&checkout.location())?;
             Changelog::new(pool.clone())
-                .record_mappings(&history, target)
+                .record_mappings(&checkout.location(), target)
                 .await?;
         }
-        index.count_coverage().await?;
         progress.set(format!("{} mappings", status.assertion_count));
         Ok(())
     }

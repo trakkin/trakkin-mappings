@@ -1,5 +1,5 @@
 use serde::{Serialize, de::DeserializeOwned};
-use sqlx::{Postgres, QueryBuilder, types::Json};
+use sqlx::{Postgres, QueryBuilder, Transaction, types::Json};
 use trakkin_mappings_language::{Digest, NativeRef};
 use trakkin_mappings_source::storage::search::Search;
 
@@ -130,6 +130,30 @@ impl Index {
             next: (i64::from(end) < total).then_some(end),
         })
     }
+}
+
+/// Removes the pairs of entries whose mappings change, because other positions may be left over.
+pub(crate) async fn forget_changed_pairs(
+    transaction: &mut Transaction<'_, Postgres>,
+    generation: i64,
+    ids: &[String],
+) -> Result<()> {
+    sqlx::query(
+        "WITH changed AS (
+             SELECT DISTINCT reference FROM corpus.native_reference
+             WHERE generation = $1 AND id = ANY($2)
+         )
+
+         DELETE FROM corpus.partly_mapped
+         WHERE
+             left_reference IN (SELECT reference FROM changed)
+             OR right_reference IN (SELECT reference FROM changed)",
+    )
+    .bind(generation)
+    .bind(ids)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 fn native(reference: String) -> Result<NativeRef> {

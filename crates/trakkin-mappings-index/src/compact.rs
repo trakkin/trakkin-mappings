@@ -4,7 +4,7 @@ use sqlx::{Postgres, QueryBuilder, Row, Transaction, types::Json};
 use trakkin_mappings_corpus::{Commit, CompactRevision, Corpus, Evaluated, MetadataEdit};
 use trakkin_mappings_language::{Alignment, Digest, Interval, Meaning, Polarity, contradicts};
 
-use super::{Index, Rebuild, Status, reference_hash};
+use super::{Index, Rebuild, Status, partly_mapped::forget_changed_pairs, reference_hash};
 use crate::{Error, Result};
 
 const STEP_ASSERTIONS: i64 = 2048;
@@ -55,21 +55,6 @@ async fn track_references(
         .bind(chunk)
         .execute(&mut **tx)
         .await?;
-        sqlx::query(
-            "WITH changed AS (
-                 SELECT DISTINCT reference FROM corpus.native_reference
-                 WHERE generation = $1 AND id = ANY($2)
-             )
-
-             DELETE FROM corpus.partly_mapped
-             WHERE
-                 left_reference IN (SELECT reference FROM changed)
-                 OR right_reference IN (SELECT reference FROM changed)",
-        )
-        .bind(generation)
-        .bind(chunk)
-        .execute(&mut **tx)
-        .await?;
     }
     Ok(())
 }
@@ -80,7 +65,8 @@ impl Index {
         corpus: &mut Corpus,
         projection: Projection,
     ) -> Result<(Status, u64)> {
-        let mut visible = self.status().await?.and_then(|status| status.visible);
+        let before = self.status().await?.and_then(|status| status.visible);
+        let mut visible = before.clone();
         let mut staged = self.staged_rebuild().await?;
         let discard = matches!(
             projection,
@@ -116,7 +102,11 @@ impl Index {
             self.publish_compact(corpus, &revision).await?;
         }
         let retired = self.retire().await?;
-        Ok((self.status().await?.ok_or(Error::Unbound)?, retired))
+        let status = self.status().await?.ok_or(Error::Unbound)?;
+        if status.visible != before {
+            self.count_coverage().await?;
+        }
+        Ok((status, retired))
     }
 
     pub async fn publish_compact(&self, corpus: &Corpus, revision: &CompactRevision) -> Result<()> {
@@ -156,6 +146,7 @@ impl Index {
         let changed = revision.changed_ids().expect("compact delta");
         let ids = changed.iter().map(ToString::to_string).collect::<Vec<_>>();
         track_references(tx, pointer.generation, ordinal, &ids).await?;
+        forget_changed_pairs(tx, pointer.generation, &ids).await?;
         self.update_metadata(tx, pointer.generation, &edits.metadata)
             .await?;
         let Json(source_counts) = sqlx::query_scalar("SELECT source_counts FROM corpus.state")
@@ -224,6 +215,7 @@ CREATE TEMP TABLE compact_removed (
         }
         self.flush(tx, pointer.generation, &mut pending).await?;
         track_references(tx, pointer.generation, ordinal, &ids).await?;
+        forget_changed_pairs(tx, pointer.generation, &ids).await?;
         let collision: bool = removed > 0
             && sqlx::query_scalar(
                 r#"

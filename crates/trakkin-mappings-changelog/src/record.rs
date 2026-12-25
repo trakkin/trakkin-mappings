@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use chrono::NaiveDate;
-use trakkin_mappings_corpus::Commit;
+use trakkin_mappings_corpus::{Commit, Location};
 use trakkin_mappings_source::registry::SourceDefinition;
 
 use crate::{Change, Changelog, History};
@@ -18,7 +18,8 @@ struct Shards {
 }
 
 impl Changelog {
-    pub async fn record_mappings(&self, history: &History, target: &Commit) -> Result<()> {
+    pub async fn record_mappings(&self, location: &Location, target: &Commit) -> Result<()> {
+        let history = History::open(location)?;
         let latest: Option<(NaiveDate, Option<String>, String)> =
             sqlx::query_as("SELECT day, base, target FROM changelog.day ORDER BY day DESC LIMIT 1")
                 .fetch_optional(&self.pool)
@@ -40,7 +41,7 @@ impl Changelog {
                 Some((latest, base, _)) if *latest == day => base.clone(),
                 _ => previous,
             };
-            self.record_day(history, day, base.as_deref(), &target)
+            self.record_day(&history, day, base.as_deref(), &target)
                 .await?;
             previous = Some(target);
         }

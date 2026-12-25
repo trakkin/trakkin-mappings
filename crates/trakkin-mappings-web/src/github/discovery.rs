@@ -3,7 +3,6 @@ use std::{path::Path, process::Stdio, time::Duration};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio::process::Command;
-use trakkin_mappings_changelog::History;
 use trakkin_mappings_corpus::{Commit, Corpus, GitRepository, cache_directory};
 use trakkin_mappings_discovery::{Options, Progress, Report, Sink, run};
 use trakkin_mappings_index::Projection;
@@ -56,8 +55,7 @@ impl DiscoveryPublisher {
                 .await
                 .context("Published mappings, but the index refresh failed")?;
             let revision = status.visible.context("Missing indexed revision")?;
-            let history = History::open(&location)?;
-            if let Err(error) = app.changelog.record_mappings(&history, &revision).await {
+            if let Err(error) = app.changelog.record_mappings(&location, &revision).await {
                 eprintln!("Could not update the changelog: {error:#}");
             }
         }

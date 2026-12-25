@@ -106,9 +106,9 @@ fn mapping_changes_are_grouped_by_day_and_linked_titles() -> Result<()> {
                 "#[discovered]\na://3 <=> b://3\n\na://4 <=> b://4\n",
             )],
         )?;
-        let history = History::open(&Location::new(repository.root().to_str().unwrap(), "main")?)?;
-        changelog.record_mappings(&history, &head).await?;
-        changelog.record_mappings(&history, &head).await?;
+        let location = Location::new(repository.root().to_str().unwrap(), "main")?;
+        changelog.record_mappings(&location, &head).await?;
+        changelog.record_mappings(&location, &head).await?;
 
         let newest = changelog.page(None, 1).await?;
         assert_eq!(newest.days[0].day, day(SECOND));
@@ -123,6 +123,7 @@ fn mapping_changes_are_grouped_by_day_and_linked_titles() -> Result<()> {
             assert_eq!((page.later, page.earlier), (Some(day(SECOND)), None));
         }
 
+        let history = History::open(&location)?;
         let page = async |date, change, sources, offset, limit| {
             changelog
                 .mappings(
@@ -179,9 +180,9 @@ fn later_commits_extend_the_day_and_rewritten_history_starts_over() -> Result<()
     with_changelog(async |changelog| {
         let repository = Repository::example();
         let shard = "mappings/a+b/00/1.trk";
-        let history = History::open(&Location::new(repository.root().to_str().unwrap(), "main")?)?;
+        let location = Location::new(repository.root().to_str().unwrap(), "main")?;
         let first = commit(&repository, "2026-12-21T09:00:00Z", &[])?;
-        changelog.record_mappings(&history, &first).await?;
+        changelog.record_mappings(&location, &first).await?;
         assert_eq!(changelog.page(None, 10).await?.days, []);
 
         let next = commit(
@@ -189,13 +190,13 @@ fn later_commits_extend_the_day_and_rewritten_history_starts_over() -> Result<()
             "2026-12-21T10:00:00Z",
             &[(shard, "a://1 <=> b://1\n")],
         )?;
-        changelog.record_mappings(&history, &next).await?;
+        changelog.record_mappings(&location, &next).await?;
         let next = commit(
             &repository,
             "2026-12-20T10:00:00Z",
             &[(shard, "a://2 <=> b://2\n")],
         )?;
-        changelog.record_mappings(&history, &next).await?;
+        changelog.record_mappings(&location, &next).await?;
         let days = changelog.page(None, 10).await?.days;
         assert_eq!(days.len(), 1);
         assert_eq!(days[0].day, day(FIRST));
@@ -207,7 +208,7 @@ fn later_commits_extend_the_day_and_rewritten_history_starts_over() -> Result<()
             "2026-12-23T10:00:00Z",
             &[(shard, "a://3 <=> b://3\n\na://4 <=> b://4\n")],
         )?;
-        changelog.record_mappings(&history, &rewritten).await?;
+        changelog.record_mappings(&location, &rewritten).await?;
         let days = changelog.page(None, 10).await?.days;
         assert_eq!(days.len(), 1);
         assert_eq!(days[0].day, day(SECOND));
