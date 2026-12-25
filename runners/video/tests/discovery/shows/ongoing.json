@@ -1,0 +1,716 @@
+{
+  "about": "AniList and MyAnimeList don't know how many episodes there will be, and the others have announced some.",
+  "records": {
+    "co.anilist": {
+      "media:178868": {
+        "id": 178868,
+        "idMal": 59204,
+        "type": "ANIME",
+        "format": "TV",
+        "status": "RELEASING",
+        "title": {
+          "romaji": "Magic Knight Rayearth (2026)",
+          "english": "Magic Knight Rayearth (2026)",
+          "native": "魔法騎士レイアース (2026)"
+        },
+        "synonyms": ["Magical Knight Rayearth New Project", "เมจิกไนต์ เรย์เอิร์ธ"],
+        "startDate": {
+          "day": 7,
+          "month": 10,
+          "year": 2026
+        },
+        "endDate": {
+          "day": null,
+          "month": null,
+          "year": null
+        },
+        "nextAiringEpisode": {
+          "episode": 11
+        },
+        "airingSchedule": {
+          "nodes": [
+            {
+              "episode": 1,
+              "airingAt": 1791384300
+            },
+            {
+              "episode": 2,
+              "airingAt": 1791989100
+            },
+            {
+              "episode": 3,
+              "airingAt": 1792593900
+            },
+            {
+              "episode": 4,
+              "airingAt": 1793198700
+            },
+            {
+              "episode": 5,
+              "airingAt": 1793803500
+            },
+            {
+              "episode": 6,
+              "airingAt": 1794408300
+            },
+            {
+              "episode": 7,
+              "airingAt": 1795013100
+            },
+            {
+              "episode": 8,
+              "airingAt": 1795617900
+            },
+            {
+              "episode": 9,
+              "airingAt": 1796222700
+            },
+            {
+              "episode": 10,
+              "airingAt": 1796827500
+            },
+            {
+              "episode": 11,
+              "airingAt": 1799246700
+            },
+            {
+              "episode": 12,
+              "airingAt": 1799851500
+            },
+            {
+              "episode": 13,
+              "airingAt": 1800456300
+            },
+            {
+              "episode": 14,
+              "airingAt": 1801061100
+            },
+            {
+              "episode": 15,
+              "airingAt": 1801665900
+            },
+            {
+              "episode": 16,
+              "airingAt": 1802270700
+            },
+            {
+              "episode": 17,
+              "airingAt": 1802875500
+            },
+            {
+              "episode": 18,
+              "airingAt": 1803480300
+            },
+            {
+              "episode": 19,
+              "airingAt": 1804085100
+            },
+            {
+              "episode": 20,
+              "airingAt": 1804689900
+            }
+          ]
+        }
+      }
+    },
+    "com.thetvdb": {
+      "series:452013": {
+        "series": {
+          "id": 452013,
+          "name": "魔法騎士レイアース (2026)",
+          "firstAired": "2026-10-07",
+          "lastAired": "2027-03-17",
+          "status": {
+            "name": "Continuing"
+          },
+          "genres": [
+            {
+              "name": "Animation"
+            },
+            {
+              "name": "Anime"
+            }
+          ],
+          "remoteIds": [
+            {
+              "sourceName": "IMDB",
+              "id": "tt32813343"
+            },
+            {
+              "sourceName": "TheMovieDB.com",
+              "id": "303272"
+            }
+          ],
+          "seasonTypes": [
+            {
+              "id": 1,
+              "type": "official"
+            },
+            {
+              "id": 3,
+              "type": "absolute"
+            }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            {
+              "id": 10651037,
+              "seasonNumber": 1,
+              "number": 1,
+              "name": "異世界より",
+              "aired": "2026-10-07"
+            },
+            {
+              "id": 12023499,
+              "seasonNumber": 1,
+              "number": 2,
+              "name": "伝説の始まり",
+              "aired": "2026-10-14"
+            },
+            {
+              "id": 12023500,
+              "seasonNumber": 1,
+              "number": 3,
+              "name": "運命共同体",
+              "aired": "2026-10-21"
+            },
+            {
+              "id": 12023501,
+              "seasonNumber": 1,
+              "number": 4,
+              "name": "私たちの戦い",
+              "aired": "2026-10-28"
+            },
+            {
+              "id": 12023502,
+              "seasonNumber": 1,
+              "number": 5,
+              "name": "この世で一つの武器",
+              "aired": "2026-11-04"
+            },
+            {
+              "id": 12023503,
+              "seasonNumber": 1,
+              "number": 6,
+              "name": "魔神",
+              "aired": "2026-11-11"
+            },
+            {
+              "id": 12023504,
+              "seasonNumber": 1,
+              "number": 7,
+              "name": "セフィーロより大切なもの",
+              "aired": "2026-11-18"
+            },
+            {
+              "id": 12023505,
+              "seasonNumber": 1,
+              "number": 8,
+              "name": "真の魔法騎士",
+              "aired": "2026-11-25"
+            },
+            {
+              "id": 12023506,
+              "seasonNumber": 1,
+              "number": 9,
+              "name": "叶わぬ望み",
+              "aired": "2026-12-02"
+            },
+            {
+              "id": 12023507,
+              "seasonNumber": 1,
+              "number": 10,
+              "name": "ゆずれない願い",
+              "aired": "2026-12-09"
+            },
+            {
+              "id": 12023508,
+              "seasonNumber": 1,
+              "number": 11,
+              "name": "TBA",
+              "aired": "2027-01-06"
+            },
+            {
+              "id": 12023509,
+              "seasonNumber": 1,
+              "number": 12,
+              "name": "TBA",
+              "aired": "2027-01-13"
+            },
+            {
+              "id": 12023510,
+              "seasonNumber": 1,
+              "number": 13,
+              "name": "TBA",
+              "aired": "2027-01-20"
+            },
+            {
+              "id": 12023511,
+              "seasonNumber": 1,
+              "number": 14,
+              "name": "TBA",
+              "aired": "2027-01-27"
+            },
+            {
+              "id": 12023512,
+              "seasonNumber": 1,
+              "number": 15,
+              "name": "TBA",
+              "aired": "2027-02-03"
+            },
+            {
+              "id": 12023513,
+              "seasonNumber": 1,
+              "number": 16,
+              "name": "TBA",
+              "aired": "2027-02-10"
+            },
+            {
+              "id": 12023514,
+              "seasonNumber": 1,
+              "number": 17,
+              "name": "TBA",
+              "aired": "2027-02-17"
+            },
+            {
+              "id": 12023515,
+              "seasonNumber": 1,
+              "number": 18,
+              "name": "TBA",
+              "aired": "2027-02-24"
+            },
+            {
+              "id": 12023516,
+              "seasonNumber": 1,
+              "number": 19,
+              "name": "TBA",
+              "aired": "2027-03-03"
+            },
+            {
+              "id": 12023517,
+              "seasonNumber": 1,
+              "number": 20,
+              "name": "TBA",
+              "aired": "2027-03-10"
+            },
+            {
+              "id": 12023518,
+              "seasonNumber": 1,
+              "number": 21,
+              "name": "TBA",
+              "aired": "2027-03-17"
+            }
+          ],
+          "absolute": [
+            {
+              "id": 10651037,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 12023499,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 12023500,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 12023501,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 12023502,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 12023503,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 12023504,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 12023505,
+              "seasonNumber": 1,
+              "number": 8
+            },
+            {
+              "id": 12023506,
+              "seasonNumber": 1,
+              "number": 9
+            },
+            {
+              "id": 12023507,
+              "seasonNumber": 1,
+              "number": 10
+            },
+            {
+              "id": 12023508,
+              "seasonNumber": 1,
+              "number": 11
+            },
+            {
+              "id": 12023509,
+              "seasonNumber": 1,
+              "number": 12
+            },
+            {
+              "id": 12023510,
+              "seasonNumber": 1,
+              "number": 13
+            },
+            {
+              "id": 12023511,
+              "seasonNumber": 1,
+              "number": 14
+            },
+            {
+              "id": 12023512,
+              "seasonNumber": 1,
+              "number": 15
+            },
+            {
+              "id": 12023513,
+              "seasonNumber": 1,
+              "number": 16
+            },
+            {
+              "id": 12023514,
+              "seasonNumber": 1,
+              "number": 17
+            },
+            {
+              "id": 12023515,
+              "seasonNumber": 1,
+              "number": 18
+            },
+            {
+              "id": 12023516,
+              "seasonNumber": 1,
+              "number": 19
+            },
+            {
+              "id": 12023517,
+              "seasonNumber": 1,
+              "number": 20
+            },
+            {
+              "id": 12023518,
+              "seasonNumber": 1,
+              "number": 21
+            }
+          ]
+        },
+        "episode_order_complete": {
+          "official": true,
+          "absolute": true
+        }
+      }
+    },
+    "net.myanimelist": {
+      "anime:59204": {
+        "mal_id": 59204,
+        "type": "TV",
+        "status": "Currently Airing",
+        "title": "Magic Knight Rayearth (2026)",
+        "title_english": "Magic Knight Rayearth (2026)",
+        "title_japanese": "魔法騎士レイアース",
+        "title_synonyms": ["Mahou Kishi Rayearth"],
+        "aired": {
+          "from": "2026-10-07"
+        },
+        "episode_records": [
+          {
+            "mal_id": 1,
+            "title": "From Another World",
+            "title_japanese": "異世界より",
+            "aired": "2026-10-07"
+          },
+          {
+            "mal_id": 2,
+            "title": "Beginning of the Legend",
+            "title_japanese": "伝説の始まり",
+            "aired": "2026-10-14"
+          },
+          {
+            "mal_id": 3,
+            "title": "All in the Same Boat",
+            "title_japanese": "運命共同体",
+            "aired": "2026-10-21"
+          },
+          {
+            "mal_id": 4,
+            "title": "Our Battle",
+            "title_japanese": "私たちの戦い",
+            "aired": "2026-10-28"
+          },
+          {
+            "mal_id": 5,
+            "title": "One-of-a-Kind Weapons",
+            "title_japanese": "この世で一つの武器",
+            "aired": "2026-11-04"
+          },
+          {
+            "mal_id": 6,
+            "title": "The Rune Gods",
+            "title_japanese": "魔神",
+            "aired": "2026-11-11"
+          },
+          {
+            "mal_id": 7,
+            "title": "Something More Precious than Cefiro",
+            "title_japanese": "セフィーロより大切なもの",
+            "aired": "2026-11-18"
+          },
+          {
+            "mal_id": 8,
+            "title": "True Magic Knights",
+            "title_japanese": "真の魔法騎士",
+            "aired": "2026-11-25"
+          },
+          {
+            "mal_id": 9,
+            "title": "A Dream That Will Never Come True",
+            "title_japanese": "叶わぬ望み",
+            "aired": "2026-12-02"
+          },
+          {
+            "mal_id": 10,
+            "title": "A Wish You Can Never Let Go",
+            "title_japanese": "ゆずれない願い",
+            "aired": "2026-12-09"
+          }
+        ]
+      }
+    },
+    "org.themoviedb": {
+      "tv:303272": {
+        "id": 303272,
+        "name": "Magic Knight Rayearth",
+        "original_name": "魔法騎士レイアース",
+        "first_air_date": "2026-10-07",
+        "last_air_date": "2026-12-09",
+        "status": "Returning Series",
+        "genres": [
+          {
+            "id": 16
+          }
+        ],
+        "external_ids": {
+          "imdb_id": "tt32813343",
+          "tvdb_id": 452013
+        },
+        "seasons": [
+          {
+            "id": 480464,
+            "season_number": 1,
+            "episode_count": 24
+          }
+        ]
+      },
+      "season:480464": {
+        "parent": "tv:303272",
+        "id": 480464,
+        "season_number": 1,
+        "episodes": [
+          {
+            "id": 6609360,
+            "season_number": 1,
+            "episode_number": 1,
+            "name": "From Another World",
+            "air_date": "2026-10-07"
+          },
+          {
+            "id": 7921669,
+            "season_number": 1,
+            "episode_number": 2,
+            "name": "The Legend Begins",
+            "air_date": "2026-10-14"
+          },
+          {
+            "id": 7921670,
+            "season_number": 1,
+            "episode_number": 3,
+            "name": "All in the Same Boat",
+            "air_date": "2026-10-21"
+          },
+          {
+            "id": 7921671,
+            "season_number": 1,
+            "episode_number": 4,
+            "name": "Our Battle",
+            "air_date": "2026-10-28"
+          },
+          {
+            "id": 7921672,
+            "season_number": 1,
+            "episode_number": 5,
+            "name": "One-of-a-Kind Weapons",
+            "air_date": "2026-11-04"
+          },
+          {
+            "id": 7921673,
+            "season_number": 1,
+            "episode_number": 6,
+            "name": "The Rune Gods",
+            "air_date": "2026-11-11"
+          },
+          {
+            "id": 7921674,
+            "season_number": 1,
+            "episode_number": 7,
+            "name": "Something More Precious than Cefiro",
+            "air_date": "2026-11-18"
+          },
+          {
+            "id": 7921675,
+            "season_number": 1,
+            "episode_number": 8,
+            "name": "True Magic Knights",
+            "air_date": "2026-11-25"
+          },
+          {
+            "id": 7921676,
+            "season_number": 1,
+            "episode_number": 9,
+            "name": "A Dream That Will Never Come True",
+            "air_date": "2026-12-02"
+          },
+          {
+            "id": 7921677,
+            "season_number": 1,
+            "episode_number": 10,
+            "name": "A Wish You Can Never Let Go",
+            "air_date": "2026-12-09"
+          },
+          {
+            "id": 7921678,
+            "season_number": 1,
+            "episode_number": 11,
+            "name": "Episode 11",
+            "air_date": "2027-01-06"
+          },
+          {
+            "id": 7921679,
+            "season_number": 1,
+            "episode_number": 12,
+            "name": "Episode 12",
+            "air_date": "2027-01-13"
+          },
+          {
+            "id": 7921680,
+            "season_number": 1,
+            "episode_number": 13,
+            "name": "Episode 13",
+            "air_date": "2027-01-20"
+          },
+          {
+            "id": 7921681,
+            "season_number": 1,
+            "episode_number": 14,
+            "name": "Episode 14",
+            "air_date": "2027-01-27"
+          },
+          {
+            "id": 7921682,
+            "season_number": 1,
+            "episode_number": 15,
+            "name": "Episode 15",
+            "air_date": "2027-02-03"
+          },
+          {
+            "id": 7921683,
+            "season_number": 1,
+            "episode_number": 16,
+            "name": "Episode 16",
+            "air_date": "2027-02-10"
+          },
+          {
+            "id": 7921684,
+            "season_number": 1,
+            "episode_number": 17,
+            "name": "Episode 17",
+            "air_date": "2027-02-17"
+          },
+          {
+            "id": 7921685,
+            "season_number": 1,
+            "episode_number": 18,
+            "name": "Episode 18",
+            "air_date": "2027-02-24"
+          },
+          {
+            "id": 7921686,
+            "season_number": 1,
+            "episode_number": 19,
+            "name": "Episode 19",
+            "air_date": "2027-03-03"
+          },
+          {
+            "id": 7921687,
+            "season_number": 1,
+            "episode_number": 20,
+            "name": "Episode 20",
+            "air_date": "2027-03-10"
+          },
+          {
+            "id": 7921688,
+            "season_number": 1,
+            "episode_number": 21,
+            "name": "Episode 21",
+            "air_date": "2027-03-17"
+          },
+          {
+            "id": 7928004,
+            "season_number": 1,
+            "episode_number": 22,
+            "name": "Episode 22",
+            "air_date": "2027-03-24"
+          },
+          {
+            "id": 7928006,
+            "season_number": 1,
+            "episode_number": 23,
+            "name": "Episode 23",
+            "air_date": "2027-03-31"
+          },
+          {
+            "id": 7928008,
+            "season_number": 1,
+            "episode_number": 24,
+            "name": "Episode 24",
+            "air_date": "2027-04-07"
+          }
+        ]
+      }
+    }
+  },
+  "mappings": [
+    "co.anilist://media/178868 :: episode(episode=1..) <=> net.myanimelist://anime/59204 :: episode(episode=1..)",
+    "co.anilist://media/178868 :: episode(episode=1..21) <=> com.thetvdb://series/452013 :: episode(episode=1..21, order=absolute, season=1)",
+    "co.anilist://media/178868 :: episode(episode=1..21) <=> com.thetvdb://series/452013 :: episode(episode=1..21, order=official, season=1)",
+    "co.anilist://media/178868 :: episode(episode=1..24) <=> org.themoviedb://tv/303272 :: episode(episode=1..24, season=1)",
+    "co.anilist://media/178868 <=> com.thetvdb://series/452013",
+    "co.anilist://media/178868 <=> net.myanimelist://anime/59204",
+    "co.anilist://media/178868 <=> org.themoviedb://tv/303272",
+    "com.thetvdb://series/452013 :: episode(episode=1..21, order=absolute, season=1) <=> net.myanimelist://anime/59204 :: episode(episode=1..21)",
+    "com.thetvdb://series/452013 :: episode(episode=1..21, order=absolute, season=1) <=> org.themoviedb://tv/303272 :: episode(episode=1..21, season=1)",
+    "com.thetvdb://series/452013 :: episode(episode=1..21, order=official, season=1) <=> net.myanimelist://anime/59204 :: episode(episode=1..21)",
+    "com.thetvdb://series/452013 :: episode(episode=1..21, order=official, season=1) <=> org.themoviedb://tv/303272 :: episode(episode=1..21, season=1)",
+    "com.thetvdb://series/452013 :: season(order=absolute, season=1) <=> org.themoviedb://tv/303272 :: season(season=1)",
+    "com.thetvdb://series/452013 :: season(order=official, season=1) <=> org.themoviedb://tv/303272 :: season(season=1)",
+    "com.thetvdb://series/452013 <=> net.myanimelist://anime/59204",
+    "com.thetvdb://series/452013 <=> org.themoviedb://tv/303272",
+    "net.myanimelist://anime/59204 :: episode(episode=1..24) <=> org.themoviedb://tv/303272 :: episode(episode=1..24, season=1)",
+    "net.myanimelist://anime/59204 <=> org.themoviedb://tv/303272"
+  ]
+}

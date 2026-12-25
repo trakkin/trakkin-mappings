@@ -1,0 +1,901 @@
+{
+  "about": "AniList counts a special as the first episode of what is only the first half of a season elsewhere.",
+  "records": {
+    "co.anilist": {
+      "media:146065": {
+        "id": 146065,
+        "idMal": 51179,
+        "type": "ANIME",
+        "format": "TV",
+        "status": "FINISHED",
+        "episodes": 13,
+        "title": {
+          "romaji": "Mushoku Tensei II: Isekai Ittara Honki Dasu",
+          "english": "Mushoku Tensei: Jobless Reincarnation Season 2",
+          "native": "無職転生Ⅱ ～異世界行ったら本気だす～"
+        },
+        "synonyms": [
+          "เกิดชาตินี้พี่ต้องเทพ ซีซั่น 2",
+          "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season",
+          "Mushoku Tensei II: Jobless Reincarnation",
+          "Mushoku Tensei II: Reencarnación desde cero",
+          "无职转生～到了异世界就拿出真本事～第2季"
+        ],
+        "startDate": { "day": 3, "month": 7, "year": 2023 },
+        "endDate": { "day": 25, "month": 9, "year": 2023 },
+        "relations": {
+          "edges": [
+            {
+              "relationType": "SEQUEL",
+              "node": { "id": 166873 }
+            }
+          ]
+        }
+      },
+      "media:166873": {
+        "id": 166873,
+        "idMal": 55888,
+        "type": "ANIME",
+        "format": "TV",
+        "status": "FINISHED",
+        "episodes": 12,
+        "title": {
+          "romaji": "Mushoku Tensei II: Isekai Ittara Honki Dasu Part 2",
+          "english": "Mushoku Tensei: Jobless Reincarnation Season 2 Part 2",
+          "native": "無職転生Ⅱ ～異世界行ったら本気だす～ 第2クール"
+        },
+        "synonyms": [
+          "Mushoku Tensei: Jobless Reincarnation Season 2 Cour 2",
+          "เกิดชาตินี้พี่ต้องเทพ ซีซั่น 2 ครึ่งหลัง",
+          "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season Part 2",
+          "Mushoku Tensei II: Jobless Reincarnation Part 2",
+          "Mushoku Tensei II: Reencarnación desde cero",
+          "无职转生～到了异世界就拿出真本事～第2季"
+        ],
+        "startDate": { "day": 8, "month": 4, "year": 2024 },
+        "endDate": { "day": 1, "month": 7, "year": 2024 },
+        "relations": {
+          "edges": [
+            {
+              "relationType": "PREQUEL",
+              "node": { "id": 146065 }
+            }
+          ]
+        }
+      }
+    },
+    "com.thetvdb": {
+      "series:371310": {
+        "series": {
+          "id": 371310,
+          "name": "無職転生 ～異世界行ったら本気だす～",
+          "firstAired": "2021-01-11",
+          "lastAired": "2026-09-28",
+          "status": { "name": "Continuing" },
+          "genres": [{ "name": "Animation" }, { "name": "Anime" }],
+          "remoteIds": [
+            { "sourceName": "IMDB", "id": "tt13293588" },
+            { "sourceName": "TheMovieDB.com", "id": "94664" }
+          ],
+          "seasonTypes": [
+            { "id": 1, "type": "official" },
+            { "id": 2, "type": "dvd" },
+            { "id": 3, "type": "absolute" }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            { "id": 8839349, "seasonNumber": 0, "number": 1, "name": "エリスのゴブリン討伐", "aired": "2022-03-16" },
+            { "id": 9810899, "seasonNumber": 0, "number": 2, "name": "守護術師フィッツ", "aired": "2023-07-03" },
+            {
+              "id": 10526990,
+              "seasonNumber": 0,
+              "number": 3,
+              "name": "特番 無職転生Ⅱ ～異世界行ったら本気だす～ 【転移迷宮編】直前スペシャル",
+              "aired": "2024-05-19"
+            },
+            {
+              "id": 10586783,
+              "seasonNumber": 0,
+              "number": 4,
+              "name": "無職転生Ⅱ ～異世界行ったら本気だす～ 特番",
+              "aired": "2024-05-20"
+            },
+            { "id": 7599811, "seasonNumber": 1, "number": 1, "name": "無職転生", "aired": "2021-01-11" },
+            { "id": 8109812, "seasonNumber": 1, "number": 2, "name": "師匠", "aired": "2021-01-18" },
+            { "id": 8109809, "seasonNumber": 1, "number": 3, "name": "友達", "aired": "2021-01-25" },
+            { "id": 8117854, "seasonNumber": 1, "number": 4, "name": "緊急家族会議", "aired": "2021-02-01" },
+            { "id": 8145557, "seasonNumber": 1, "number": 5, "name": "お嬢様と暴力", "aired": "2021-02-08" },
+            { "id": 8145558, "seasonNumber": 1, "number": 6, "name": "ロアの休日", "aired": "2021-02-15" },
+            { "id": 8145559, "seasonNumber": 1, "number": 7, "name": "努力の先にあるもの", "aired": "2021-02-22" },
+            { "id": 8145560, "seasonNumber": 1, "number": 8, "name": "ターニングポイント１", "aired": "2021-03-01" },
+            { "id": 8145561, "seasonNumber": 1, "number": 9, "name": "邂逅", "aired": "2021-03-08" },
+            { "id": 8145562, "seasonNumber": 1, "number": 10, "name": "人の命と初仕事", "aired": "2021-03-15" },
+            { "id": 8145563, "seasonNumber": 1, "number": 11, "name": "子供と戦士", "aired": "2021-03-22" },
+            { "id": 8414424, "seasonNumber": 1, "number": 12, "name": "魔眼を持つ女", "aired": "2021-10-04" },
+            { "id": 8722586, "seasonNumber": 1, "number": 13, "name": "すれ違い", "aired": "2021-10-11" },
+            { "id": 8722587, "seasonNumber": 1, "number": 14, "name": "只より高いものはない", "aired": "2021-10-18" },
+            {
+              "id": 8722588,
+              "seasonNumber": 1,
+              "number": 15,
+              "name": "ドルディア村のスローライフ",
+              "aired": "2021-10-25"
+            },
+            { "id": 8722589, "seasonNumber": 1, "number": 16, "name": "親子げんか", "aired": "2021-11-01" },
+            { "id": 8722590, "seasonNumber": 1, "number": 17, "name": "再会", "aired": "2021-11-08" },
+            { "id": 8722591, "seasonNumber": 1, "number": 18, "name": "それぞれの旅", "aired": "2021-11-15" },
+            { "id": 8722592, "seasonNumber": 1, "number": 19, "name": "ルート選択", "aired": "2021-11-22" },
+            { "id": 8722593, "seasonNumber": 1, "number": 20, "name": "妹侍女の生まれた日", "aired": "2021-11-29" },
+            { "id": 8722594, "seasonNumber": 1, "number": 21, "name": "ターニングポイント２", "aired": "2021-12-06" },
+            { "id": 8722595, "seasonNumber": 1, "number": 22, "name": "現実", "aired": "2021-12-13" },
+            { "id": 8722596, "seasonNumber": 1, "number": 23, "name": "目覚め、一歩、", "aired": "2021-12-20" },
+            { "id": 9862482, "seasonNumber": 2, "number": 1, "name": "失意の魔術師", "aired": "2023-07-10" },
+            { "id": 9862483, "seasonNumber": 2, "number": 2, "name": "真夜中の森", "aired": "2023-07-17" },
+            { "id": 9862484, "seasonNumber": 2, "number": 3, "name": "急接近", "aired": "2023-07-24" },
+            { "id": 9862485, "seasonNumber": 2, "number": 4, "name": "推薦状", "aired": "2023-07-31" },
+            { "id": 9862486, "seasonNumber": 2, "number": 5, "name": "ラノア魔法大学", "aired": "2023-08-07" },
+            { "id": 9862487, "seasonNumber": 2, "number": 6, "name": "死にたくない", "aired": "2023-08-14" },
+            { "id": 9862488, "seasonNumber": 2, "number": 7, "name": "獸族合嬢拉致監禁事件", "aired": "2023-08-21" },
+            { "id": 9862490, "seasonNumber": 2, "number": 8, "name": "絶望の婚約者", "aired": "2023-08-28" },
+            { "id": 9862491, "seasonNumber": 2, "number": 9, "name": "白い仮面", "aired": "2023-09-04" },
+            { "id": 9862492, "seasonNumber": 2, "number": 10, "name": "この気持ち", "aired": "2023-09-11" },
+            { "id": 9862493, "seasonNumber": 2, "number": 11, "name": "あなたへ", "aired": "2023-09-18" },
+            { "id": 9872689, "seasonNumber": 2, "number": 12, "name": "伝えたい", "aired": "2023-09-25" },
+            { "id": 9885753, "seasonNumber": 2, "number": 13, "name": "夢のマイホーム", "aired": "2024-04-08" },
+            { "id": 9885754, "seasonNumber": 2, "number": 14, "name": "披露宴", "aired": "2024-04-15" },
+            { "id": 9885755, "seasonNumber": 2, "number": 15, "name": "遥か", "aired": "2024-04-22" },
+            { "id": 9885756, "seasonNumber": 2, "number": 16, "name": "ノルンとアイシャ", "aired": "2024-04-29" },
+            { "id": 9885757, "seasonNumber": 2, "number": 17, "name": "兄貴の気持ち", "aired": "2024-05-06" },
+            { "id": 9885758, "seasonNumber": 2, "number": 18, "name": "ターニングポイント３", "aired": "2024-05-13" },
+            { "id": 9885759, "seasonNumber": 2, "number": 19, "name": "砂漠の旅", "aired": "2024-05-27" },
+            { "id": 9885760, "seasonNumber": 2, "number": 20, "name": "迷宮入り", "aired": "2024-06-03" },
+            { "id": 9885761, "seasonNumber": 2, "number": 21, "name": "第六階層の魔法陣", "aired": "2024-06-10" },
+            { "id": 9885762, "seasonNumber": 2, "number": 22, "name": "親", "aired": "2024-06-17" },
+            { "id": 9885763, "seasonNumber": 2, "number": 23, "name": "帰ろう", "aired": "2024-06-24" },
+            { "id": 9885764, "seasonNumber": 2, "number": 24, "name": "嗣ぐ", "aired": "2024-07-01" },
+            { "id": 10569214, "seasonNumber": 3, "number": 1, "name": "燃えよ狂犬", "aired": "2026-07-04" },
+            { "id": 11304523, "seasonNumber": 3, "number": 2, "name": "吠えよ狂犬", "aired": "2026-07-04" },
+            { "id": 11863961, "seasonNumber": 3, "number": 3, "name": "帰ってきた日常", "aired": "2026-07-13" },
+            { "id": 11872044, "seasonNumber": 3, "number": 4, "name": "水王級魔術師", "aired": "2026-07-20" },
+            { "id": 11872045, "seasonNumber": 3, "number": 5, "name": "お祝い", "aired": "2026-07-27" },
+            { "id": 11872046, "seasonNumber": 3, "number": 6, "name": "修羅場再び？", "aired": "2026-08-03" },
+            { "id": 11872047, "seasonNumber": 3, "number": 7, "name": "第四段階", "aired": "2026-08-10" },
+            { "id": 11872048, "seasonNumber": 3, "number": 8, "name": "空中城塞", "aired": "2026-08-17" },
+            { "id": 11872049, "seasonNumber": 3, "number": 9, "name": "慟哭", "aired": "2026-08-24" },
+            { "id": 11872050, "seasonNumber": 3, "number": 10, "name": "不死魔王との謁見", "aired": "2026-08-31" },
+            { "id": 11872051, "seasonNumber": 3, "number": 11, "name": "ターニングポイント４", "aired": "2026-09-07" },
+            { "id": 11872052, "seasonNumber": 3, "number": 12, "name": "終わりと始まり", "aired": "2026-09-14" },
+            { "id": 11872053, "seasonNumber": 3, "number": 13, "name": "日記", "aired": "2026-09-21" },
+            { "id": 11872054, "seasonNumber": 3, "number": 14, "name": "覚悟", "aired": "2026-09-28" }
+          ],
+          "dvd": [
+            { "id": 7599811, "seasonNumber": 1, "number": 1 },
+            { "id": 8109812, "seasonNumber": 1, "number": 2 },
+            { "id": 8109809, "seasonNumber": 1, "number": 3 },
+            { "id": 8117854, "seasonNumber": 1, "number": 4 },
+            { "id": 8145557, "seasonNumber": 1, "number": 5 },
+            { "id": 8145558, "seasonNumber": 1, "number": 6 },
+            { "id": 8145559, "seasonNumber": 1, "number": 7 },
+            { "id": 8145560, "seasonNumber": 1, "number": 8 },
+            { "id": 8145561, "seasonNumber": 1, "number": 9 },
+            { "id": 8145562, "seasonNumber": 1, "number": 10 },
+            { "id": 8145563, "seasonNumber": 1, "number": 11 },
+            { "id": 8414424, "seasonNumber": 1, "number": 12 },
+            { "id": 8722586, "seasonNumber": 1, "number": 13 },
+            { "id": 8722587, "seasonNumber": 1, "number": 14 },
+            { "id": 8722588, "seasonNumber": 1, "number": 15 },
+            { "id": 8722589, "seasonNumber": 1, "number": 16 },
+            { "id": 8722590, "seasonNumber": 1, "number": 17 },
+            { "id": 8722591, "seasonNumber": 1, "number": 18 },
+            { "id": 8722592, "seasonNumber": 1, "number": 19 },
+            { "id": 8722593, "seasonNumber": 1, "number": 20 },
+            { "id": 8722594, "seasonNumber": 1, "number": 21 },
+            { "id": 8722595, "seasonNumber": 1, "number": 22 },
+            { "id": 8722596, "seasonNumber": 1, "number": 23 },
+            { "id": 8839349, "seasonNumber": 1, "number": 24 },
+            { "id": 9810899, "seasonNumber": 2, "number": 1 },
+            { "id": 9862482, "seasonNumber": 2, "number": 2 },
+            { "id": 9862483, "seasonNumber": 2, "number": 3 },
+            { "id": 9862484, "seasonNumber": 2, "number": 4 },
+            { "id": 9862485, "seasonNumber": 2, "number": 5 },
+            { "id": 9862486, "seasonNumber": 2, "number": 6 },
+            { "id": 9862487, "seasonNumber": 2, "number": 7 },
+            { "id": 9862488, "seasonNumber": 2, "number": 8 },
+            { "id": 9862490, "seasonNumber": 2, "number": 9 },
+            { "id": 9862491, "seasonNumber": 2, "number": 10 },
+            { "id": 9862492, "seasonNumber": 2, "number": 11 },
+            { "id": 9862493, "seasonNumber": 2, "number": 12 },
+            { "id": 9872689, "seasonNumber": 2, "number": 13 },
+            { "id": 9885753, "seasonNumber": 2, "number": 14 },
+            { "id": 9885754, "seasonNumber": 2, "number": 15 },
+            { "id": 9885755, "seasonNumber": 2, "number": 16 },
+            { "id": 9885756, "seasonNumber": 2, "number": 17 },
+            { "id": 9885757, "seasonNumber": 2, "number": 18 },
+            { "id": 9885758, "seasonNumber": 2, "number": 19 },
+            { "id": 9885759, "seasonNumber": 2, "number": 20 },
+            { "id": 9885760, "seasonNumber": 2, "number": 21 },
+            { "id": 9885761, "seasonNumber": 2, "number": 22 },
+            { "id": 9885762, "seasonNumber": 2, "number": 23 },
+            { "id": 9885763, "seasonNumber": 2, "number": 24 },
+            { "id": 9885764, "seasonNumber": 2, "number": 25 },
+            { "id": 10569214, "seasonNumber": 3, "number": 1 },
+            { "id": 11304523, "seasonNumber": 3, "number": 2 },
+            { "id": 11863961, "seasonNumber": 3, "number": 3 },
+            { "id": 11872044, "seasonNumber": 3, "number": 4 },
+            { "id": 11872045, "seasonNumber": 3, "number": 5 },
+            { "id": 11872046, "seasonNumber": 3, "number": 6 },
+            { "id": 11872047, "seasonNumber": 3, "number": 7 },
+            { "id": 11872048, "seasonNumber": 3, "number": 8 },
+            { "id": 11872049, "seasonNumber": 3, "number": 9 },
+            { "id": 11872050, "seasonNumber": 3, "number": 10 },
+            { "id": 11872051, "seasonNumber": 3, "number": 11 },
+            { "id": 11872052, "seasonNumber": 3, "number": 12 },
+            { "id": 11872053, "seasonNumber": 3, "number": 13 },
+            { "id": 11872054, "seasonNumber": 3, "number": 14 }
+          ],
+          "absolute": [
+            { "id": 7599811, "seasonNumber": 1, "number": 1 },
+            { "id": 8109812, "seasonNumber": 1, "number": 2 },
+            { "id": 8109809, "seasonNumber": 1, "number": 3 },
+            { "id": 8117854, "seasonNumber": 1, "number": 4 },
+            { "id": 8145557, "seasonNumber": 1, "number": 5 },
+            { "id": 8145558, "seasonNumber": 1, "number": 6 },
+            { "id": 8145559, "seasonNumber": 1, "number": 7 },
+            { "id": 8145560, "seasonNumber": 1, "number": 8 },
+            { "id": 8145561, "seasonNumber": 1, "number": 9 },
+            { "id": 8145562, "seasonNumber": 1, "number": 10 },
+            { "id": 8145563, "seasonNumber": 1, "number": 11 },
+            { "id": 8414424, "seasonNumber": 1, "number": 12 },
+            { "id": 8722586, "seasonNumber": 1, "number": 13 },
+            { "id": 8722587, "seasonNumber": 1, "number": 14 },
+            { "id": 8722588, "seasonNumber": 1, "number": 15 },
+            { "id": 8722589, "seasonNumber": 1, "number": 16 },
+            { "id": 8839349, "seasonNumber": 1, "number": 17 },
+            { "id": 8722590, "seasonNumber": 1, "number": 18 },
+            { "id": 8722591, "seasonNumber": 1, "number": 19 },
+            { "id": 8722592, "seasonNumber": 1, "number": 20 },
+            { "id": 8722593, "seasonNumber": 1, "number": 21 },
+            { "id": 8722594, "seasonNumber": 1, "number": 22 },
+            { "id": 8722595, "seasonNumber": 1, "number": 23 },
+            { "id": 8722596, "seasonNumber": 1, "number": 24 },
+            { "id": 9810899, "seasonNumber": 1, "number": 25 },
+            { "id": 9862482, "seasonNumber": 1, "number": 26 },
+            { "id": 9862483, "seasonNumber": 1, "number": 27 },
+            { "id": 9862484, "seasonNumber": 1, "number": 28 },
+            { "id": 9862485, "seasonNumber": 1, "number": 29 },
+            { "id": 9862486, "seasonNumber": 1, "number": 30 },
+            { "id": 9862487, "seasonNumber": 1, "number": 31 },
+            { "id": 9862488, "seasonNumber": 1, "number": 32 },
+            { "id": 9862490, "seasonNumber": 1, "number": 33 },
+            { "id": 9862491, "seasonNumber": 1, "number": 34 },
+            { "id": 9862492, "seasonNumber": 1, "number": 35 },
+            { "id": 9862493, "seasonNumber": 1, "number": 36 },
+            { "id": 9872689, "seasonNumber": 1, "number": 37 },
+            { "id": 9885753, "seasonNumber": 1, "number": 38 },
+            { "id": 9885754, "seasonNumber": 1, "number": 39 },
+            { "id": 9885755, "seasonNumber": 1, "number": 40 },
+            { "id": 9885756, "seasonNumber": 1, "number": 41 },
+            { "id": 9885757, "seasonNumber": 1, "number": 42 },
+            { "id": 9885758, "seasonNumber": 1, "number": 43 },
+            { "id": 9885759, "seasonNumber": 1, "number": 44 },
+            { "id": 9885760, "seasonNumber": 1, "number": 45 },
+            { "id": 9885761, "seasonNumber": 1, "number": 46 },
+            { "id": 9885762, "seasonNumber": 1, "number": 47 },
+            { "id": 9885763, "seasonNumber": 1, "number": 48 },
+            { "id": 9885764, "seasonNumber": 1, "number": 49 },
+            { "id": 10569214, "seasonNumber": 1, "number": 50 },
+            { "id": 11304523, "seasonNumber": 1, "number": 51 },
+            { "id": 11863961, "seasonNumber": 1, "number": 52 },
+            { "id": 11872044, "seasonNumber": 1, "number": 53 },
+            { "id": 11872045, "seasonNumber": 1, "number": 54 },
+            { "id": 11872046, "seasonNumber": 1, "number": 55 },
+            { "id": 11872047, "seasonNumber": 1, "number": 56 },
+            { "id": 11872048, "seasonNumber": 1, "number": 57 },
+            { "id": 11872049, "seasonNumber": 1, "number": 58 },
+            { "id": 11872050, "seasonNumber": 1, "number": 59 },
+            { "id": 11872051, "seasonNumber": 1, "number": 60 },
+            { "id": 11872052, "seasonNumber": 1, "number": 61 },
+            { "id": 11872053, "seasonNumber": 1, "number": 62 },
+            { "id": 11872054, "seasonNumber": 1, "number": 63 }
+          ]
+        },
+        "episode_order_complete": { "official": true, "dvd": true, "absolute": true }
+      }
+    },
+    "net.myanimelist": {
+      "anime:51179": {
+        "mal_id": 51179,
+        "type": "TV",
+        "status": "Finished Airing",
+        "episodes": 12,
+        "title": "Mushoku Tensei II: Isekai Ittara Honki Dasu",
+        "title_english": "Mushoku Tensei: Jobless Reincarnation Season 2",
+        "title_japanese": "無職転生 II ～異世界行ったら本気だす～",
+        "title_synonyms": [
+          "Jobless Reincarnation: I Will Seriously Try If I Go To Another World",
+          "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season"
+        ],
+        "aired": { "from": "2023-07-10", "to": "2023-09-25" },
+        "episode_records": [
+          { "mal_id": 1, "title": "The Brokenhearted Mage", "title_japanese": "失意の魔術師", "aired": "2023-07-10" },
+          {
+            "mal_id": 2,
+            "title": "The Forest in the Dead of Night",
+            "title_japanese": "真夜中の森",
+            "aired": "2023-07-17"
+          },
+          { "mal_id": 3, "title": "Abrupt Approach", "title_japanese": "急接近", "aired": "2023-07-24" },
+          { "mal_id": 4, "title": "Letter of Invitation", "title_japanese": "推薦状", "aired": "2023-07-31" },
+          {
+            "mal_id": 5,
+            "title": "Ranoa University of Magic",
+            "title_japanese": "ラノア魔法大学",
+            "aired": "2023-08-07"
+          },
+          { "mal_id": 6, "title": "I Don't Want To Die", "title_japanese": "死にたくない", "aired": "2023-08-14" },
+          {
+            "mal_id": 7,
+            "title": "The Kidnapping and Confinement of Beast Girls",
+            "title_japanese": "獣族令嬢拉致監禁事件",
+            "aired": "2023-08-21"
+          },
+          { "mal_id": 8, "title": "The Fiance of Despair", "title_japanese": "絶望の婚約者", "aired": "2023-08-28" },
+          { "mal_id": 9, "title": "The White Mask", "title_japanese": "白い仮面", "aired": "2023-09-04" },
+          { "mal_id": 10, "title": "These Feelings", "title_japanese": "この気持", "aired": "2023-09-11" },
+          { "mal_id": 11, "title": "To You", "title_japanese": "あなたへ", "aired": "2023-09-18" },
+          { "mal_id": 12, "title": "I Want to Tell You", "title_japanese": "伝えたい", "aired": "2023-09-25" }
+        ],
+        "relations": [
+          {
+            "relation": "Prequel",
+            "entry": [{ "type": "anime", "mal_id": 55818 }]
+          },
+          {
+            "relation": "Sequel",
+            "entry": [{ "type": "anime", "mal_id": 55888 }]
+          }
+        ]
+      },
+      "anime:55818": {
+        "mal_id": 55818,
+        "type": "TV Special",
+        "status": "Finished Airing",
+        "episodes": 1,
+        "title": "Mushoku Tensei II: Isekai Ittara Honki Dasu - Shugo Jutsushi Fitz",
+        "title_english": "Mushoku Tensei: Jobless Reincarnation Season 2 - Episode 0 \"Guardian Fitz\"",
+        "title_japanese": "無職転生Ⅱ ～異世界行ったら本気だす～ 第0話「守護術師フィッツ」",
+        "title_synonyms": ["Mushoku Tensei Ⅱ: Isekai Ittara Honki Dasu Episode 0"],
+        "aired": { "from": "2023-07-03" },
+        "relations": [
+          {
+            "relation": "Sequel",
+            "entry": [{ "type": "anime", "mal_id": 51179 }]
+          }
+        ]
+      },
+      "anime:55888": {
+        "mal_id": 55888,
+        "type": "TV",
+        "status": "Finished Airing",
+        "episodes": 12,
+        "title": "Mushoku Tensei II: Isekai Ittara Honki Dasu Part 2",
+        "title_english": "Mushoku Tensei: Jobless Reincarnation Season 2 Part 2",
+        "title_japanese": "無職転生 II ～異世界行ったら本気だす～ (第2クール)",
+        "title_synonyms": [
+          "Jobless Reincarnation: I Will Seriously Try If I Go To Another World",
+          "Mushoku Tensei: Isekai Ittara Honki Dasu 2nd Season Part 2"
+        ],
+        "aired": { "from": "2024-04-08", "to": "2024-07-01" },
+        "episode_records": [
+          { "mal_id": 1, "title": "My Dream House", "title_japanese": "夢のマイホーム", "aired": "2024-04-08" },
+          { "mal_id": 2, "title": "Wedding Reception", "title_japanese": "披露宴", "aired": "2024-04-15" },
+          { "mal_id": 3, "title": "Afar", "title_japanese": "遥か", "aired": "2024-04-22" },
+          { "mal_id": 4, "title": "Norn and Aisha", "title_japanese": "ノルンとアイシャ", "aired": "2024-04-29" },
+          {
+            "mal_id": 5,
+            "title": "My Older Brother's Feelings",
+            "title_japanese": "兄貴の気持ち",
+            "aired": "2024-05-06"
+          },
+          { "mal_id": 6, "title": "Turning Point 3", "title_japanese": "ターニングポイント3", "aired": "2024-05-13" },
+          { "mal_id": 7, "title": "Desert Journey", "title_japanese": "砂漠の旅", "aired": "2024-05-27" },
+          { "mal_id": 8, "title": "Into the Labyrinth", "title_japanese": "迷宮入り", "aired": "2024-06-03" },
+          {
+            "mal_id": 9,
+            "title": "Magic Circles of the Sixth Stratum",
+            "title_japanese": "第六階層の魔法陣",
+            "aired": "2024-06-10"
+          },
+          { "mal_id": 10, "title": "Parents", "title_japanese": "親", "aired": "2024-06-17" },
+          { "mal_id": 11, "title": "Let's Go Home", "title_japanese": "帰ろう", "aired": "2024-06-24" },
+          { "mal_id": 12, "title": "Succession", "title_japanese": "嗣ぐ", "aired": "2024-07-01" }
+        ],
+        "relations": [
+          {
+            "relation": "Prequel",
+            "entry": [{ "type": "anime", "mal_id": 51179 }]
+          }
+        ]
+      }
+    },
+    "org.themoviedb": {
+      "tv:94664": {
+        "id": 94664,
+        "name": "Mushoku Tensei: Jobless Reincarnation",
+        "original_name": "無職転生 ～異世界行ったら本気だす～",
+        "first_air_date": "2021-01-11",
+        "last_air_date": "2026-09-28",
+        "status": "Returning Series",
+        "genres": [{ "id": 16 }],
+        "external_ids": { "imdb_id": "tt13293588", "tvdb_id": 371310 },
+        "seasons": [
+          { "id": 219489, "season_number": 0, "episode_count": 3 },
+          { "id": 134338, "season_number": 1, "episode_count": 23 },
+          { "id": 334394, "season_number": 2, "episode_count": 24 },
+          { "id": 400493, "season_number": 3, "episode_count": 14 }
+        ]
+      },
+      "season:219489": {
+        "parent": "tv:94664",
+        "id": 219489,
+        "season_number": 0,
+        "episodes": [
+          {
+            "id": 3337375,
+            "season_number": 0,
+            "episode_number": 1,
+            "name": "Eris the Goblin Slayer",
+            "air_date": "2022-03-16"
+          },
+          {
+            "id": 4556476,
+            "season_number": 0,
+            "episode_number": 2,
+            "name": "Guardian Fitz",
+            "air_date": "2023-07-03"
+          },
+          {
+            "id": 5358677,
+            "season_number": 0,
+            "episode_number": 3,
+            "name": "Teleportation Labyrinth Arc Pre-Broadcast Special",
+            "air_date": "2024-05-20"
+          }
+        ]
+      },
+      "season:134338": {
+        "parent": "tv:94664",
+        "id": 134338,
+        "season_number": 1,
+        "episodes": [
+          {
+            "id": 1956859,
+            "season_number": 1,
+            "episode_number": 1,
+            "name": "Jobless Reincarnation",
+            "air_date": "2021-01-11"
+          },
+          { "id": 2602034, "season_number": 1, "episode_number": 2, "name": "Master", "air_date": "2021-01-18" },
+          { "id": 2602035, "season_number": 1, "episode_number": 3, "name": "A Friend", "air_date": "2021-01-25" },
+          {
+            "id": 2673976,
+            "season_number": 1,
+            "episode_number": 4,
+            "name": "Emergency Family Meeting",
+            "air_date": "2021-02-01"
+          },
+          {
+            "id": 2696386,
+            "season_number": 1,
+            "episode_number": 5,
+            "name": "A Young Lady and Violence",
+            "air_date": "2021-02-08"
+          },
+          {
+            "id": 2696387,
+            "season_number": 1,
+            "episode_number": 6,
+            "name": "A Day Off in Roa",
+            "air_date": "2021-02-15"
+          },
+          {
+            "id": 2696389,
+            "season_number": 1,
+            "episode_number": 7,
+            "name": "What Lies Beyond Effort",
+            "air_date": "2021-02-22"
+          },
+          {
+            "id": 2696390,
+            "season_number": 1,
+            "episode_number": 8,
+            "name": "Turning Point 1",
+            "air_date": "2021-03-01"
+          },
+          {
+            "id": 2696391,
+            "season_number": 1,
+            "episode_number": 9,
+            "name": "A Chance Encounter",
+            "air_date": "2021-03-08"
+          },
+          {
+            "id": 2696393,
+            "season_number": 1,
+            "episode_number": 10,
+            "name": "The Value of a Life and the First Job",
+            "air_date": "2021-03-15"
+          },
+          {
+            "id": 2696394,
+            "season_number": 1,
+            "episode_number": 11,
+            "name": "Children and Warriors",
+            "air_date": "2021-03-22"
+          },
+          {
+            "id": 3133431,
+            "season_number": 1,
+            "episode_number": 12,
+            "name": "The Woman with the Demon Eyes",
+            "air_date": "2021-10-04"
+          },
+          {
+            "id": 3257429,
+            "season_number": 1,
+            "episode_number": 13,
+            "name": "Missed Connections",
+            "air_date": "2021-10-11"
+          },
+          {
+            "id": 3257430,
+            "season_number": 1,
+            "episode_number": 14,
+            "name": "No Such Thing as a Free Lunch",
+            "air_date": "2021-10-18"
+          },
+          {
+            "id": 3257431,
+            "season_number": 1,
+            "episode_number": 15,
+            "name": "Slow Life in the Doldia Village",
+            "air_date": "2021-10-25"
+          },
+          {
+            "id": 3257432,
+            "season_number": 1,
+            "episode_number": 16,
+            "name": "Family Squabble",
+            "air_date": "2021-11-01"
+          },
+          { "id": 3257433, "season_number": 1, "episode_number": 17, "name": "Reunion", "air_date": "2021-11-08" },
+          {
+            "id": 3308230,
+            "season_number": 1,
+            "episode_number": 18,
+            "name": "Separate Journeys",
+            "air_date": "2021-11-15"
+          },
+          {
+            "id": 3308231,
+            "season_number": 1,
+            "episode_number": 19,
+            "name": "Route Selection",
+            "air_date": "2021-11-22"
+          },
+          {
+            "id": 3308232,
+            "season_number": 1,
+            "episode_number": 20,
+            "name": "The Birth of My Little Sister, the Maid",
+            "air_date": "2021-11-29"
+          },
+          {
+            "id": 3308233,
+            "season_number": 1,
+            "episode_number": 21,
+            "name": "Turning Point 2",
+            "air_date": "2021-12-06"
+          },
+          {
+            "id": 3348336,
+            "season_number": 1,
+            "episode_number": 22,
+            "name": "Dreams and Reality",
+            "air_date": "2021-12-13"
+          },
+          {
+            "id": 3348337,
+            "season_number": 1,
+            "episode_number": 23,
+            "name": "Wake Up and Take a Step",
+            "air_date": "2021-12-20"
+          }
+        ]
+      },
+      "season:334394": {
+        "parent": "tv:94664",
+        "id": 334394,
+        "season_number": 2,
+        "episodes": [
+          {
+            "id": 4472785,
+            "season_number": 2,
+            "episode_number": 1,
+            "name": "The Brokenhearted Mage",
+            "air_date": "2023-07-10"
+          },
+          {
+            "id": 4556433,
+            "season_number": 2,
+            "episode_number": 2,
+            "name": "The Forest in the Dead of Night",
+            "air_date": "2023-07-17"
+          },
+          {
+            "id": 4573329,
+            "season_number": 2,
+            "episode_number": 3,
+            "name": "Abrupt Approach",
+            "air_date": "2023-07-24"
+          },
+          {
+            "id": 4573330,
+            "season_number": 2,
+            "episode_number": 4,
+            "name": "Letter of Invitation",
+            "air_date": "2023-07-31"
+          },
+          {
+            "id": 4573332,
+            "season_number": 2,
+            "episode_number": 5,
+            "name": "Ranoa University of Magic",
+            "air_date": "2023-08-07"
+          },
+          {
+            "id": 4573334,
+            "season_number": 2,
+            "episode_number": 6,
+            "name": "I Don't Want To Die",
+            "air_date": "2023-08-14"
+          },
+          {
+            "id": 4573335,
+            "season_number": 2,
+            "episode_number": 7,
+            "name": "The Kidnapping and Confinement of Beast Girls",
+            "air_date": "2023-08-21"
+          },
+          {
+            "id": 4573337,
+            "season_number": 2,
+            "episode_number": 8,
+            "name": "The Fiancé of Despair",
+            "air_date": "2023-08-28"
+          },
+          {
+            "id": 4573339,
+            "season_number": 2,
+            "episode_number": 9,
+            "name": "The White Mask",
+            "air_date": "2023-09-04"
+          },
+          {
+            "id": 4573341,
+            "season_number": 2,
+            "episode_number": 10,
+            "name": "These Feelings",
+            "air_date": "2023-09-11"
+          },
+          { "id": 4573344, "season_number": 2, "episode_number": 11, "name": "To You", "air_date": "2023-09-18" },
+          {
+            "id": 4573390,
+            "season_number": 2,
+            "episode_number": 12,
+            "name": "I Want to Tell You",
+            "air_date": "2023-09-25"
+          },
+          {
+            "id": 5012879,
+            "season_number": 2,
+            "episode_number": 13,
+            "name": "My Dream Home",
+            "air_date": "2024-04-08"
+          },
+          {
+            "id": 5124217,
+            "season_number": 2,
+            "episode_number": 14,
+            "name": "Wedding Reception",
+            "air_date": "2024-04-15"
+          },
+          { "id": 5124223, "season_number": 2, "episode_number": 15, "name": "Afar", "air_date": "2024-04-22" },
+          {
+            "id": 5124227,
+            "season_number": 2,
+            "episode_number": 16,
+            "name": "Norn and Aisha",
+            "air_date": "2024-04-29"
+          },
+          {
+            "id": 5124228,
+            "season_number": 2,
+            "episode_number": 17,
+            "name": "My Older Brother's Feelings",
+            "air_date": "2024-05-06"
+          },
+          {
+            "id": 5124229,
+            "season_number": 2,
+            "episode_number": 18,
+            "name": "Turning Point 3",
+            "air_date": "2024-05-13"
+          },
+          {
+            "id": 5124230,
+            "season_number": 2,
+            "episode_number": 19,
+            "name": "Desert Journey",
+            "air_date": "2024-05-27"
+          },
+          {
+            "id": 5124232,
+            "season_number": 2,
+            "episode_number": 20,
+            "name": "Into the Labyrinth",
+            "air_date": "2024-06-03"
+          },
+          {
+            "id": 5124233,
+            "season_number": 2,
+            "episode_number": 21,
+            "name": "Magic Circle to the Sixth Stratum",
+            "air_date": "2024-06-10"
+          },
+          { "id": 5124235, "season_number": 2, "episode_number": 22, "name": "Parents", "air_date": "2024-06-17" },
+          {
+            "id": 5124236,
+            "season_number": 2,
+            "episode_number": 23,
+            "name": "Let's Go Home",
+            "air_date": "2024-06-24"
+          },
+          { "id": 5124237, "season_number": 2, "episode_number": 24, "name": "Succession", "air_date": "2024-07-01" }
+        ]
+      },
+      "season:400493": {
+        "parent": "tv:94664",
+        "id": 400493,
+        "season_number": 3,
+        "episodes": [
+          {
+            "id": 7051940,
+            "season_number": 3,
+            "episode_number": 1,
+            "name": "Burn Bright, Mad Dog",
+            "air_date": "2026-07-04"
+          },
+          {
+            "id": 7431410,
+            "season_number": 3,
+            "episode_number": 2,
+            "name": "Howl, Mad Dog",
+            "air_date": "2026-07-04"
+          },
+          {
+            "id": 7431411,
+            "season_number": 3,
+            "episode_number": 3,
+            "name": "Life Back at Home",
+            "air_date": "2026-07-13"
+          },
+          {
+            "id": 7478540,
+            "season_number": 3,
+            "episode_number": 4,
+            "name": "A King-Class Water Mage",
+            "air_date": "2026-07-20"
+          },
+          { "id": 7478545, "season_number": 3, "episode_number": 5, "name": "Celebrations", "air_date": "2026-07-27" },
+          {
+            "id": 7478547,
+            "season_number": 3,
+            "episode_number": 6,
+            "name": "Another Domestic Disaster?",
+            "air_date": "2026-08-03"
+          },
+          { "id": 7478548, "season_number": 3, "episode_number": 7, "name": "Phase Four", "air_date": "2026-08-10" },
+          {
+            "id": 7478550,
+            "season_number": 3,
+            "episode_number": 8,
+            "name": "The Flying Fortress",
+            "air_date": "2026-08-17"
+          },
+          { "id": 7478552, "season_number": 3, "episode_number": 9, "name": "Lament", "air_date": "2026-08-24" },
+          {
+            "id": 7478555,
+            "season_number": 3,
+            "episode_number": 10,
+            "name": "An Audience with an Immortal Demon King",
+            "air_date": "2026-08-31"
+          },
+          {
+            "id": 7478563,
+            "season_number": 3,
+            "episode_number": 11,
+            "name": "Turning Point 4",
+            "air_date": "2026-09-07"
+          },
+          {
+            "id": 7478566,
+            "season_number": 3,
+            "episode_number": 12,
+            "name": "An End and a Beginning",
+            "air_date": "2026-09-14"
+          },
+          { "id": 7478568, "season_number": 3, "episode_number": 13, "name": "The Diary", "air_date": "2026-09-21" },
+          { "id": 7478569, "season_number": 3, "episode_number": 14, "name": "Resolve", "air_date": "2026-09-28" }
+        ]
+      }
+    }
+  },
+  "mappings": [
+    "co.anilist://media/146065 :: episode(episode=1) <=> com.thetvdb://series/371310 :: episode(episode=2, order=official, season=0)",
+    "co.anilist://media/146065 :: episode(episode=1) <=> net.myanimelist://anime/55818",
+    "co.anilist://media/146065 :: episode(episode=1) <=> net.myanimelist://anime/55818 :: episode(episode=1)",
+    "co.anilist://media/146065 :: episode(episode=1) <=> org.themoviedb://tv/94664 :: episode(episode=2, season=0)",
+    "co.anilist://media/146065 :: episode(episode=1..13) <=> com.thetvdb://series/371310 :: episode(episode=1..13, order=dvd, season=2)",
+    "co.anilist://media/146065 :: episode(episode=1..13) <=> com.thetvdb://series/371310 :: episode(episode=25..37, order=absolute, season=1)",
+    "co.anilist://media/146065 :: episode(episode=2..13) <=> com.thetvdb://series/371310 :: episode(episode=1..12, order=official, season=2)",
+    "co.anilist://media/146065 :: episode(episode=2..13) <=> net.myanimelist://anime/51179 :: episode(episode=1..12)",
+    "co.anilist://media/146065 :: episode(episode=2..13) <=> org.themoviedb://tv/94664 :: episode(episode=1..12, season=2)",
+    "co.anilist://media/146065 <=> net.myanimelist://anime/51179",
+    "co.anilist://media/166873 :: episode(episode=1..12) <=> com.thetvdb://series/371310 :: episode(episode=13..24, order=official, season=2)",
+    "co.anilist://media/166873 :: episode(episode=1..12) <=> com.thetvdb://series/371310 :: episode(episode=14..25, order=dvd, season=2)",
+    "co.anilist://media/166873 :: episode(episode=1..12) <=> com.thetvdb://series/371310 :: episode(episode=38..49, order=absolute, season=1)",
+    "co.anilist://media/166873 :: episode(episode=1..12) <=> net.myanimelist://anime/55888 :: episode(episode=1..12)",
+    "co.anilist://media/166873 :: episode(episode=1..12) <=> org.themoviedb://tv/94664 :: episode(episode=13..24, season=2)",
+    "co.anilist://media/166873 <=> net.myanimelist://anime/55888",
+    "com.thetvdb://series/371310 :: episode(episode=1, order=dvd, season=2) <=> net.myanimelist://anime/55818",
+    "com.thetvdb://series/371310 :: episode(episode=1, order=dvd, season=2) <=> net.myanimelist://anime/55818 :: episode(episode=1)",
+    "com.thetvdb://series/371310 :: episode(episode=1, order=dvd, season=2) <=> org.themoviedb://tv/94664 :: episode(episode=2, season=0)",
+    "com.thetvdb://series/371310 :: episode(episode=1..12, order=official, season=2) <=> net.myanimelist://anime/51179 :: episode(episode=1..12)",
+    "com.thetvdb://series/371310 :: episode(episode=1..14, order=dvd, season=3) <=> org.themoviedb://tv/94664 :: episode(episode=1..14, season=3)",
+    "com.thetvdb://series/371310 :: episode(episode=1..14, order=official, season=3) <=> org.themoviedb://tv/94664 :: episode(episode=1..14, season=3)",
+    "com.thetvdb://series/371310 :: episode(episode=1..16, order=absolute, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=1..16, season=1)",
+    "com.thetvdb://series/371310 :: episode(episode=1..23, order=dvd, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=1..23, season=1)",
+    "com.thetvdb://series/371310 :: episode(episode=1..23, order=official, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=1..23, season=1)",
+    "com.thetvdb://series/371310 :: episode(episode=1..24, order=official, season=2) <=> org.themoviedb://tv/94664 :: episode(episode=1..24, season=2)",
+    "com.thetvdb://series/371310 :: episode(episode=1..3, order=official, season=0) <=> org.themoviedb://tv/94664 :: episode(episode=1..3, season=0)",
+    "com.thetvdb://series/371310 :: episode(episode=13..24, order=official, season=2) <=> net.myanimelist://anime/55888 :: episode(episode=1..12)",
+    "com.thetvdb://series/371310 :: episode(episode=14..25, order=dvd, season=2) <=> net.myanimelist://anime/55888 :: episode(episode=1..12)",
+    "com.thetvdb://series/371310 :: episode(episode=17, order=absolute, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=1, season=0)",
+    "com.thetvdb://series/371310 :: episode(episode=18..24, order=absolute, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=17..23, season=1)",
+    "com.thetvdb://series/371310 :: episode(episode=2, order=official, season=0) <=> net.myanimelist://anime/55818",
+    "com.thetvdb://series/371310 :: episode(episode=2, order=official, season=0) <=> net.myanimelist://anime/55818 :: episode(episode=1)",
+    "com.thetvdb://series/371310 :: episode(episode=2..13, order=dvd, season=2) <=> net.myanimelist://anime/51179 :: episode(episode=1..12)",
+    "com.thetvdb://series/371310 :: episode(episode=2..25, order=dvd, season=2) <=> org.themoviedb://tv/94664 :: episode(episode=1..24, season=2)",
+    "com.thetvdb://series/371310 :: episode(episode=24, order=dvd, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=1, season=0)",
+    "com.thetvdb://series/371310 :: episode(episode=25, order=absolute, season=1) <=> net.myanimelist://anime/55818",
+    "com.thetvdb://series/371310 :: episode(episode=25, order=absolute, season=1) <=> net.myanimelist://anime/55818 :: episode(episode=1)",
+    "com.thetvdb://series/371310 :: episode(episode=25, order=absolute, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=2, season=0)",
+    "com.thetvdb://series/371310 :: episode(episode=26..37, order=absolute, season=1) <=> net.myanimelist://anime/51179 :: episode(episode=1..12)",
+    "com.thetvdb://series/371310 :: episode(episode=26..49, order=absolute, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=1..24, season=2)",
+    "com.thetvdb://series/371310 :: episode(episode=38..49, order=absolute, season=1) <=> net.myanimelist://anime/55888 :: episode(episode=1..12)",
+    "com.thetvdb://series/371310 :: episode(episode=50..63, order=absolute, season=1) <=> org.themoviedb://tv/94664 :: episode(episode=1..14, season=3)",
+    "com.thetvdb://series/371310 :: season(order=dvd, season=1) <=> org.themoviedb://tv/94664 :: season(season=1)",
+    "com.thetvdb://series/371310 :: season(order=dvd, season=2) <=> org.themoviedb://tv/94664 :: season(season=2)",
+    "com.thetvdb://series/371310 :: season(order=dvd, season=3) <=> org.themoviedb://tv/94664 :: season(season=3)",
+    "com.thetvdb://series/371310 :: season(order=official, season=1) <=> org.themoviedb://tv/94664 :: season(season=1)",
+    "com.thetvdb://series/371310 :: season(order=official, season=2) <=> org.themoviedb://tv/94664 :: season(season=2)",
+    "com.thetvdb://series/371310 :: season(order=official, season=3) <=> org.themoviedb://tv/94664 :: season(season=3)",
+    "com.thetvdb://series/371310 <=> org.themoviedb://tv/94664",
+    "net.myanimelist://anime/51179 :: episode(episode=1..12) <=> org.themoviedb://tv/94664 :: episode(episode=1..12, season=2)",
+    "net.myanimelist://anime/55818 :: episode(episode=1) <=> org.themoviedb://tv/94664 :: episode(episode=2, season=0)",
+    "net.myanimelist://anime/55818 <=> org.themoviedb://tv/94664 :: episode(episode=2, season=0)",
+    "net.myanimelist://anime/55888 :: episode(episode=1..12) <=> org.themoviedb://tv/94664 :: episode(episode=13..24, season=2)"
+  ]
+}

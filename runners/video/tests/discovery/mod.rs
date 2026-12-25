@@ -1,6 +1,7 @@
 mod publication;
 mod review;
 mod server;
+mod shows;
 
 use serde_json::json;
 use trakkin_mappings_corpus::testing::Repository;

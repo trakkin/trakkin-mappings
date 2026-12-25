@@ -1,0 +1,580 @@
+{
+  "about": "TMDB lists three regular episodes as specials, and the DVD order differs.",
+  "records": {
+    "com.thetvdb": {
+      "series:78874": {
+        "series": {
+          "id": 78874,
+          "name": "Firefly",
+          "firstAired": "2002-09-20",
+          "lastAired": "2003-07-28",
+          "status": {
+            "name": "Ended"
+          },
+          "genres": [],
+          "remoteIds": [
+            {
+              "sourceName": "IMDB",
+              "id": "tt0303461"
+            },
+            {
+              "sourceName": "TheMovieDB.com",
+              "id": "1437"
+            }
+          ],
+          "seasonTypes": [
+            {
+              "id": 1,
+              "type": "official"
+            },
+            {
+              "id": 2,
+              "type": "dvd"
+            },
+            {
+              "id": 3,
+              "type": "absolute"
+            }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            {
+              "id": 415679,
+              "seasonNumber": 0,
+              "number": 1,
+              "name": "Serenity",
+              "aired": "2005-09-03"
+            },
+            {
+              "id": 967981,
+              "seasonNumber": 0,
+              "number": 2,
+              "name": "Done the Impossible",
+              "aired": "2006-07-28"
+            },
+            {
+              "id": 4360465,
+              "seasonNumber": 0,
+              "number": 3,
+              "name": "Browncoats Unite",
+              "aired": "2012-11-11"
+            },
+            {
+              "id": 8894465,
+              "seasonNumber": 0,
+              "number": 4,
+              "name": "R. Tam Sessions",
+              "aired": "2005-09-07"
+            },
+            {
+              "id": 9296666,
+              "seasonNumber": 0,
+              "number": 5,
+              "name": "Here's How It Was: The Making of 'Firefly'",
+              "aired": "2003-12-09"
+            },
+            {
+              "id": 9296672,
+              "seasonNumber": 0,
+              "number": 6,
+              "name": "Serenity: The 10th Character",
+              "aired": "2003-12-09"
+            },
+            {
+              "id": 297989,
+              "seasonNumber": 1,
+              "number": 1,
+              "name": "The Train Job",
+              "aired": "2002-09-20"
+            },
+            {
+              "id": 297990,
+              "seasonNumber": 1,
+              "number": 2,
+              "name": "Bushwhacked",
+              "aired": "2002-09-27"
+            },
+            {
+              "id": 297991,
+              "seasonNumber": 1,
+              "number": 3,
+              "name": "Our Mrs. Reynolds",
+              "aired": "2002-10-04"
+            },
+            {
+              "id": 297992,
+              "seasonNumber": 1,
+              "number": 4,
+              "name": "Jaynestown",
+              "aired": "2002-10-18"
+            },
+            {
+              "id": 297993,
+              "seasonNumber": 1,
+              "number": 5,
+              "name": "Out of Gas",
+              "aired": "2002-10-25"
+            },
+            {
+              "id": 297994,
+              "seasonNumber": 1,
+              "number": 6,
+              "name": "Shindig",
+              "aired": "2002-11-01"
+            },
+            {
+              "id": 297995,
+              "seasonNumber": 1,
+              "number": 7,
+              "name": "Safe",
+              "aired": "2002-11-08"
+            },
+            {
+              "id": 297996,
+              "seasonNumber": 1,
+              "number": 8,
+              "name": "Ariel",
+              "aired": "2002-11-15"
+            },
+            {
+              "id": 297997,
+              "seasonNumber": 1,
+              "number": 9,
+              "name": "War Stories",
+              "aired": "2002-12-06"
+            },
+            {
+              "id": 297998,
+              "seasonNumber": 1,
+              "number": 10,
+              "name": "Objects in Space",
+              "aired": "2002-12-13"
+            },
+            {
+              "id": 297999,
+              "seasonNumber": 1,
+              "number": 11,
+              "name": "Serenity",
+              "aired": "2002-12-20"
+            },
+            {
+              "id": 298001,
+              "seasonNumber": 1,
+              "number": 12,
+              "name": "Heart of Gold",
+              "aired": "2003-06-23"
+            },
+            {
+              "id": 298002,
+              "seasonNumber": 1,
+              "number": 13,
+              "name": "Trash",
+              "aired": "2003-07-21"
+            },
+            {
+              "id": 298003,
+              "seasonNumber": 1,
+              "number": 14,
+              "name": "The Message",
+              "aired": "2003-07-28"
+            }
+          ],
+          "dvd": [
+            {
+              "id": 415679,
+              "seasonNumber": 0,
+              "number": 1
+            },
+            {
+              "id": 967981,
+              "seasonNumber": 0,
+              "number": 2
+            },
+            {
+              "id": 4360465,
+              "seasonNumber": 0,
+              "number": 3
+            },
+            {
+              "id": 297999,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 297989,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 297990,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 297994,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 297995,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 297991,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 297992,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 297993,
+              "seasonNumber": 1,
+              "number": 8
+            },
+            {
+              "id": 297996,
+              "seasonNumber": 1,
+              "number": 9
+            },
+            {
+              "id": 297997,
+              "seasonNumber": 1,
+              "number": 10
+            },
+            {
+              "id": 298002,
+              "seasonNumber": 1,
+              "number": 11
+            },
+            {
+              "id": 298003,
+              "seasonNumber": 1,
+              "number": 12
+            },
+            {
+              "id": 298001,
+              "seasonNumber": 1,
+              "number": 13
+            },
+            {
+              "id": 297998,
+              "seasonNumber": 1,
+              "number": 14
+            }
+          ],
+          "absolute": [
+            {
+              "id": 297999,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 297989,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 297990,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 297994,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 297995,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 297991,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 297992,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 297993,
+              "seasonNumber": 1,
+              "number": 8
+            },
+            {
+              "id": 297996,
+              "seasonNumber": 1,
+              "number": 9
+            },
+            {
+              "id": 297997,
+              "seasonNumber": 1,
+              "number": 10
+            },
+            {
+              "id": 298002,
+              "seasonNumber": 1,
+              "number": 11
+            },
+            {
+              "id": 298003,
+              "seasonNumber": 1,
+              "number": 12
+            },
+            {
+              "id": 298001,
+              "seasonNumber": 1,
+              "number": 13
+            },
+            {
+              "id": 297998,
+              "seasonNumber": 1,
+              "number": 14
+            },
+            {
+              "id": 415679,
+              "seasonNumber": 1,
+              "number": 15
+            }
+          ]
+        },
+        "episode_order_complete": {
+          "official": true,
+          "dvd": true,
+          "absolute": true
+        }
+      }
+    },
+    "org.themoviedb": {
+      "tv:1437": {
+        "id": 1437,
+        "name": "Firefly",
+        "original_name": "Firefly",
+        "first_air_date": "2002-09-20",
+        "last_air_date": "2002-12-20",
+        "status": "Canceled",
+        "genres": [],
+        "external_ids": {
+          "imdb_id": "tt0303461",
+          "tvdb_id": 78874
+        },
+        "seasons": [
+          {
+            "id": 3847,
+            "season_number": 0,
+            "episode_count": 12
+          },
+          {
+            "id": 3846,
+            "season_number": 1,
+            "episode_count": 11
+          }
+        ]
+      },
+      "season:3847": {
+        "parent": "tv:1437",
+        "id": 3847,
+        "season_number": 0,
+        "episodes": [
+          {
+            "id": 4257250,
+            "season_number": 0,
+            "episode_number": 1,
+            "name": "Trash",
+            "air_date": "2003-06-28"
+          },
+          {
+            "id": 4257251,
+            "season_number": 0,
+            "episode_number": 2,
+            "name": "The Message",
+            "air_date": "2003-07-15"
+          },
+          {
+            "id": 4257252,
+            "season_number": 0,
+            "episode_number": 3,
+            "name": "Heart of Gold",
+            "air_date": "2003-08-19"
+          },
+          {
+            "id": 66448,
+            "season_number": 0,
+            "episode_number": 4,
+            "name": "Here’s How It Was: The Making of \"Firefly\"",
+            "air_date": "2003-12-09"
+          },
+          {
+            "id": 66449,
+            "season_number": 0,
+            "episode_number": 5,
+            "name": "Done the Impossible",
+            "air_date": "2006-07-28"
+          },
+          {
+            "id": 66451,
+            "season_number": 0,
+            "episode_number": 6,
+            "name": "Browncoats Unite",
+            "air_date": "2012-11-11"
+          },
+          {
+            "id": 2235074,
+            "season_number": 0,
+            "episode_number": 7,
+            "name": "Adam Baldwin Sings \"Hero of Canton\"",
+            "air_date": "2012-11-13"
+          },
+          {
+            "id": 2235075,
+            "season_number": 0,
+            "episode_number": 8,
+            "name": "Alan Tudyk's Audition",
+            "air_date": "2012-11-16"
+          },
+          {
+            "id": 2235080,
+            "season_number": 0,
+            "episode_number": 9,
+            "name": "Gag Reel",
+            "air_date": "2012-11-27"
+          },
+          {
+            "id": 2235081,
+            "season_number": 0,
+            "episode_number": 10,
+            "name": "Joss Whedon Sings the \"Firefly\" Theme",
+            "air_date": "2012-11-30"
+          },
+          {
+            "id": 2235082,
+            "season_number": 0,
+            "episode_number": 11,
+            "name": "Joss Tours the Set",
+            "air_date": "2012-12-02"
+          },
+          {
+            "id": 2542314,
+            "season_number": 0,
+            "episode_number": 12,
+            "name": "The 10th Character"
+          }
+        ]
+      },
+      "season:3846": {
+        "parent": "tv:1437",
+        "id": 3846,
+        "season_number": 1,
+        "episodes": [
+          {
+            "id": 1048594,
+            "season_number": 1,
+            "episode_number": 1,
+            "name": "The Train Job",
+            "air_date": "2002-09-20"
+          },
+          {
+            "id": 1048595,
+            "season_number": 1,
+            "episode_number": 2,
+            "name": "Bushwhacked",
+            "air_date": "2002-09-27"
+          },
+          {
+            "id": 1048598,
+            "season_number": 1,
+            "episode_number": 3,
+            "name": "Our Mrs. Reynolds",
+            "air_date": "2002-10-04"
+          },
+          {
+            "id": 1048599,
+            "season_number": 1,
+            "episode_number": 4,
+            "name": "Jaynestown",
+            "air_date": "2002-10-18"
+          },
+          {
+            "id": 1048600,
+            "season_number": 1,
+            "episode_number": 5,
+            "name": "Out of Gas",
+            "air_date": "2002-10-25"
+          },
+          {
+            "id": 1048596,
+            "season_number": 1,
+            "episode_number": 6,
+            "name": "Shindig",
+            "air_date": "2002-11-01"
+          },
+          {
+            "id": 1048597,
+            "season_number": 1,
+            "episode_number": 7,
+            "name": "Safe",
+            "air_date": "2002-11-08"
+          },
+          {
+            "id": 1048601,
+            "season_number": 1,
+            "episode_number": 8,
+            "name": "Ariel",
+            "air_date": "2002-11-15"
+          },
+          {
+            "id": 1048602,
+            "season_number": 1,
+            "episode_number": 9,
+            "name": "War Stories",
+            "air_date": "2002-12-06"
+          },
+          {
+            "id": 1048606,
+            "season_number": 1,
+            "episode_number": 10,
+            "name": "Objects in Space",
+            "air_date": "2002-12-13"
+          },
+          {
+            "id": 1048593,
+            "season_number": 1,
+            "episode_number": 11,
+            "name": "Serenity",
+            "air_date": "2002-12-20"
+          }
+        ]
+      }
+    }
+  },
+  "mappings": [
+    "com.thetvdb://series/78874 :: episode(episode=1, order=absolute, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=11, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=1, order=dvd, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=11, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=1..11, order=official, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=1..11, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=11..13, order=absolute, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=1..3, season=0)",
+    "com.thetvdb://series/78874 :: episode(episode=11..13, order=dvd, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=1..3, season=0)",
+    "com.thetvdb://series/78874 :: episode(episode=12, order=official, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=3, season=0)",
+    "com.thetvdb://series/78874 :: episode(episode=13..14, order=official, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=1..2, season=0)",
+    "com.thetvdb://series/78874 :: episode(episode=14, order=absolute, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=10, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=14, order=dvd, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=10, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=2..3, order=absolute, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=1..2, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=2..3, order=dvd, season=0) <=> org.themoviedb://tv/1437 :: episode(episode=5..6, season=0)",
+    "com.thetvdb://series/78874 :: episode(episode=2..3, order=dvd, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=1..2, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=2..3, order=official, season=0) <=> org.themoviedb://tv/1437 :: episode(episode=5..6, season=0)",
+    "com.thetvdb://series/78874 :: episode(episode=4..5, order=absolute, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=6..7, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=4..5, order=dvd, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=6..7, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=5, order=official, season=0) <=> org.themoviedb://tv/1437 :: episode(episode=4, season=0)",
+    "com.thetvdb://series/78874 :: episode(episode=6..8, order=absolute, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=3..5, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=6..8, order=dvd, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=3..5, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=9..10, order=absolute, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=8..9, season=1)",
+    "com.thetvdb://series/78874 :: episode(episode=9..10, order=dvd, season=1) <=> org.themoviedb://tv/1437 :: episode(episode=8..9, season=1)",
+    "com.thetvdb://series/78874 <=> org.themoviedb://tv/1437"
+  ]
+}

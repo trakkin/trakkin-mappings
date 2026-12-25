@@ -1,0 +1,2296 @@
+{
+  "about": "TMDB has several seasons in one, a film is also a special, and a music video came out next to an episode.",
+  "records": {
+    "co.anilist": {
+      "media:113415": {
+        "id": 113415,
+        "idMal": 40748,
+        "type": "ANIME",
+        "format": "TV",
+        "status": "FINISHED",
+        "episodes": 24,
+        "title": {
+          "romaji": "Jujutsu Kaisen",
+          "english": "JUJUTSU KAISEN",
+          "native": "呪術廻戦"
+        },
+        "synonyms": [
+          "JJK",
+          "Sorcery Fight",
+          "咒术回战",
+          "주술회전",
+          "มหาเวทย์ผนึกมาร",
+          "جوجوتسو كايسن",
+          "Магическая битва",
+          "咒術迴戰",
+          "Chú Thuật Hồi Chiến"
+        ],
+        "startDate": {
+          "day": 3,
+          "month": 10,
+          "year": 2020
+        },
+        "endDate": {
+          "day": 27,
+          "month": 3,
+          "year": 2021
+        },
+        "relations": {
+          "edges": [
+            {
+              "relationType": "PREQUEL",
+              "node": {
+                "id": 131573
+              }
+            },
+            {
+              "relationType": "SEQUEL",
+              "node": {
+                "id": 145064
+              }
+            }
+          ]
+        }
+      },
+      "media:145064": {
+        "id": 145064,
+        "idMal": 51009,
+        "type": "ANIME",
+        "format": "TV",
+        "status": "FINISHED",
+        "episodes": 23,
+        "title": {
+          "romaji": "Jujutsu Kaisen 2nd Season",
+          "english": "JUJUTSU KAISEN Season 2",
+          "native": "呪術廻戦 第2期"
+        },
+        "synonyms": [
+          "呪術廻戦 懐玉・玉折／渋谷事変 ",
+          "Jujutsu Kaisen: Kaigyoku Gyokusetsu / Shibuya Jihen",
+          "Jujutsu Kaisen: Hidden Inventory / Premature Death",
+          "JJK2",
+          "咒術迴戰  第二季",
+          "มหาเวทย์ผนึกมาร ภาค 2 ",
+          "咒术回战 2",
+          "2جوجوتسو كايسن ",
+          "Jujutsu Kaisen: Shibuya Incident"
+        ],
+        "startDate": {
+          "day": 6,
+          "month": 7,
+          "year": 2023
+        },
+        "endDate": {
+          "day": 28,
+          "month": 12,
+          "year": 2023
+        },
+        "relations": {
+          "edges": [
+            {
+              "relationType": "PREQUEL",
+              "node": {
+                "id": 113415
+              }
+            }
+          ]
+        }
+      },
+      "media:131573": {
+        "id": 131573,
+        "idMal": 48561,
+        "type": "ANIME",
+        "format": "MOVIE",
+        "status": "FINISHED",
+        "episodes": 1,
+        "title": {
+          "romaji": "Jujutsu Kaisen 0",
+          "english": "JUJUTSU KAISEN 0",
+          "native": "呪術廻戦 0"
+        },
+        "synonyms": [
+          "JJK 0",
+          "咒术回战0",
+          "มหาเวทย์ผนึกมาร : ซีโร่",
+          "‎جوجوتسو كايسن 0",
+          "Jujutsu Kaisen Movie",
+          "Магическая битва 0"
+        ],
+        "startDate": {
+          "day": 24,
+          "month": 12,
+          "year": 2021
+        },
+        "endDate": {
+          "day": 24,
+          "month": 12,
+          "year": 2021
+        },
+        "relations": {
+          "edges": [
+            {
+              "relationType": "SEQUEL",
+              "node": {
+                "id": 113415
+              }
+            }
+          ]
+        }
+      }
+    },
+    "com.thetvdb": {
+      "series:377543": {
+        "series": {
+          "id": 377543,
+          "name": "呪術廻戦",
+          "firstAired": "2020-10-03",
+          "lastAired": "2026-03-27",
+          "status": {
+            "name": "Continuing"
+          },
+          "genres": [
+            {
+              "name": "Animation"
+            },
+            {
+              "name": "Anime"
+            }
+          ],
+          "remoteIds": [
+            {
+              "sourceName": "IMDB",
+              "id": "tt12343534"
+            },
+            {
+              "sourceName": "TheMovieDB.com",
+              "id": "95479"
+            }
+          ],
+          "seasonTypes": [
+            {
+              "id": 1,
+              "type": "official"
+            },
+            {
+              "id": 2,
+              "type": "dvd"
+            },
+            {
+              "id": 3,
+              "type": "absolute"
+            }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            {
+              "id": 8128949,
+              "seasonNumber": 0,
+              "number": 1,
+              "name": "新春特番",
+              "aired": "2021-01-09"
+            },
+            {
+              "id": 8912617,
+              "seasonNumber": 0,
+              "number": 2,
+              "name": "劇場版 呪術廻戦 0",
+              "aired": "2021-12-24"
+            },
+            {
+              "id": 9959735,
+              "seasonNumber": 0,
+              "number": 3,
+              "name": "Season 2 - 閑話前編",
+              "aired": "2023-08-11"
+            },
+            {
+              "id": 9961070,
+              "seasonNumber": 0,
+              "number": 4,
+              "name": "Season 2 - 閑話後編",
+              "aired": "2023-08-18"
+            },
+            {
+              "id": 11501115,
+              "seasonNumber": 0,
+              "number": 6,
+              "name": "『劇場版 呪術廻戦「渋谷事変 特別編集版」×「死滅回游 先行上映」",
+              "aired": "2025-11-07"
+            },
+            {
+              "id": 11519506,
+              "seasonNumber": 0,
+              "number": 7,
+              "name": "呪術廻戦 懐玉・玉折",
+              "aired": "2025-05-30"
+            },
+            {
+              "id": 11547985,
+              "seasonNumber": 0,
+              "number": 8,
+              "name": "「死滅回游 前編」閑話",
+              "aired": "2026-02-20"
+            },
+            {
+              "id": 7752235,
+              "seasonNumber": 1,
+              "number": 1,
+              "name": "両面宿儺",
+              "aired": "2020-10-03"
+            },
+            {
+              "id": 7925272,
+              "seasonNumber": 1,
+              "number": 2,
+              "name": "自分のために",
+              "aired": "2020-10-10"
+            },
+            {
+              "id": 7925273,
+              "seasonNumber": 1,
+              "number": 3,
+              "name": "鉄骨娘",
+              "aired": "2020-10-17"
+            },
+            {
+              "id": 7925274,
+              "seasonNumber": 1,
+              "number": 4,
+              "name": "呪胎戴天",
+              "aired": "2020-10-24"
+            },
+            {
+              "id": 7925275,
+              "seasonNumber": 1,
+              "number": 5,
+              "name": "呪胎戴天－弐－",
+              "aired": "2020-10-31"
+            },
+            {
+              "id": 7925276,
+              "seasonNumber": 1,
+              "number": 6,
+              "name": "雨後",
+              "aired": "2020-11-07"
+            },
+            {
+              "id": 7925277,
+              "seasonNumber": 1,
+              "number": 7,
+              "name": "急襲",
+              "aired": "2020-11-14"
+            },
+            {
+              "id": 7925278,
+              "seasonNumber": 1,
+              "number": 8,
+              "name": "退屈",
+              "aired": "2020-11-21"
+            },
+            {
+              "id": 7925279,
+              "seasonNumber": 1,
+              "number": 9,
+              "name": "幼魚と逆罰",
+              "aired": "2020-11-28"
+            },
+            {
+              "id": 7925280,
+              "seasonNumber": 1,
+              "number": 10,
+              "name": "無為転変",
+              "aired": "2020-12-05"
+            },
+            {
+              "id": 7925281,
+              "seasonNumber": 1,
+              "number": 11,
+              "name": "固陋蠢愚",
+              "aired": "2020-12-12"
+            },
+            {
+              "id": 7925282,
+              "seasonNumber": 1,
+              "number": 12,
+              "name": "いつかの君へ",
+              "aired": "2020-12-19"
+            },
+            {
+              "id": 7973182,
+              "seasonNumber": 1,
+              "number": 13,
+              "name": "また明日",
+              "aired": "2020-12-26"
+            },
+            {
+              "id": 7973186,
+              "seasonNumber": 1,
+              "number": 14,
+              "name": "京都姉妹校交流会－団体戦⓪－",
+              "aired": "2021-01-16"
+            },
+            {
+              "id": 7973187,
+              "seasonNumber": 1,
+              "number": 15,
+              "name": "京都姉妹校交流会－団体戦①－",
+              "aired": "2021-01-23"
+            },
+            {
+              "id": 7973190,
+              "seasonNumber": 1,
+              "number": 16,
+              "name": "京都姉妹校交流会－団体戦②－",
+              "aired": "2021-01-30"
+            },
+            {
+              "id": 7973192,
+              "seasonNumber": 1,
+              "number": 17,
+              "name": "京都姉妹校交流会―団体戦③―",
+              "aired": "2021-02-06"
+            },
+            {
+              "id": 7973194,
+              "seasonNumber": 1,
+              "number": 18,
+              "name": "賢者",
+              "aired": "2021-02-13"
+            },
+            {
+              "id": 7973197,
+              "seasonNumber": 1,
+              "number": 19,
+              "name": "黒閃",
+              "aired": "2021-02-20"
+            },
+            {
+              "id": 7973200,
+              "seasonNumber": 1,
+              "number": 20,
+              "name": "規格外",
+              "aired": "2021-02-27"
+            },
+            {
+              "id": 7973202,
+              "seasonNumber": 1,
+              "number": 21,
+              "name": "呪術甲子園",
+              "aired": "2021-03-06"
+            },
+            {
+              "id": 7973204,
+              "seasonNumber": 1,
+              "number": 22,
+              "name": "起首雷同",
+              "aired": "2021-03-13"
+            },
+            {
+              "id": 7973207,
+              "seasonNumber": 1,
+              "number": 23,
+              "name": "起首雷同―弐―",
+              "aired": "2021-03-20"
+            },
+            {
+              "id": 7973210,
+              "seasonNumber": 1,
+              "number": 24,
+              "name": "共犯",
+              "aired": "2021-03-27"
+            },
+            {
+              "id": 9000784,
+              "seasonNumber": 2,
+              "number": 1,
+              "name": "懐玉",
+              "aired": "2023-07-06"
+            },
+            {
+              "id": 9816818,
+              "seasonNumber": 2,
+              "number": 2,
+              "name": "懐玉-弐-",
+              "aired": "2023-07-13"
+            },
+            {
+              "id": 9816819,
+              "seasonNumber": 2,
+              "number": 3,
+              "name": "懐玉-参-",
+              "aired": "2023-07-20"
+            },
+            {
+              "id": 9816820,
+              "seasonNumber": 2,
+              "number": 4,
+              "name": "懐玉-肆-",
+              "aired": "2023-07-27"
+            },
+            {
+              "id": 9816821,
+              "seasonNumber": 2,
+              "number": 5,
+              "name": "玉折",
+              "aired": "2023-08-03"
+            },
+            {
+              "id": 9816823,
+              "seasonNumber": 2,
+              "number": 6,
+              "name": "そういうこと",
+              "aired": "2023-08-31"
+            },
+            {
+              "id": 9816825,
+              "seasonNumber": 2,
+              "number": 7,
+              "name": "宵祭り",
+              "aired": "2023-09-07"
+            },
+            {
+              "id": 9816826,
+              "seasonNumber": 2,
+              "number": 8,
+              "name": "渋谷事変",
+              "aired": "2023-09-14"
+            },
+            {
+              "id": 9816827,
+              "seasonNumber": 2,
+              "number": 9,
+              "name": "渋谷事変 開門",
+              "aired": "2023-09-21"
+            },
+            {
+              "id": 9816828,
+              "seasonNumber": 2,
+              "number": 10,
+              "name": "昏乱",
+              "aired": "2023-09-28"
+            },
+            {
+              "id": 9816829,
+              "seasonNumber": 2,
+              "number": 11,
+              "name": "降霊",
+              "aired": "2023-10-05"
+            },
+            {
+              "id": 9816830,
+              "seasonNumber": 2,
+              "number": 12,
+              "name": "鈍刀",
+              "aired": "2023-10-12"
+            },
+            {
+              "id": 9816831,
+              "seasonNumber": 2,
+              "number": 13,
+              "name": "赫鱗",
+              "aired": "2023-10-19"
+            },
+            {
+              "id": 9879034,
+              "seasonNumber": 2,
+              "number": 14,
+              "name": "揺蕩",
+              "aired": "2023-10-26"
+            },
+            {
+              "id": 9879035,
+              "seasonNumber": 2,
+              "number": 15,
+              "name": "揺蕩-弐-",
+              "aired": "2023-11-02"
+            },
+            {
+              "id": 9879036,
+              "seasonNumber": 2,
+              "number": 16,
+              "name": "霹靂",
+              "aired": "2023-11-09"
+            },
+            {
+              "id": 9879037,
+              "seasonNumber": 2,
+              "number": 17,
+              "name": "霹靂-弐-",
+              "aired": "2023-11-16"
+            },
+            {
+              "id": 9879038,
+              "seasonNumber": 2,
+              "number": 18,
+              "name": "理非",
+              "aired": "2023-11-23"
+            },
+            {
+              "id": 9879039,
+              "seasonNumber": 2,
+              "number": 19,
+              "name": "理非-弐-",
+              "aired": "2023-11-30"
+            },
+            {
+              "id": 9879040,
+              "seasonNumber": 2,
+              "number": 20,
+              "name": "理非-参-",
+              "aired": "2023-12-07"
+            },
+            {
+              "id": 9879041,
+              "seasonNumber": 2,
+              "number": 21,
+              "name": "変身",
+              "aired": "2023-12-14"
+            },
+            {
+              "id": 9879042,
+              "seasonNumber": 2,
+              "number": 22,
+              "name": "変身-弐-",
+              "aired": "2023-12-21"
+            },
+            {
+              "id": 9879043,
+              "seasonNumber": 2,
+              "number": 23,
+              "name": "渋谷事変 閉門",
+              "aired": "2023-12-28"
+            },
+            {
+              "id": 11441213,
+              "seasonNumber": 3,
+              "number": 1,
+              "name": "執行",
+              "aired": "2026-01-09"
+            },
+            {
+              "id": 11516722,
+              "seasonNumber": 3,
+              "number": 2,
+              "name": "もう一度",
+              "aired": "2026-01-09"
+            },
+            {
+              "id": 11547509,
+              "seasonNumber": 3,
+              "number": 3,
+              "name": "死滅回游について",
+              "aired": "2026-01-16"
+            },
+            {
+              "id": 11547510,
+              "seasonNumber": 3,
+              "number": 4,
+              "name": "葦を啣む",
+              "aired": "2026-01-23"
+            },
+            {
+              "id": 11547511,
+              "seasonNumber": 3,
+              "number": 5,
+              "name": "熱",
+              "aired": "2026-01-30"
+            },
+            {
+              "id": 11547512,
+              "seasonNumber": 3,
+              "number": 6,
+              "name": "部品",
+              "aired": "2026-02-06"
+            },
+            {
+              "id": 11547977,
+              "seasonNumber": 3,
+              "number": 7,
+              "name": "東京第１結界①",
+              "aired": "2026-02-13"
+            },
+            {
+              "id": 11547978,
+              "seasonNumber": 3,
+              "number": 8,
+              "name": "東京第１結界②",
+              "aired": "2026-02-27"
+            },
+            {
+              "id": 11547979,
+              "seasonNumber": 3,
+              "number": 9,
+              "name": "東京第１結界③",
+              "aired": "2026-03-06"
+            },
+            {
+              "id": 11547980,
+              "seasonNumber": 3,
+              "number": 10,
+              "name": "東京第１結界④",
+              "aired": "2026-03-13"
+            },
+            {
+              "id": 11547981,
+              "seasonNumber": 3,
+              "number": 11,
+              "name": "東京第１結界⑤",
+              "aired": "2026-03-20"
+            },
+            {
+              "id": 11547982,
+              "seasonNumber": 3,
+              "number": 12,
+              "name": "仙台結界",
+              "aired": "2026-03-27"
+            },
+            {
+              "id": 11952874,
+              "seasonNumber": 4,
+              "number": 1,
+              "name": "TBA"
+            }
+          ],
+          "dvd": [
+            {
+              "id": 7752235,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 7925272,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 7925273,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 7925274,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 7925275,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 7925276,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 7925277,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 7925278,
+              "seasonNumber": 1,
+              "number": 8
+            },
+            {
+              "id": 7925279,
+              "seasonNumber": 1,
+              "number": 9
+            },
+            {
+              "id": 7925280,
+              "seasonNumber": 1,
+              "number": 10
+            },
+            {
+              "id": 7925281,
+              "seasonNumber": 1,
+              "number": 11
+            },
+            {
+              "id": 7925282,
+              "seasonNumber": 1,
+              "number": 12
+            },
+            {
+              "id": 7973182,
+              "seasonNumber": 1,
+              "number": 13
+            },
+            {
+              "id": 7973186,
+              "seasonNumber": 1,
+              "number": 14
+            },
+            {
+              "id": 7973187,
+              "seasonNumber": 1,
+              "number": 15
+            },
+            {
+              "id": 7973190,
+              "seasonNumber": 1,
+              "number": 16
+            },
+            {
+              "id": 7973192,
+              "seasonNumber": 1,
+              "number": 17
+            },
+            {
+              "id": 7973194,
+              "seasonNumber": 1,
+              "number": 18
+            },
+            {
+              "id": 7973197,
+              "seasonNumber": 1,
+              "number": 19
+            },
+            {
+              "id": 7973200,
+              "seasonNumber": 1,
+              "number": 20
+            },
+            {
+              "id": 7973202,
+              "seasonNumber": 1,
+              "number": 21
+            },
+            {
+              "id": 7973204,
+              "seasonNumber": 1,
+              "number": 22
+            },
+            {
+              "id": 7973207,
+              "seasonNumber": 1,
+              "number": 23
+            },
+            {
+              "id": 7973210,
+              "seasonNumber": 1,
+              "number": 24
+            },
+            {
+              "id": 9000784,
+              "seasonNumber": 2,
+              "number": 1
+            },
+            {
+              "id": 9816818,
+              "seasonNumber": 2,
+              "number": 2
+            },
+            {
+              "id": 9816819,
+              "seasonNumber": 2,
+              "number": 3
+            },
+            {
+              "id": 9816820,
+              "seasonNumber": 2,
+              "number": 4
+            },
+            {
+              "id": 9816821,
+              "seasonNumber": 2,
+              "number": 5
+            },
+            {
+              "id": 9816823,
+              "seasonNumber": 2,
+              "number": 6
+            },
+            {
+              "id": 9816825,
+              "seasonNumber": 2,
+              "number": 7
+            },
+            {
+              "id": 9816826,
+              "seasonNumber": 2,
+              "number": 8
+            },
+            {
+              "id": 9816827,
+              "seasonNumber": 2,
+              "number": 9
+            },
+            {
+              "id": 9816828,
+              "seasonNumber": 2,
+              "number": 10
+            },
+            {
+              "id": 9816829,
+              "seasonNumber": 2,
+              "number": 11
+            },
+            {
+              "id": 9816830,
+              "seasonNumber": 2,
+              "number": 12
+            },
+            {
+              "id": 9816831,
+              "seasonNumber": 2,
+              "number": 13
+            },
+            {
+              "id": 9879034,
+              "seasonNumber": 2,
+              "number": 14
+            },
+            {
+              "id": 9879035,
+              "seasonNumber": 2,
+              "number": 15
+            },
+            {
+              "id": 9879036,
+              "seasonNumber": 2,
+              "number": 16
+            },
+            {
+              "id": 9879037,
+              "seasonNumber": 2,
+              "number": 17
+            },
+            {
+              "id": 9879038,
+              "seasonNumber": 2,
+              "number": 18
+            },
+            {
+              "id": 9879039,
+              "seasonNumber": 2,
+              "number": 19
+            },
+            {
+              "id": 9879040,
+              "seasonNumber": 2,
+              "number": 20
+            },
+            {
+              "id": 9879041,
+              "seasonNumber": 2,
+              "number": 21
+            },
+            {
+              "id": 9879042,
+              "seasonNumber": 2,
+              "number": 22
+            },
+            {
+              "id": 9879043,
+              "seasonNumber": 2,
+              "number": 23
+            },
+            {
+              "id": 11441213,
+              "seasonNumber": 3,
+              "number": 1
+            },
+            {
+              "id": 11516722,
+              "seasonNumber": 3,
+              "number": 2
+            },
+            {
+              "id": 11547509,
+              "seasonNumber": 3,
+              "number": 3
+            },
+            {
+              "id": 11547510,
+              "seasonNumber": 3,
+              "number": 4
+            },
+            {
+              "id": 11547511,
+              "seasonNumber": 3,
+              "number": 5
+            },
+            {
+              "id": 11547512,
+              "seasonNumber": 3,
+              "number": 6
+            },
+            {
+              "id": 11547977,
+              "seasonNumber": 3,
+              "number": 7
+            },
+            {
+              "id": 11547978,
+              "seasonNumber": 3,
+              "number": 8
+            },
+            {
+              "id": 11547979,
+              "seasonNumber": 3,
+              "number": 9
+            },
+            {
+              "id": 11547980,
+              "seasonNumber": 3,
+              "number": 10
+            },
+            {
+              "id": 11547981,
+              "seasonNumber": 3,
+              "number": 11
+            },
+            {
+              "id": 11547982,
+              "seasonNumber": 3,
+              "number": 12
+            }
+          ],
+          "absolute": [
+            {
+              "id": 7752235,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 7925272,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 7925273,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 7925274,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 7925275,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 7925276,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 7925277,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 7925278,
+              "seasonNumber": 1,
+              "number": 8
+            },
+            {
+              "id": 7925279,
+              "seasonNumber": 1,
+              "number": 9
+            },
+            {
+              "id": 7925280,
+              "seasonNumber": 1,
+              "number": 10
+            },
+            {
+              "id": 7925281,
+              "seasonNumber": 1,
+              "number": 11
+            },
+            {
+              "id": 7925282,
+              "seasonNumber": 1,
+              "number": 12
+            },
+            {
+              "id": 7973182,
+              "seasonNumber": 1,
+              "number": 13
+            },
+            {
+              "id": 7973186,
+              "seasonNumber": 1,
+              "number": 14
+            },
+            {
+              "id": 7973187,
+              "seasonNumber": 1,
+              "number": 15
+            },
+            {
+              "id": 7973190,
+              "seasonNumber": 1,
+              "number": 16
+            },
+            {
+              "id": 7973192,
+              "seasonNumber": 1,
+              "number": 17
+            },
+            {
+              "id": 7973194,
+              "seasonNumber": 1,
+              "number": 18
+            },
+            {
+              "id": 7973197,
+              "seasonNumber": 1,
+              "number": 19
+            },
+            {
+              "id": 7973200,
+              "seasonNumber": 1,
+              "number": 20
+            },
+            {
+              "id": 7973202,
+              "seasonNumber": 1,
+              "number": 21
+            },
+            {
+              "id": 7973204,
+              "seasonNumber": 1,
+              "number": 22
+            },
+            {
+              "id": 7973207,
+              "seasonNumber": 1,
+              "number": 23
+            },
+            {
+              "id": 7973210,
+              "seasonNumber": 1,
+              "number": 24
+            },
+            {
+              "id": 9000784,
+              "seasonNumber": 1,
+              "number": 25
+            },
+            {
+              "id": 9816818,
+              "seasonNumber": 1,
+              "number": 26
+            },
+            {
+              "id": 9816819,
+              "seasonNumber": 1,
+              "number": 27
+            },
+            {
+              "id": 9816820,
+              "seasonNumber": 1,
+              "number": 28
+            },
+            {
+              "id": 9816821,
+              "seasonNumber": 1,
+              "number": 29
+            },
+            {
+              "id": 9816823,
+              "seasonNumber": 1,
+              "number": 30
+            },
+            {
+              "id": 9816825,
+              "seasonNumber": 1,
+              "number": 31
+            },
+            {
+              "id": 9816826,
+              "seasonNumber": 1,
+              "number": 32
+            },
+            {
+              "id": 9816827,
+              "seasonNumber": 1,
+              "number": 33
+            },
+            {
+              "id": 9816828,
+              "seasonNumber": 1,
+              "number": 34
+            },
+            {
+              "id": 9816829,
+              "seasonNumber": 1,
+              "number": 35
+            },
+            {
+              "id": 9816830,
+              "seasonNumber": 1,
+              "number": 36
+            },
+            {
+              "id": 9816831,
+              "seasonNumber": 1,
+              "number": 37
+            },
+            {
+              "id": 9879034,
+              "seasonNumber": 1,
+              "number": 38
+            },
+            {
+              "id": 9879035,
+              "seasonNumber": 1,
+              "number": 39
+            },
+            {
+              "id": 9879036,
+              "seasonNumber": 1,
+              "number": 40
+            },
+            {
+              "id": 9879037,
+              "seasonNumber": 1,
+              "number": 41
+            },
+            {
+              "id": 9879038,
+              "seasonNumber": 1,
+              "number": 42
+            },
+            {
+              "id": 9879039,
+              "seasonNumber": 1,
+              "number": 43
+            },
+            {
+              "id": 9879040,
+              "seasonNumber": 1,
+              "number": 44
+            },
+            {
+              "id": 9879041,
+              "seasonNumber": 1,
+              "number": 45
+            },
+            {
+              "id": 9879042,
+              "seasonNumber": 1,
+              "number": 46
+            },
+            {
+              "id": 9879043,
+              "seasonNumber": 1,
+              "number": 47
+            },
+            {
+              "id": 11441213,
+              "seasonNumber": 1,
+              "number": 48
+            },
+            {
+              "id": 11516722,
+              "seasonNumber": 1,
+              "number": 49
+            },
+            {
+              "id": 11547509,
+              "seasonNumber": 1,
+              "number": 50
+            },
+            {
+              "id": 11547510,
+              "seasonNumber": 1,
+              "number": 51
+            },
+            {
+              "id": 11547511,
+              "seasonNumber": 1,
+              "number": 52
+            },
+            {
+              "id": 11547512,
+              "seasonNumber": 1,
+              "number": 53
+            },
+            {
+              "id": 11547977,
+              "seasonNumber": 1,
+              "number": 54
+            },
+            {
+              "id": 11547978,
+              "seasonNumber": 1,
+              "number": 55
+            },
+            {
+              "id": 11547979,
+              "seasonNumber": 1,
+              "number": 56
+            },
+            {
+              "id": 11547980,
+              "seasonNumber": 1,
+              "number": 57
+            },
+            {
+              "id": 11547981,
+              "seasonNumber": 1,
+              "number": 58
+            },
+            {
+              "id": 11547982,
+              "seasonNumber": 1,
+              "number": 59
+            },
+            {
+              "id": 11952874,
+              "seasonNumber": 1,
+              "number": 60
+            }
+          ]
+        },
+        "episode_order_complete": {
+          "official": true,
+          "dvd": true,
+          "absolute": true
+        }
+      },
+      "movie:158149": {
+        "id": 158149,
+        "name": "劇場版 呪術廻戦 0",
+        "year": "2021",
+        "first_release": {
+          "date": "2021-12-24"
+        },
+        "runtime": 105,
+        "genres": [
+          {
+            "name": "Animation"
+          },
+          {
+            "name": "Anime"
+          }
+        ],
+        "remoteIds": [
+          {
+            "sourceName": "IMDB",
+            "id": "tt14331144"
+          },
+          {
+            "sourceName": "TheMovieDB.com",
+            "id": "810693"
+          }
+        ]
+      }
+    },
+    "net.myanimelist": {
+      "anime:40748": {
+        "mal_id": 40748,
+        "type": "TV",
+        "status": "Finished Airing",
+        "episodes": 24,
+        "title": "Jujutsu Kaisen",
+        "title_english": "Jujutsu Kaisen",
+        "title_japanese": "呪術廻戦",
+        "title_synonyms": ["Sorcery Fight", "JJK"],
+        "aired": {
+          "from": "2020-10-03",
+          "to": "2021-03-27"
+        },
+        "episode_records": [
+          {
+            "mal_id": 1,
+            "title": "Ryomen Sukuna",
+            "title_japanese": "両面 宿儺",
+            "aired": "2020-10-03"
+          },
+          {
+            "mal_id": 2,
+            "title": "For Myself",
+            "title_japanese": "自分のために",
+            "aired": "2020-10-10"
+          },
+          {
+            "mal_id": 3,
+            "title": "Girl of Steel",
+            "title_japanese": "鉄骨娘",
+            "aired": "2020-10-17"
+          },
+          {
+            "mal_id": 4,
+            "title": "Curse Womb Must Die",
+            "title_japanese": "呪胎戴天",
+            "aired": "2020-10-24"
+          },
+          {
+            "mal_id": 5,
+            "title": "Curse Womb Must Die II",
+            "title_japanese": "呪胎戴天 -弐-",
+            "aired": "2020-10-31"
+          },
+          {
+            "mal_id": 6,
+            "title": "After Rain",
+            "title_japanese": "雨後",
+            "aired": "2020-11-07"
+          },
+          {
+            "mal_id": 7,
+            "title": "Assault",
+            "title_japanese": "急襲",
+            "aired": "2020-11-14"
+          },
+          {
+            "mal_id": 8,
+            "title": "Boredom",
+            "title_japanese": "退屈",
+            "aired": "2020-11-21"
+          },
+          {
+            "mal_id": 9,
+            "title": "Small Fry and Reverse Retribution",
+            "title_japanese": "幼魚と逆罰",
+            "aired": "2020-11-28"
+          },
+          {
+            "mal_id": 10,
+            "title": "Idle Transfiguration",
+            "title_japanese": "無為転変",
+            "aired": "2020-12-05"
+          },
+          {
+            "mal_id": 11,
+            "title": "Narrow-minded",
+            "title_japanese": "固陋蠢愚",
+            "aired": "2020-12-12"
+          },
+          {
+            "mal_id": 12,
+            "title": "To You, Someday",
+            "title_japanese": "いつかの君へ",
+            "aired": "2020-12-19"
+          },
+          {
+            "mal_id": 13,
+            "title": "Tomorrow",
+            "title_japanese": "また明日",
+            "aired": "2020-12-26"
+          },
+          {
+            "mal_id": 14,
+            "title": "Kyoto Sister School Exchange Event - Group Battle 0 -",
+            "title_japanese": "京都姉妹校交流会－団体戦⓪－",
+            "aired": "2021-01-16"
+          },
+          {
+            "mal_id": 15,
+            "title": "Kyoto Sister School Exchange Event - Group Battle 1 -",
+            "title_japanese": "京都姉妹校交流会－団体戦①－",
+            "aired": "2021-01-23"
+          },
+          {
+            "mal_id": 16,
+            "title": "Kyoto Sister School Exchange Event - Group Battle 2 -",
+            "title_japanese": "京都姉妹校交流会 -団体戦②-",
+            "aired": "2021-01-30"
+          },
+          {
+            "mal_id": 17,
+            "title": "Kyoto Sister School Exchange Event - Group Battle 3 -",
+            "title_japanese": "京都姉妹校交流会－団体戦③－",
+            "aired": "2021-02-06"
+          },
+          {
+            "mal_id": 18,
+            "title": "Sage",
+            "title_japanese": "賢者",
+            "aired": "2021-02-13"
+          },
+          {
+            "mal_id": 19,
+            "title": "Black Flash",
+            "title_japanese": "黒閃",
+            "aired": "2021-02-20"
+          },
+          {
+            "mal_id": 20,
+            "title": "Nonstandard",
+            "title_japanese": "並外れた",
+            "aired": "2021-02-27"
+          },
+          {
+            "mal_id": 21,
+            "title": "Jujutsu Koshien",
+            "title_japanese": "呪術甲子園",
+            "aired": "2021-03-06"
+          },
+          {
+            "mal_id": 22,
+            "title": "The Origin of Blind Obedience",
+            "title_japanese": "起首雷同",
+            "aired": "2021-03-13"
+          },
+          {
+            "mal_id": 23,
+            "title": "The Origin of Blind Obedience: 2",
+            "title_japanese": "起首雷同 -弐-",
+            "aired": "2021-03-20"
+          },
+          {
+            "mal_id": 24,
+            "title": "Accomplices",
+            "title_japanese": "共犯",
+            "aired": "2021-03-27"
+          }
+        ],
+        "relations": [
+          {
+            "relation": "Prequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 48561
+              }
+            ]
+          },
+          {
+            "relation": "Sequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 51009
+              }
+            ]
+          },
+          {
+            "relation": "Other",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 52558
+              }
+            ]
+          }
+        ]
+      },
+      "anime:51009": {
+        "mal_id": 51009,
+        "type": "TV",
+        "status": "Finished Airing",
+        "episodes": 23,
+        "title": "Jujutsu Kaisen 2nd Season",
+        "title_english": "Jujutsu Kaisen Season 2",
+        "title_japanese": "呪術廻戦 懐玉・玉折／渋谷事変",
+        "title_synonyms": [
+          "Jujutsu Kaisen: Kaigyoku Gyokusetsu",
+          "Jujutsu Kaisen: Shibuya Jihen",
+          "Jujutsu Kaisen: Hidden Inventory Arc",
+          "Jujutsu Kaisen: Shibuya Incident Arc",
+          "Sorcery Fight",
+          "JJK"
+        ],
+        "aired": {
+          "from": "2023-07-06",
+          "to": "2023-12-28"
+        },
+        "episode_records": [
+          {
+            "mal_id": 1,
+            "title": "Hidden Inventory",
+            "title_japanese": "懐玉",
+            "aired": "2023-07-06"
+          },
+          {
+            "mal_id": 2,
+            "title": "Hidden Inventory 2",
+            "title_japanese": "懐玉－弐－",
+            "aired": "2023-07-13"
+          },
+          {
+            "mal_id": 3,
+            "title": "Hidden Inventory 3",
+            "title_japanese": "懐玉-参-",
+            "aired": "2023-07-20"
+          },
+          {
+            "mal_id": 4,
+            "title": "Hidden Inventory 4",
+            "title_japanese": "懐玉－肆－",
+            "aired": "2023-07-27"
+          },
+          {
+            "mal_id": 5,
+            "title": "Premature Death",
+            "title_japanese": "玉折",
+            "aired": "2023-08-03"
+          },
+          {
+            "mal_id": 6,
+            "title": "It's Like That",
+            "title_japanese": "そういうこと",
+            "aired": "2023-08-31"
+          },
+          {
+            "mal_id": 7,
+            "title": "Evening Festival",
+            "title_japanese": "宵祭り",
+            "aired": "2023-09-07"
+          },
+          {
+            "mal_id": 8,
+            "title": "The Shibuya Incident",
+            "title_japanese": "渋谷事変",
+            "aired": "2023-09-14"
+          },
+          {
+            "mal_id": 9,
+            "title": "Shibuya Incident - Gate, Open",
+            "title_japanese": "渋谷事変－ゲート、オープン",
+            "aired": "2023-09-21"
+          },
+          {
+            "mal_id": 10,
+            "title": "Pandemonium",
+            "title_japanese": "昏乱",
+            "aired": "2023-09-28"
+          },
+          {
+            "mal_id": 11,
+            "title": "Seance",
+            "title_japanese": "降霊",
+            "aired": "2023-10-05"
+          },
+          {
+            "mal_id": 12,
+            "title": "Blunt Knife",
+            "title_japanese": "鈍刀",
+            "aired": "2023-10-12"
+          },
+          {
+            "mal_id": 13,
+            "title": "Red Scale",
+            "title_japanese": "赫鱗",
+            "aired": "2023-10-19"
+          },
+          {
+            "mal_id": 14,
+            "title": "Fluctuations",
+            "title_japanese": "揺蕩",
+            "aired": "2023-10-26"
+          },
+          {
+            "mal_id": 15,
+            "title": "Fluctuations 2",
+            "title_japanese": "揺蕩－弐－",
+            "aired": "2023-11-02"
+          },
+          {
+            "mal_id": 16,
+            "title": "Thunderclap",
+            "title_japanese": "霹靂",
+            "aired": "2023-11-09"
+          },
+          {
+            "mal_id": 17,
+            "title": "Thunderclap 2",
+            "title_japanese": "霹靂－弐－",
+            "aired": "2023-11-16"
+          },
+          {
+            "mal_id": 18,
+            "title": "Right and Wrong",
+            "title_japanese": "理非",
+            "aired": "2023-11-23"
+          },
+          {
+            "mal_id": 19,
+            "title": "Right and Wrong 2",
+            "title_japanese": "理非－弐－",
+            "aired": "2023-11-30"
+          },
+          {
+            "mal_id": 20,
+            "title": "Right and Wrong 3",
+            "title_japanese": "理非－参－",
+            "aired": "2023-12-07"
+          },
+          {
+            "mal_id": 21,
+            "title": "Metamorphosis",
+            "title_japanese": "変身",
+            "aired": "2023-12-14"
+          },
+          {
+            "mal_id": 22,
+            "title": "Transformation 2",
+            "title_japanese": "変身－弐－",
+            "aired": "2023-12-21"
+          },
+          {
+            "mal_id": 23,
+            "title": "Shibuya Incident – Gate, Close",
+            "title_japanese": "渋谷事変 閉門",
+            "aired": "2023-12-28"
+          }
+        ],
+        "relations": [
+          {
+            "relation": "Prequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 40748
+              }
+            ]
+          }
+        ]
+      },
+      "anime:52558": {
+        "mal_id": 52558,
+        "type": "Music",
+        "status": "Finished Airing",
+        "episodes": 1,
+        "title": "Vivid Vice",
+        "title_japanese": "VIVID VICE",
+        "aired": {
+          "from": "2021-01-29"
+        },
+        "relations": [
+          {
+            "relation": "Other",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 40748
+              }
+            ]
+          }
+        ]
+      },
+      "anime:48561": {
+        "mal_id": 48561,
+        "type": "Movie",
+        "status": "Finished Airing",
+        "episodes": 1,
+        "title": "Jujutsu Kaisen 0 Movie",
+        "title_english": "Jujutsu Kaisen 0",
+        "title_japanese": "劇場版 呪術廻戦 0",
+        "title_synonyms": ["Gekijouban Jujutsu Kaisen 0", "JJK 0"],
+        "aired": {
+          "from": "2021-12-24"
+        },
+        "relations": [
+          {
+            "relation": "Sequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 40748
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "org.themoviedb": {
+      "tv:95479": {
+        "id": 95479,
+        "name": "JUJUTSU KAISEN",
+        "original_name": "呪術廻戦",
+        "first_air_date": "2020-10-03",
+        "last_air_date": "2026-03-27",
+        "status": "Returning Series",
+        "genres": [
+          {
+            "id": 16
+          }
+        ],
+        "external_ids": {
+          "imdb_id": "tt12343534",
+          "tvdb_id": 377543
+        },
+        "seasons": [
+          {
+            "id": 175591,
+            "season_number": 0,
+            "episode_count": 10
+          },
+          {
+            "id": 135856,
+            "season_number": 1,
+            "episode_count": 59
+          }
+        ]
+      },
+      "season:175591": {
+        "parent": "tv:95479",
+        "id": 175591,
+        "season_number": 0,
+        "episodes": [
+          {
+            "id": 2623889,
+            "season_number": 0,
+            "episode_number": 1,
+            "name": "New Year's Special",
+            "air_date": "2021-01-09"
+          },
+          {
+            "id": 4558058,
+            "season_number": 0,
+            "episode_number": 2,
+            "name": "Movie & Season 2 Pre-Broadcast Special",
+            "air_date": "2023-07-01"
+          },
+          {
+            "id": 4644215,
+            "season_number": 0,
+            "episode_number": 3,
+            "name": "Pillow Talk (1)",
+            "air_date": "2023-08-11"
+          },
+          {
+            "id": 4644216,
+            "season_number": 0,
+            "episode_number": 4,
+            "name": "Recap (2)",
+            "air_date": "2023-08-18"
+          },
+          {
+            "id": 5375696,
+            "season_number": 0,
+            "episode_number": 5,
+            "name": "JujuFes 2023 with Orchestra",
+            "air_date": "2023-11-22"
+          },
+          {
+            "id": 5375239,
+            "season_number": 0,
+            "episode_number": 6,
+            "name": "Gokumonkyō Saikoro Talk 1",
+            "air_date": "2024-01-24"
+          },
+          {
+            "id": 5375242,
+            "season_number": 0,
+            "episode_number": 7,
+            "name": "Gokumonkyō Saikoro Talk 2",
+            "air_date": "2024-03-20"
+          },
+          {
+            "id": 5375243,
+            "season_number": 0,
+            "episode_number": 8,
+            "name": "Gokumonkyō Saikoro Talk 3",
+            "air_date": "2024-05-22"
+          },
+          {
+            "id": 6665728,
+            "season_number": 0,
+            "episode_number": 9,
+            "name": "Special Recap Episode",
+            "air_date": "2025-11-01"
+          },
+          {
+            "id": 6963471,
+            "season_number": 0,
+            "episode_number": 10,
+            "name": "JUJUTSU KAISEN The Culling Game Special Episode",
+            "air_date": "2026-02-20"
+          }
+        ]
+      },
+      "season:135856": {
+        "parent": "tv:95479",
+        "id": 135856,
+        "season_number": 1,
+        "episodes": [
+          {
+            "id": 1984409,
+            "season_number": 1,
+            "episode_number": 1,
+            "name": "Ryomen Sukuna",
+            "air_date": "2020-10-03"
+          },
+          {
+            "id": 2432955,
+            "season_number": 1,
+            "episode_number": 2,
+            "name": "For Myself",
+            "air_date": "2020-10-10"
+          },
+          {
+            "id": 2451209,
+            "season_number": 1,
+            "episode_number": 3,
+            "name": "Girl of Steel",
+            "air_date": "2020-10-17"
+          },
+          {
+            "id": 2451210,
+            "season_number": 1,
+            "episode_number": 4,
+            "name": "Curse Womb Must Die",
+            "air_date": "2020-10-24"
+          },
+          {
+            "id": 2451211,
+            "season_number": 1,
+            "episode_number": 5,
+            "name": "Curse Womb Must Die -II-",
+            "air_date": "2020-10-31"
+          },
+          {
+            "id": 2451212,
+            "season_number": 1,
+            "episode_number": 6,
+            "name": "After Rain",
+            "air_date": "2020-11-07"
+          },
+          {
+            "id": 2451213,
+            "season_number": 1,
+            "episode_number": 7,
+            "name": "Assault",
+            "air_date": "2020-11-14"
+          },
+          {
+            "id": 2451214,
+            "season_number": 1,
+            "episode_number": 8,
+            "name": "Boredom",
+            "air_date": "2020-11-21"
+          },
+          {
+            "id": 2451215,
+            "season_number": 1,
+            "episode_number": 9,
+            "name": "Small Fry and Reverse Retribution",
+            "air_date": "2020-11-28"
+          },
+          {
+            "id": 2451216,
+            "season_number": 1,
+            "episode_number": 10,
+            "name": "Idle Transfiguration",
+            "air_date": "2020-12-05"
+          },
+          {
+            "id": 2451217,
+            "season_number": 1,
+            "episode_number": 11,
+            "name": "Narrow-minded",
+            "air_date": "2020-12-12"
+          },
+          {
+            "id": 2451218,
+            "season_number": 1,
+            "episode_number": 12,
+            "name": "To You, Someday",
+            "air_date": "2020-12-19"
+          },
+          {
+            "id": 2451219,
+            "season_number": 1,
+            "episode_number": 13,
+            "name": "Tomorrow",
+            "air_date": "2020-12-26"
+          },
+          {
+            "id": 2451220,
+            "season_number": 1,
+            "episode_number": 14,
+            "name": "Kyoto Sister School Exchange Event - Group Battle 0 -",
+            "air_date": "2021-01-16"
+          },
+          {
+            "id": 2451221,
+            "season_number": 1,
+            "episode_number": 15,
+            "name": "Kyoto Sister School Exchange Event - Group Battle 1 -",
+            "air_date": "2021-01-23"
+          },
+          {
+            "id": 2451222,
+            "season_number": 1,
+            "episode_number": 16,
+            "name": "Kyoto Sister School Exchange Event - Group Battle 2 -",
+            "air_date": "2021-01-30"
+          },
+          {
+            "id": 2451223,
+            "season_number": 1,
+            "episode_number": 17,
+            "name": "Kyoto Sister School Exchange Event - Group Battle 3 -",
+            "air_date": "2021-02-06"
+          },
+          {
+            "id": 2451224,
+            "season_number": 1,
+            "episode_number": 18,
+            "name": "Sage",
+            "air_date": "2021-02-13"
+          },
+          {
+            "id": 2451225,
+            "season_number": 1,
+            "episode_number": 19,
+            "name": "Black Flash",
+            "air_date": "2021-02-20"
+          },
+          {
+            "id": 2451226,
+            "season_number": 1,
+            "episode_number": 20,
+            "name": "Nonstandard",
+            "air_date": "2021-02-27"
+          },
+          {
+            "id": 2451227,
+            "season_number": 1,
+            "episode_number": 21,
+            "name": "Jujutsu Koshien",
+            "air_date": "2021-03-06"
+          },
+          {
+            "id": 2451228,
+            "season_number": 1,
+            "episode_number": 22,
+            "name": "The Origin of Blind Obedience",
+            "air_date": "2021-03-13"
+          },
+          {
+            "id": 2451229,
+            "season_number": 1,
+            "episode_number": 23,
+            "name": "The Origin of Blind Obedience -II-",
+            "air_date": "2021-03-20"
+          },
+          {
+            "id": 2451230,
+            "season_number": 1,
+            "episode_number": 24,
+            "name": "Accomplices",
+            "air_date": "2021-03-27"
+          },
+          {
+            "id": 4562708,
+            "season_number": 1,
+            "episode_number": 25,
+            "name": "Hidden Inventory",
+            "air_date": "2023-07-06"
+          },
+          {
+            "id": 4562709,
+            "season_number": 1,
+            "episode_number": 26,
+            "name": "Hidden Inventory 2",
+            "air_date": "2023-07-13"
+          },
+          {
+            "id": 4562710,
+            "season_number": 1,
+            "episode_number": 27,
+            "name": "Hidden Inventory 3",
+            "air_date": "2023-07-20"
+          },
+          {
+            "id": 4562711,
+            "season_number": 1,
+            "episode_number": 28,
+            "name": "Hidden Inventory 4",
+            "air_date": "2023-07-27"
+          },
+          {
+            "id": 4562712,
+            "season_number": 1,
+            "episode_number": 29,
+            "name": "Premature Death",
+            "air_date": "2023-08-03"
+          },
+          {
+            "id": 4562713,
+            "season_number": 1,
+            "episode_number": 30,
+            "name": "It's Like That",
+            "air_date": "2023-08-31"
+          },
+          {
+            "id": 4562714,
+            "season_number": 1,
+            "episode_number": 31,
+            "name": "Evening Festival",
+            "air_date": "2023-09-07"
+          },
+          {
+            "id": 4562715,
+            "season_number": 1,
+            "episode_number": 32,
+            "name": "Shibuya Incident",
+            "air_date": "2023-09-15"
+          },
+          {
+            "id": 4562716,
+            "season_number": 1,
+            "episode_number": 33,
+            "name": "Shibuya Incident - Gate, Open",
+            "air_date": "2023-09-22"
+          },
+          {
+            "id": 4562717,
+            "season_number": 1,
+            "episode_number": 34,
+            "name": "Pandemonium",
+            "air_date": "2023-09-29"
+          },
+          {
+            "id": 4562718,
+            "season_number": 1,
+            "episode_number": 35,
+            "name": "Seance",
+            "air_date": "2023-10-06"
+          },
+          {
+            "id": 4562719,
+            "season_number": 1,
+            "episode_number": 36,
+            "name": "Dull Knife",
+            "air_date": "2023-10-12"
+          },
+          {
+            "id": 4562720,
+            "season_number": 1,
+            "episode_number": 37,
+            "name": "Red Scale",
+            "air_date": "2023-10-19"
+          },
+          {
+            "id": 4562721,
+            "season_number": 1,
+            "episode_number": 38,
+            "name": "Fluctuations",
+            "air_date": "2023-10-26"
+          },
+          {
+            "id": 4562722,
+            "season_number": 1,
+            "episode_number": 39,
+            "name": "Fluctuations (2)",
+            "air_date": "2023-11-02"
+          },
+          {
+            "id": 4562723,
+            "season_number": 1,
+            "episode_number": 40,
+            "name": "Thunderclap",
+            "air_date": "2023-11-09"
+          },
+          {
+            "id": 4562725,
+            "season_number": 1,
+            "episode_number": 41,
+            "name": "Thunderclap (2)",
+            "air_date": "2023-11-16"
+          },
+          {
+            "id": 4562726,
+            "season_number": 1,
+            "episode_number": 42,
+            "name": "Right and Wrong",
+            "air_date": "2023-11-23"
+          },
+          {
+            "id": 4562727,
+            "season_number": 1,
+            "episode_number": 43,
+            "name": "Right and Wrong (2)",
+            "air_date": "2023-11-30"
+          },
+          {
+            "id": 4562728,
+            "season_number": 1,
+            "episode_number": 44,
+            "name": "Right and Wrong (3)",
+            "air_date": "2023-12-07"
+          },
+          {
+            "id": 4562729,
+            "season_number": 1,
+            "episode_number": 45,
+            "name": "Metamorphosis",
+            "air_date": "2023-12-14"
+          },
+          {
+            "id": 4562730,
+            "season_number": 1,
+            "episode_number": 46,
+            "name": "Metamorphosis (2)",
+            "air_date": "2023-12-22"
+          },
+          {
+            "id": 4562731,
+            "season_number": 1,
+            "episode_number": 47,
+            "name": "Shibuya Incident - Gate, Close",
+            "air_date": "2023-12-28"
+          },
+          {
+            "id": 6663903,
+            "season_number": 1,
+            "episode_number": 48,
+            "name": "Execution",
+            "air_date": "2026-01-09"
+          },
+          {
+            "id": 6701926,
+            "season_number": 1,
+            "episode_number": 49,
+            "name": "One More Time",
+            "air_date": "2026-01-09"
+          },
+          {
+            "id": 6739239,
+            "season_number": 1,
+            "episode_number": 50,
+            "name": "About the Culling Game",
+            "air_date": "2026-01-16"
+          },
+          {
+            "id": 6827061,
+            "season_number": 1,
+            "episode_number": 51,
+            "name": "Perfect Preparation",
+            "air_date": "2026-01-23"
+          },
+          {
+            "id": 6827063,
+            "season_number": 1,
+            "episode_number": 52,
+            "name": "Passion",
+            "air_date": "2026-01-30"
+          },
+          {
+            "id": 6827064,
+            "season_number": 1,
+            "episode_number": 53,
+            "name": "Cog",
+            "air_date": "2026-02-06"
+          },
+          {
+            "id": 6827067,
+            "season_number": 1,
+            "episode_number": 54,
+            "name": "Tokyo Colony No. 1",
+            "air_date": "2026-02-13"
+          },
+          {
+            "id": 6827069,
+            "season_number": 1,
+            "episode_number": 55,
+            "name": "Tokyo Colony No. 1 (2)",
+            "air_date": "2026-02-27"
+          },
+          {
+            "id": 6827071,
+            "season_number": 1,
+            "episode_number": 56,
+            "name": "Tokyo Colony No. 1 (3)",
+            "air_date": "2026-03-06"
+          },
+          {
+            "id": 6827072,
+            "season_number": 1,
+            "episode_number": 57,
+            "name": "Tokyo Colony No. 1 (4)",
+            "air_date": "2026-03-13"
+          },
+          {
+            "id": 6827073,
+            "season_number": 1,
+            "episode_number": 58,
+            "name": "Tokyo Colony No. 1 (5)",
+            "air_date": "2026-03-20"
+          },
+          {
+            "id": 6827074,
+            "season_number": 1,
+            "episode_number": 59,
+            "name": "Sendai Colony",
+            "air_date": "2026-03-27"
+          }
+        ]
+      },
+      "movie:810693": {
+        "id": 810693,
+        "title": "Jujutsu Kaisen 0",
+        "original_title": "劇場版 呪術廻戦 0",
+        "release_date": "2021-12-24",
+        "imdb_id": "tt14331144",
+        "genres": [
+          {
+            "id": 16
+          }
+        ]
+      }
+    }
+  },
+  "mappings": [
+    "co.anilist://media/113415 :: episode(episode=1..24) <=> com.thetvdb://series/377543 :: episode(episode=1..24, order=absolute, season=1)",
+    "co.anilist://media/113415 :: episode(episode=1..24) <=> com.thetvdb://series/377543 :: episode(episode=1..24, order=dvd, season=1)",
+    "co.anilist://media/113415 :: episode(episode=1..24) <=> com.thetvdb://series/377543 :: episode(episode=1..24, order=official, season=1)",
+    "co.anilist://media/113415 :: episode(episode=1..24) <=> net.myanimelist://anime/40748 :: episode(episode=1..24)",
+    "co.anilist://media/113415 :: episode(episode=1..24) <=> org.themoviedb://tv/95479 :: episode(episode=1..24, season=1)",
+    "co.anilist://media/113415 <=> com.thetvdb://series/377543 :: season(order=dvd, season=1)",
+    "co.anilist://media/113415 <=> com.thetvdb://series/377543 :: season(order=official, season=1)",
+    "co.anilist://media/113415 <=> net.myanimelist://anime/40748",
+    "co.anilist://media/131573 :: episode(episode=1) <=> com.thetvdb://series/377543 :: episode(episode=2, order=official, season=0)",
+    "co.anilist://media/131573 :: episode(episode=1) <=> net.myanimelist://anime/48561 :: episode(episode=1)",
+    "co.anilist://media/131573 :: episode(episode=1) <=> org.themoviedb://tv/95479 :: episode(episode=2, season=0)",
+    "co.anilist://media/131573 <=> com.thetvdb://movie/158149",
+    "co.anilist://media/131573 <=> com.thetvdb://series/377543 :: episode(episode=2, order=official, season=0)",
+    "co.anilist://media/131573 <=> net.myanimelist://anime/48561",
+    "co.anilist://media/131573 <=> org.themoviedb://movie/810693",
+    "co.anilist://media/131573 <=> org.themoviedb://tv/95479 :: episode(episode=2, season=0)",
+    "co.anilist://media/145064 :: episode(episode=1..23) <=> com.thetvdb://series/377543 :: episode(episode=1..23, order=dvd, season=2)",
+    "co.anilist://media/145064 :: episode(episode=1..23) <=> com.thetvdb://series/377543 :: episode(episode=1..23, order=official, season=2)",
+    "co.anilist://media/145064 :: episode(episode=1..23) <=> com.thetvdb://series/377543 :: episode(episode=25..47, order=absolute, season=1)",
+    "co.anilist://media/145064 :: episode(episode=1..23) <=> net.myanimelist://anime/51009 :: episode(episode=1..23)",
+    "co.anilist://media/145064 :: episode(episode=1..23) <=> org.themoviedb://tv/95479 :: episode(episode=25..47, season=1)",
+    "co.anilist://media/145064 <=> com.thetvdb://series/377543 :: season(order=dvd, season=2)",
+    "co.anilist://media/145064 <=> com.thetvdb://series/377543 :: season(order=official, season=2)",
+    "co.anilist://media/145064 <=> net.myanimelist://anime/51009",
+    "com.thetvdb://movie/158149 <=> net.myanimelist://anime/48561",
+    "com.thetvdb://movie/158149 <=> org.themoviedb://movie/810693",
+    "com.thetvdb://movie/158149 <=> org.themoviedb://tv/95479 :: episode(episode=2, season=0)",
+    "com.thetvdb://series/377543 :: episode(episode=1..12, order=dvd, season=3) <=> org.themoviedb://tv/95479 :: episode(episode=48..59, season=1)",
+    "com.thetvdb://series/377543 :: episode(episode=1..12, order=official, season=3) <=> org.themoviedb://tv/95479 :: episode(episode=48..59, season=1)",
+    "com.thetvdb://series/377543 :: episode(episode=1..23, order=dvd, season=2) <=> net.myanimelist://anime/51009 :: episode(episode=1..23)",
+    "com.thetvdb://series/377543 :: episode(episode=1..23, order=dvd, season=2) <=> org.themoviedb://tv/95479 :: episode(episode=25..47, season=1)",
+    "com.thetvdb://series/377543 :: episode(episode=1..23, order=official, season=2) <=> net.myanimelist://anime/51009 :: episode(episode=1..23)",
+    "com.thetvdb://series/377543 :: episode(episode=1..23, order=official, season=2) <=> org.themoviedb://tv/95479 :: episode(episode=25..47, season=1)",
+    "com.thetvdb://series/377543 :: episode(episode=1..24, order=absolute, season=1) <=> net.myanimelist://anime/40748 :: episode(episode=1..24)",
+    "com.thetvdb://series/377543 :: episode(episode=1..24, order=dvd, season=1) <=> net.myanimelist://anime/40748 :: episode(episode=1..24)",
+    "com.thetvdb://series/377543 :: episode(episode=1..24, order=dvd, season=1) <=> org.themoviedb://tv/95479 :: episode(episode=1..24, season=1)",
+    "com.thetvdb://series/377543 :: episode(episode=1..24, order=official, season=1) <=> net.myanimelist://anime/40748 :: episode(episode=1..24)",
+    "com.thetvdb://series/377543 :: episode(episode=1..24, order=official, season=1) <=> org.themoviedb://tv/95479 :: episode(episode=1..24, season=1)",
+    "com.thetvdb://series/377543 :: episode(episode=1..4, order=official, season=0) <=> org.themoviedb://tv/95479 :: episode(episode=1..4, season=0)",
+    "com.thetvdb://series/377543 :: episode(episode=1..59, order=absolute, season=1) <=> org.themoviedb://tv/95479 :: episode(episode=1..59, season=1)",
+    "com.thetvdb://series/377543 :: episode(episode=2, order=official, season=0) <=> net.myanimelist://anime/48561",
+    "com.thetvdb://series/377543 :: episode(episode=2, order=official, season=0) <=> net.myanimelist://anime/48561 :: episode(episode=1)",
+    "com.thetvdb://series/377543 :: episode(episode=2, order=official, season=0) <=> org.themoviedb://movie/810693",
+    "com.thetvdb://series/377543 :: episode(episode=25..47, order=absolute, season=1) <=> net.myanimelist://anime/51009 :: episode(episode=1..23)",
+    "com.thetvdb://series/377543 :: season(order=absolute, season=1) <=> org.themoviedb://tv/95479 :: season(season=1)",
+    "com.thetvdb://series/377543 :: season(order=dvd, season=1) <=> net.myanimelist://anime/40748",
+    "com.thetvdb://series/377543 :: season(order=dvd, season=2) <=> net.myanimelist://anime/51009",
+    "com.thetvdb://series/377543 :: season(order=official, season=1) <=> net.myanimelist://anime/40748",
+    "com.thetvdb://series/377543 :: season(order=official, season=2) <=> net.myanimelist://anime/51009",
+    "com.thetvdb://series/377543 <=> org.themoviedb://tv/95479",
+    "net.myanimelist://anime/40748 :: episode(episode=1..24) <=> org.themoviedb://tv/95479 :: episode(episode=1..24, season=1)",
+    "net.myanimelist://anime/48561 :: episode(episode=1) <=> org.themoviedb://tv/95479 :: episode(episode=2, season=0)",
+    "net.myanimelist://anime/48561 <=> org.themoviedb://movie/810693",
+    "net.myanimelist://anime/48561 <=> org.themoviedb://tv/95479 :: episode(episode=2, season=0)",
+    "net.myanimelist://anime/51009 :: episode(episode=1..23) <=> org.themoviedb://tv/95479 :: episode(episode=25..47, season=1)"
+  ]
+}

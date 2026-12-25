@@ -1,0 +1,570 @@
+{
+  "about": "The specials are in the same order at first and then aren't.",
+  "records": {
+    "com.thetvdb": {
+      "series:80165": {
+        "series": {
+          "id": 80165,
+          "name": "That Mitchell and Webb Look",
+          "firstAired": "2006-09-14",
+          "lastAired": "2010-08-17",
+          "status": { "name": "Ended" },
+          "genres": [],
+          "remoteIds": [
+            { "sourceName": "IMDB", "id": "tt0499410" },
+            { "sourceName": "TheMovieDB.com", "id": "2852" }
+          ],
+          "seasonTypes": [
+            { "id": 1, "type": "official" },
+            { "id": 2, "type": "dvd" },
+            { "id": 3, "type": "absolute" }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            {
+              "id": 337506,
+              "seasonNumber": 0,
+              "number": 1,
+              "name": "The Two Faces of Mitchell and Webb",
+              "aired": "2006-11-27"
+            },
+            {
+              "id": 758211,
+              "seasonNumber": 0,
+              "number": 2,
+              "name": "Season 3, Episode 1 Red Button Extra",
+              "aired": "2009-06-11"
+            },
+            {
+              "id": 782141,
+              "seasonNumber": 0,
+              "number": 3,
+              "name": "Season 3, Episode 2 Red Button Extra",
+              "aired": "2009-06-18"
+            },
+            {
+              "id": 782151,
+              "seasonNumber": 0,
+              "number": 4,
+              "name": "Season 3, Episode 3 Red Button Extra",
+              "aired": "2009-06-25"
+            },
+            {
+              "id": 782161,
+              "seasonNumber": 0,
+              "number": 5,
+              "name": "Season 3, Episode 4 Red Button Extra",
+              "aired": "2009-07-02"
+            },
+            {
+              "id": 782171,
+              "seasonNumber": 0,
+              "number": 6,
+              "name": "Season 3, Episode 5 Red Button Extra",
+              "aired": "2009-07-09"
+            },
+            {
+              "id": 782181,
+              "seasonNumber": 0,
+              "number": 7,
+              "name": "Season 3, Episode 6 Red Button Extra",
+              "aired": "2009-07-16"
+            },
+            {
+              "id": 2468891,
+              "seasonNumber": 0,
+              "number": 8,
+              "name": "Season 4, Episode 1 Red Button Extra",
+              "aired": "2010-07-13"
+            },
+            {
+              "id": 2508021,
+              "seasonNumber": 0,
+              "number": 9,
+              "name": "Season 4, Episode 2 Red Button Extra",
+              "aired": "2010-07-20"
+            },
+            {
+              "id": 2549641,
+              "seasonNumber": 0,
+              "number": 10,
+              "name": "Season 4, Episode 3 Red Button Extra",
+              "aired": "2010-07-27"
+            },
+            {
+              "id": 2553561,
+              "seasonNumber": 0,
+              "number": 11,
+              "name": "Season 4, Episode 4 Red Button Extra",
+              "aired": "2010-08-03"
+            },
+            {
+              "id": 2559741,
+              "seasonNumber": 0,
+              "number": 12,
+              "name": "Season 4, Episode 5 Red Button Extra",
+              "aired": "2010-08-10"
+            },
+            {
+              "id": 2559751,
+              "seasonNumber": 0,
+              "number": 13,
+              "name": "Season 4, Episode 6 Red Button Extra",
+              "aired": "2010-08-17"
+            },
+            { "id": 2559671, "seasonNumber": 0, "number": 14, "name": "Interview 01" },
+            { "id": 2559681, "seasonNumber": 0, "number": 15, "name": "Interview wih Showbiz" },
+            { "id": 2559691, "seasonNumber": 0, "number": 16, "name": "Macintosh Commercials", "aired": "2007-01-01" },
+            { "id": 2559701, "seasonNumber": 0, "number": 17, "name": "Magicians Web Promo 1" },
+            { "id": 2559711, "seasonNumber": 0, "number": 18, "name": "Magicians Web Promo 2" },
+            { "id": 2559721, "seasonNumber": 0, "number": 19, "name": "Performing Live 01" },
+            { "id": 2559731, "seasonNumber": 0, "number": 20, "name": "Performing Live 02" },
+            { "id": 2778021, "seasonNumber": 0, "number": 21, "name": "Season 1, Deleted Scenes" },
+            { "id": 2778031, "seasonNumber": 0, "number": 22, "name": "Season 1, Outtakes", "aired": "2007-10-29" },
+            { "id": 2778041, "seasonNumber": 0, "number": 23, "name": "Season 1, Making Of", "aired": "2007-10-29" },
+            { "id": 4404312, "seasonNumber": 0, "number": 24, "name": "Magicians", "aired": "2007-05-18" },
+            {
+              "id": 4913004,
+              "seasonNumber": 0,
+              "number": 25,
+              "name": "Red Nose Day 2009 - Sir Chicken Digby Caesar - Part 1",
+              "aired": "2009-03-13"
+            },
+            {
+              "id": 4913005,
+              "seasonNumber": 0,
+              "number": 26,
+              "name": "Red Nose Day 2009 - Sir Chicken Digby Caesar - Part 2",
+              "aired": "2009-03-13"
+            },
+            { "id": 6021041, "seasonNumber": 0, "number": 27, "name": "Season 2, Deleted Scenes" },
+            { "id": 6021042, "seasonNumber": 0, "number": 28, "name": "Season 2, Outtakes", "aired": "2008-10-20" },
+            { "id": 6021043, "seasonNumber": 0, "number": 29, "name": "Season 2, Making Of", "aired": "2008-10-20" },
+            { "id": 6021044, "seasonNumber": 0, "number": 30, "name": "Season 3, Outtakes", "aired": "2009-07-20" },
+            { "id": 6021055, "seasonNumber": 0, "number": 31, "name": "Season 3, Audience Chat" },
+            { "id": 6021056, "seasonNumber": 0, "number": 32, "name": "How Season 3 Came To Be" },
+            { "id": 6021061, "seasonNumber": 0, "number": 33, "name": "Deleted Scenes, Season 3 - Captain Todger 1" },
+            { "id": 6021078, "seasonNumber": 0, "number": 34, "name": "Deleted Scenes, Season 3 - PC v PCSO" },
+            {
+              "id": 6021083,
+              "seasonNumber": 0,
+              "number": 35,
+              "name": "Deleted Scenes, Season 3 - Sex and the City Tenko"
+            },
+            { "id": 6021087, "seasonNumber": 0, "number": 36, "name": "Deleted Scenes, Season 3 - Big Talk" },
+            { "id": 6021088, "seasonNumber": 0, "number": 37, "name": "Deleted Scenes, Season 3 - Police stripper" },
+            { "id": 6021095, "seasonNumber": 0, "number": 38, "name": "Deleted Scenes, Season 3 - Captain Todger 2" },
+            { "id": 6021097, "seasonNumber": 0, "number": 39, "name": "Deleted Scenes, Season 3 - Captain Todger 3" },
+            {
+              "id": 7318902,
+              "seasonNumber": 0,
+              "number": 40,
+              "name": "Season 4, Bonus Sketches",
+              "aired": "2010-10-04"
+            },
+            { "id": 7318904, "seasonNumber": 0, "number": 41, "name": "Season 4, Outtakes", "aired": "2010-10-04" },
+            {
+              "id": 7318906,
+              "seasonNumber": 0,
+              "number": 42,
+              "name": "Season 4, Extended Outtakes",
+              "aired": "2010-10-04"
+            },
+            { "id": 7651490, "seasonNumber": 0, "number": 43, "name": "The Making of The Numberwang Code" },
+            { "id": 9447072, "seasonNumber": 0, "number": 44, "name": "Season 2, Bonus Sketches" },
+            { "id": 9447101, "seasonNumber": 0, "number": 45, "name": "Avocado Bath" },
+            { "id": 9447102, "seasonNumber": 0, "number": 46, "name": "Chiswick Flight Path" },
+            { "id": 9447103, "seasonNumber": 0, "number": 47, "name": "Gareth Edwards on Sums" },
+            { "id": 9447105, "seasonNumber": 0, "number": 48, "name": "Get Interactive with Mitchell & Webb" },
+            { "id": 9447107, "seasonNumber": 0, "number": 49, "name": "Making Of the Numberwang Code" },
+            { "id": 9447109, "seasonNumber": 0, "number": 50, "name": "Mark Evans' Close-Up" },
+            { "id": 9447111, "seasonNumber": 0, "number": 51, "name": "Xtreme Mitchell" },
+            { "id": 9447113, "seasonNumber": 0, "number": 52, "name": "Season 3. Behind-the-Scenes" },
+            { "id": 9447115, "seasonNumber": 0, "number": 53, "name": "Season 3. Bonus Sketches" },
+            { "id": 9447117, "seasonNumber": 0, "number": 54, "name": "Mitchell & Webb - A Comedy History" },
+            { "id": 9447119, "seasonNumber": 0, "number": 55, "name": "Two Davids & Two Roberts" },
+            { "id": 9858711, "seasonNumber": 0, "number": 56, "name": "Season 3, Making Of" },
+            { "id": 10077835, "seasonNumber": 0, "number": 57, "name": "Season 1, Bonus Sketches" },
+            { "id": 11583526, "seasonNumber": 0, "number": 58, "name": "3m² of Snow", "aired": "2010-10-04" },
+            { "id": 11583527, "seasonNumber": 0, "number": 59, "name": "Shooting the Cast", "aired": "2010-10-04" },
+            { "id": 11583528, "seasonNumber": 0, "number": 60, "name": "Hellow and Welcome", "aired": "2010-10-04" },
+            { "id": 329163, "seasonNumber": 1, "number": 1, "name": "Episode 1", "aired": "2006-09-14" },
+            { "id": 329164, "seasonNumber": 1, "number": 2, "name": "Episode 2", "aired": "2006-09-21" },
+            { "id": 329165, "seasonNumber": 1, "number": 3, "name": "Episode 3", "aired": "2006-09-28" },
+            { "id": 329166, "seasonNumber": 1, "number": 4, "name": "Episode 4", "aired": "2006-10-05" },
+            { "id": 329167, "seasonNumber": 1, "number": 5, "name": "Episode 5", "aired": "2006-10-12" },
+            { "id": 329168, "seasonNumber": 1, "number": 6, "name": "Episode 6", "aired": "2006-10-19" },
+            { "id": 353145, "seasonNumber": 2, "number": 1, "name": "Episode 1", "aired": "2008-02-21" },
+            { "id": 354531, "seasonNumber": 2, "number": 2, "name": "Episode 2", "aired": "2008-02-28" },
+            { "id": 355546, "seasonNumber": 2, "number": 3, "name": "Episode 3", "aired": "2008-03-06" },
+            { "id": 356278, "seasonNumber": 2, "number": 4, "name": "Episode 4", "aired": "2008-03-13" },
+            { "id": 357713, "seasonNumber": 2, "number": 5, "name": "Episode 5", "aired": "2008-03-20" },
+            { "id": 358482, "seasonNumber": 2, "number": 6, "name": "Episode 6", "aired": "2008-03-27" },
+            { "id": 746741, "seasonNumber": 3, "number": 1, "name": "Episode 1", "aired": "2009-06-11" },
+            { "id": 753801, "seasonNumber": 3, "number": 2, "name": "Episode 2", "aired": "2009-06-18" },
+            { "id": 753811, "seasonNumber": 3, "number": 3, "name": "Episode 3", "aired": "2009-06-25" },
+            { "id": 753821, "seasonNumber": 3, "number": 4, "name": "Episode 4", "aired": "2009-07-02" },
+            { "id": 753831, "seasonNumber": 3, "number": 5, "name": "Episode 5", "aired": "2009-07-09" },
+            { "id": 753841, "seasonNumber": 3, "number": 6, "name": "Episode 6", "aired": "2009-07-16" },
+            { "id": 2465971, "seasonNumber": 4, "number": 1, "name": "Episode 1", "aired": "2010-07-13" },
+            { "id": 2507951, "seasonNumber": 4, "number": 2, "name": "Episode 2", "aired": "2010-07-20" },
+            { "id": 2544591, "seasonNumber": 4, "number": 3, "name": "Episode 3", "aired": "2010-07-27" },
+            { "id": 2544601, "seasonNumber": 4, "number": 4, "name": "Episode 4", "aired": "2010-08-03" },
+            { "id": 2544611, "seasonNumber": 4, "number": 5, "name": "Episode 5", "aired": "2010-08-10" },
+            { "id": 2613781, "seasonNumber": 4, "number": 6, "name": "Episode 6", "aired": "2010-08-17" }
+          ],
+          "dvd": [
+            { "id": 329163, "seasonNumber": 1, "number": 1 },
+            { "id": 329164, "seasonNumber": 1, "number": 2 },
+            { "id": 329165, "seasonNumber": 1, "number": 3 },
+            { "id": 329166, "seasonNumber": 1, "number": 4 },
+            { "id": 329167, "seasonNumber": 1, "number": 5 },
+            { "id": 329168, "seasonNumber": 1, "number": 6 },
+            { "id": 353145, "seasonNumber": 2, "number": 1 },
+            { "id": 354531, "seasonNumber": 2, "number": 2 },
+            { "id": 355546, "seasonNumber": 2, "number": 3 },
+            { "id": 356278, "seasonNumber": 2, "number": 4 },
+            { "id": 357713, "seasonNumber": 2, "number": 5 },
+            { "id": 358482, "seasonNumber": 2, "number": 6 },
+            { "id": 746741, "seasonNumber": 3, "number": 1 },
+            { "id": 753801, "seasonNumber": 3, "number": 2 },
+            { "id": 753811, "seasonNumber": 3, "number": 3 },
+            { "id": 753821, "seasonNumber": 3, "number": 4 },
+            { "id": 753831, "seasonNumber": 3, "number": 5 },
+            { "id": 753841, "seasonNumber": 3, "number": 6 },
+            { "id": 2465971, "seasonNumber": 4, "number": 1 },
+            { "id": 2507951, "seasonNumber": 4, "number": 2 },
+            { "id": 2544591, "seasonNumber": 4, "number": 3 },
+            { "id": 2544601, "seasonNumber": 4, "number": 4 },
+            { "id": 2544611, "seasonNumber": 4, "number": 5 },
+            { "id": 2559751, "seasonNumber": 4, "number": 6 }
+          ],
+          "absolute": [
+            { "id": 329163, "seasonNumber": 1, "number": 1 },
+            { "id": 329164, "seasonNumber": 1, "number": 2 },
+            { "id": 329165, "seasonNumber": 1, "number": 3 },
+            { "id": 329166, "seasonNumber": 1, "number": 4 },
+            { "id": 329167, "seasonNumber": 1, "number": 5 },
+            { "id": 329168, "seasonNumber": 1, "number": 6 },
+            { "id": 353145, "seasonNumber": 1, "number": 7 },
+            { "id": 354531, "seasonNumber": 1, "number": 8 },
+            { "id": 355546, "seasonNumber": 1, "number": 9 },
+            { "id": 356278, "seasonNumber": 1, "number": 10 },
+            { "id": 357713, "seasonNumber": 1, "number": 11 },
+            { "id": 358482, "seasonNumber": 1, "number": 12 },
+            { "id": 746741, "seasonNumber": 1, "number": 13 },
+            { "id": 753801, "seasonNumber": 1, "number": 14 },
+            { "id": 753811, "seasonNumber": 1, "number": 15 },
+            { "id": 753821, "seasonNumber": 1, "number": 16 },
+            { "id": 753831, "seasonNumber": 1, "number": 17 },
+            { "id": 753841, "seasonNumber": 1, "number": 18 },
+            { "id": 2465971, "seasonNumber": 1, "number": 19 },
+            { "id": 2507951, "seasonNumber": 1, "number": 20 },
+            { "id": 2544591, "seasonNumber": 1, "number": 21 },
+            { "id": 2544601, "seasonNumber": 1, "number": 22 },
+            { "id": 2544611, "seasonNumber": 1, "number": 23 },
+            { "id": 2613781, "seasonNumber": 1, "number": 24 }
+          ]
+        },
+        "episode_order_complete": { "official": true, "dvd": true, "absolute": true }
+      }
+    },
+    "org.themoviedb": {
+      "tv:2852": {
+        "id": 2852,
+        "name": "That Mitchell and Webb Look",
+        "original_name": "That Mitchell and Webb Look",
+        "first_air_date": "2006-09-14",
+        "last_air_date": "2010-08-17",
+        "status": "Ended",
+        "genres": [],
+        "external_ids": { "imdb_id": "tt0499410", "tvdb_id": 80165 },
+        "seasons": [
+          { "id": 9226, "season_number": 0, "episode_count": 36 },
+          { "id": 9223, "season_number": 1, "episode_count": 6 },
+          { "id": 9222, "season_number": 2, "episode_count": 6 },
+          { "id": 9224, "season_number": 3, "episode_count": 6 },
+          { "id": 9225, "season_number": 4, "episode_count": 6 }
+        ]
+      },
+      "season:9226": {
+        "parent": "tv:2852",
+        "id": 9226,
+        "season_number": 0,
+        "episodes": [
+          {
+            "id": 219125,
+            "season_number": 0,
+            "episode_number": 1,
+            "name": "The Two Faces of Mitchell and Webb",
+            "air_date": "2006-11-27"
+          },
+          {
+            "id": 219105,
+            "season_number": 0,
+            "episode_number": 2,
+            "name": "Season 3, Episode 1 Red Button Extra",
+            "air_date": "2009-06-11"
+          },
+          {
+            "id": 219103,
+            "season_number": 0,
+            "episode_number": 3,
+            "name": "Season 3, Episode 2 Red Button Extra",
+            "air_date": "2009-06-18"
+          },
+          {
+            "id": 219104,
+            "season_number": 0,
+            "episode_number": 4,
+            "name": "Season 3, Episode 3 Red Button Extra",
+            "air_date": "2009-06-25"
+          },
+          {
+            "id": 219107,
+            "season_number": 0,
+            "episode_number": 5,
+            "name": "Season 3, Episode 4 Red Button Extra",
+            "air_date": "2009-07-02"
+          },
+          {
+            "id": 219106,
+            "season_number": 0,
+            "episode_number": 6,
+            "name": "Season 3, Episode 5 Red Button Extra",
+            "air_date": "2009-07-09"
+          },
+          {
+            "id": 219108,
+            "season_number": 0,
+            "episode_number": 7,
+            "name": "Season 3, Episode 6 Red Button Extra",
+            "air_date": "2009-07-16"
+          },
+          {
+            "id": 219109,
+            "season_number": 0,
+            "episode_number": 8,
+            "name": "Season 4, Episode 1 Red Button Extra",
+            "air_date": "2010-07-13"
+          },
+          {
+            "id": 219110,
+            "season_number": 0,
+            "episode_number": 9,
+            "name": "Season 4, Episode 2 Red Button Extra",
+            "air_date": "2010-07-20"
+          },
+          {
+            "id": 219111,
+            "season_number": 0,
+            "episode_number": 10,
+            "name": "Season 4, Episode 3 Red Button Extra",
+            "air_date": "2010-07-27"
+          },
+          {
+            "id": 219112,
+            "season_number": 0,
+            "episode_number": 11,
+            "name": "Season 4, Episode 4 Red Button Extra",
+            "air_date": "2010-08-03"
+          },
+          {
+            "id": 219113,
+            "season_number": 0,
+            "episode_number": 12,
+            "name": "Season 4, Episode 5 Red Button Extra",
+            "air_date": "2010-08-10"
+          },
+          {
+            "id": 219114,
+            "season_number": 0,
+            "episode_number": 13,
+            "name": "Season 4, Episode 6 Red Button Extra",
+            "air_date": "2010-08-17"
+          },
+          { "id": 219115, "season_number": 0, "episode_number": 14, "name": "Interview 01" },
+          { "id": 219116, "season_number": 0, "episode_number": 15, "name": "Interview wih Showbiz" },
+          {
+            "id": 219118,
+            "season_number": 0,
+            "episode_number": 16,
+            "name": "Macintosh Commercials",
+            "air_date": "2007-01-01"
+          },
+          { "id": 219117, "season_number": 0, "episode_number": 17, "name": "Magicians Web Promo 1" },
+          { "id": 219119, "season_number": 0, "episode_number": 18, "name": "Magicians Web Promo 2" },
+          { "id": 219120, "season_number": 0, "episode_number": 19, "name": "Performing Live 01" },
+          { "id": 219122, "season_number": 0, "episode_number": 20, "name": "Performing Live 02" },
+          { "id": 219121, "season_number": 0, "episode_number": 21, "name": "Season 1, Deleted Scenes" },
+          {
+            "id": 219123,
+            "season_number": 0,
+            "episode_number": 22,
+            "name": "Season 1, Outtakes",
+            "air_date": "2007-10-29"
+          },
+          {
+            "id": 219124,
+            "season_number": 0,
+            "episode_number": 23,
+            "name": "Season 1, Making Of",
+            "air_date": "2007-10-29"
+          },
+          { "id": 219126, "season_number": 0, "episode_number": 24, "name": "Magicians", "air_date": "2007-05-18" },
+          {
+            "id": 4036722,
+            "season_number": 0,
+            "episode_number": 25,
+            "name": "Red Nose Day 2009 - Sir Chicken Digby Caesar - Part 1",
+            "air_date": "2009-03-13"
+          },
+          {
+            "id": 4036723,
+            "season_number": 0,
+            "episode_number": 26,
+            "name": "Red Nose Day 2009 - Sir Chicken Digby Caesar - Part 2",
+            "air_date": "2009-03-13"
+          },
+          {
+            "id": 4958437,
+            "season_number": 0,
+            "episode_number": 27,
+            "name": "Season 2, Bonus Sketches",
+            "air_date": "2009-03-16"
+          },
+          {
+            "id": 4958438,
+            "season_number": 0,
+            "episode_number": 28,
+            "name": "Season 2, Outtakes",
+            "air_date": "2009-03-17"
+          },
+          {
+            "id": 4958439,
+            "season_number": 0,
+            "episode_number": 29,
+            "name": "Season 2, Making Of",
+            "air_date": "2009-03-19"
+          },
+          {
+            "id": 4958442,
+            "season_number": 0,
+            "episode_number": 30,
+            "name": "Season 2, Making Of The Numberwang",
+            "air_date": "2009-03-20"
+          },
+          {
+            "id": 4958443,
+            "season_number": 0,
+            "episode_number": 31,
+            "name": "Season 3, Outtakes",
+            "air_date": "2009-03-23"
+          },
+          {
+            "id": 4958444,
+            "season_number": 0,
+            "episode_number": 32,
+            "name": "Season 4, Bonus Sketches",
+            "air_date": "2009-03-24"
+          },
+          {
+            "id": 4958445,
+            "season_number": 0,
+            "episode_number": 33,
+            "name": "Season 4, Outtakes",
+            "air_date": "2009-03-26"
+          },
+          {
+            "id": 4958446,
+            "season_number": 0,
+            "episode_number": 34,
+            "name": "Season 4, Extended Outtakes",
+            "air_date": "2009-03-27"
+          },
+          { "id": 5078115, "season_number": 0, "episode_number": 35, "name": "Season 3, Bonus Sketches" },
+          { "id": 5078118, "season_number": 0, "episode_number": 36, "name": "Season 3, Making Of" }
+        ]
+      },
+      "season:9223": {
+        "parent": "tv:2852",
+        "id": 9223,
+        "season_number": 1,
+        "episodes": [
+          { "id": 219088, "season_number": 1, "episode_number": 1, "name": "Episode 1", "air_date": "2006-09-14" },
+          { "id": 219086, "season_number": 1, "episode_number": 2, "name": "Episode 2", "air_date": "2006-09-21" },
+          { "id": 219085, "season_number": 1, "episode_number": 3, "name": "Episode 3", "air_date": "2006-09-28" },
+          { "id": 219087, "season_number": 1, "episode_number": 4, "name": "Episode 4", "air_date": "2006-10-05" },
+          { "id": 219089, "season_number": 1, "episode_number": 5, "name": "Episode 5", "air_date": "2006-10-12" },
+          { "id": 219090, "season_number": 1, "episode_number": 6, "name": "Episode 6", "air_date": "2006-10-19" }
+        ]
+      },
+      "season:9222": {
+        "parent": "tv:2852",
+        "id": 9222,
+        "season_number": 2,
+        "episodes": [
+          { "id": 219081, "season_number": 2, "episode_number": 1, "name": "Episode 1", "air_date": "2008-02-21" },
+          { "id": 219083, "season_number": 2, "episode_number": 2, "name": "Episode 2", "air_date": "2008-02-28" },
+          { "id": 219084, "season_number": 2, "episode_number": 3, "name": "Episode 3", "air_date": "2008-03-06" },
+          { "id": 219080, "season_number": 2, "episode_number": 4, "name": "Episode 4", "air_date": "2008-03-13" },
+          { "id": 219082, "season_number": 2, "episode_number": 5, "name": "Episode 5", "air_date": "2008-03-20" },
+          { "id": 219079, "season_number": 2, "episode_number": 6, "name": "Episode 6", "air_date": "2008-03-27" }
+        ]
+      },
+      "season:9224": {
+        "parent": "tv:2852",
+        "id": 9224,
+        "season_number": 3,
+        "episodes": [
+          { "id": 219091, "season_number": 3, "episode_number": 1, "name": "Episode 1", "air_date": "2009-06-11" },
+          { "id": 219092, "season_number": 3, "episode_number": 2, "name": "Episode 2", "air_date": "2009-06-18" },
+          { "id": 219093, "season_number": 3, "episode_number": 3, "name": "Episode 3", "air_date": "2009-06-25" },
+          { "id": 219094, "season_number": 3, "episode_number": 4, "name": "Episode 4", "air_date": "2009-07-02" },
+          { "id": 219095, "season_number": 3, "episode_number": 5, "name": "Episode 5", "air_date": "2009-07-09" },
+          { "id": 219096, "season_number": 3, "episode_number": 6, "name": "Episode 6", "air_date": "2009-07-16" }
+        ]
+      },
+      "season:9225": {
+        "parent": "tv:2852",
+        "id": 9225,
+        "season_number": 4,
+        "episodes": [
+          { "id": 219097, "season_number": 4, "episode_number": 1, "name": "Episode 1", "air_date": "2010-07-13" },
+          { "id": 219098, "season_number": 4, "episode_number": 2, "name": "Episode 2", "air_date": "2010-07-20" },
+          { "id": 219099, "season_number": 4, "episode_number": 3, "name": "Episode 3", "air_date": "2010-07-27" },
+          { "id": 219101, "season_number": 4, "episode_number": 4, "name": "Episode 4", "air_date": "2010-08-03" },
+          { "id": 219100, "season_number": 4, "episode_number": 5, "name": "Episode 5", "air_date": "2010-08-10" },
+          { "id": 219102, "season_number": 4, "episode_number": 6, "name": "Episode 6", "air_date": "2010-08-17" }
+        ]
+      }
+    }
+  },
+  "mappings": [
+    "com.thetvdb://series/80165 :: episode(episode=1..26, order=official, season=0) <=> org.themoviedb://tv/2852 :: episode(episode=1..26, season=0)",
+    "com.thetvdb://series/80165 :: episode(episode=1..5, order=dvd, season=4) <=> org.themoviedb://tv/2852 :: episode(episode=1..5, season=4)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=absolute, season=1) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=1)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=dvd, season=1) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=1)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=dvd, season=2) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=2)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=dvd, season=3) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=3)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=official, season=1) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=1)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=official, season=2) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=2)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=official, season=3) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=3)",
+    "com.thetvdb://series/80165 :: episode(episode=1..6, order=official, season=4) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=4)",
+    "com.thetvdb://series/80165 :: episode(episode=13..18, order=absolute, season=1) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=3)",
+    "com.thetvdb://series/80165 :: episode(episode=19..24, order=absolute, season=1) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=4)",
+    "com.thetvdb://series/80165 :: episode(episode=42, order=official, season=0) <=> org.themoviedb://tv/2852 :: episode(episode=34, season=0)",
+    "com.thetvdb://series/80165 :: episode(episode=6, order=dvd, season=4) <=> org.themoviedb://tv/2852 :: episode(episode=13, season=0)",
+    "com.thetvdb://series/80165 :: episode(episode=7..12, order=absolute, season=1) <=> org.themoviedb://tv/2852 :: episode(episode=1..6, season=2)",
+    "com.thetvdb://series/80165 :: season(order=dvd, season=1) <=> org.themoviedb://tv/2852 :: season(season=1)",
+    "com.thetvdb://series/80165 :: season(order=dvd, season=2) <=> org.themoviedb://tv/2852 :: season(season=2)",
+    "com.thetvdb://series/80165 :: season(order=dvd, season=3) <=> org.themoviedb://tv/2852 :: season(season=3)",
+    "com.thetvdb://series/80165 :: season(order=dvd, season=4) <=> org.themoviedb://tv/2852 :: season(season=4)",
+    "com.thetvdb://series/80165 :: season(order=official, season=1) <=> org.themoviedb://tv/2852 :: season(season=1)",
+    "com.thetvdb://series/80165 :: season(order=official, season=2) <=> org.themoviedb://tv/2852 :: season(season=2)",
+    "com.thetvdb://series/80165 :: season(order=official, season=3) <=> org.themoviedb://tv/2852 :: season(season=3)",
+    "com.thetvdb://series/80165 :: season(order=official, season=4) <=> org.themoviedb://tv/2852 :: season(season=4)",
+    "com.thetvdb://series/80165 <=> org.themoviedb://tv/2852"
+  ]
+}

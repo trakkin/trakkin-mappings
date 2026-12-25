@@ -1,0 +1,1127 @@
+{
+  "about": "AniList counts the prologue as the first episode, and the others list it apart.",
+  "records": {
+    "co.anilist": {
+      "media:19603": {
+        "id": 19603,
+        "idMal": 22297,
+        "type": "ANIME",
+        "format": "TV",
+        "status": "FINISHED",
+        "episodes": 13,
+        "title": {
+          "romaji": "Fate/stay night: Unlimited Blade Works",
+          "english": "Fate/stay night: Unlimited Blade Works",
+          "native": "Fate/stay night [Unlimited Blade Works]"
+        },
+        "synonyms": [
+          "フェイト/ステイナイト Unlimited Blade Works",
+          "Fate/UBW",
+          "פייט/סטיי נייט: מלאכת חרבות אינסופית",
+          "Судьба/Ночь схватки: Бесконечный мир клинков"
+        ],
+        "startDate": {
+          "day": 5,
+          "month": 10,
+          "year": 2014
+        },
+        "endDate": {
+          "day": 28,
+          "month": 12,
+          "year": 2014
+        },
+        "relations": {
+          "edges": [
+            {
+              "relationType": "SEQUEL",
+              "node": {
+                "id": 20792
+              }
+            }
+          ]
+        }
+      },
+      "media:20792": {
+        "id": 20792,
+        "idMal": 28701,
+        "type": "ANIME",
+        "format": "TV",
+        "status": "FINISHED",
+        "episodes": 13,
+        "title": {
+          "romaji": "Fate/stay night: Unlimited Blade Works 2nd Season",
+          "english": "Fate/stay night: Unlimited Blade Works 2nd Season",
+          "native": "Fate/stay night [Unlimited Blade Works] 2ndシーズン"
+        },
+        "synonyms": [
+          "フェイト/ステイナイト Unlimited Blade Works 2ndシーズン",
+          "Судьба/Ночь схватки: Бесконечный мир клинков 2"
+        ],
+        "startDate": {
+          "day": 5,
+          "month": 4,
+          "year": 2015
+        },
+        "endDate": {
+          "day": 28,
+          "month": 6,
+          "year": 2015
+        },
+        "relations": {
+          "edges": [
+            {
+              "relationType": "PREQUEL",
+              "node": {
+                "id": 19603
+              }
+            }
+          ]
+        }
+      }
+    },
+    "com.thetvdb": {
+      "series:278626": {
+        "series": {
+          "id": 278626,
+          "name": "Fate/stay night [Unlimited Blade Works]",
+          "firstAired": "2014-10-12",
+          "lastAired": "2015-06-27",
+          "status": {
+            "name": "Ended"
+          },
+          "genres": [
+            {
+              "name": "Animation"
+            },
+            {
+              "name": "Anime"
+            }
+          ],
+          "remoteIds": [
+            {
+              "sourceName": "IMDB",
+              "id": "tt3621796"
+            },
+            {
+              "sourceName": "TheMovieDB.com",
+              "id": "61415"
+            }
+          ],
+          "seasonTypes": [
+            {
+              "id": 1,
+              "type": "official"
+            },
+            {
+              "id": 2,
+              "type": "dvd"
+            },
+            {
+              "id": 3,
+              "type": "absolute"
+            }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            {
+              "id": 4800275,
+              "seasonNumber": 0,
+              "number": 1,
+              "name": "プロローグ",
+              "aired": "2014-10-05"
+            },
+            {
+              "id": 5305883,
+              "seasonNumber": 0,
+              "number": 2,
+              "name": "Sunny Day",
+              "aired": "2015-10-07"
+            },
+            {
+              "id": 4946747,
+              "seasonNumber": 1,
+              "number": 1,
+              "name": "冬の日、運命の夜",
+              "aired": "2014-10-12"
+            },
+            {
+              "id": 4946748,
+              "seasonNumber": 1,
+              "number": 2,
+              "name": "開幕の刻",
+              "aired": "2014-10-19"
+            },
+            {
+              "id": 4946749,
+              "seasonNumber": 1,
+              "number": 3,
+              "name": "初戦",
+              "aired": "2014-10-26"
+            },
+            {
+              "id": 4946750,
+              "seasonNumber": 1,
+              "number": 4,
+              "name": "戦意の在処",
+              "aired": "2014-11-02"
+            },
+            {
+              "id": 4946751,
+              "seasonNumber": 1,
+              "number": 5,
+              "name": "放課後に踊る",
+              "aired": "2014-11-09"
+            },
+            {
+              "id": 4946752,
+              "seasonNumber": 1,
+              "number": 6,
+              "name": "蜃気楼",
+              "aired": "2014-11-16"
+            },
+            {
+              "id": 4946753,
+              "seasonNumber": 1,
+              "number": 7,
+              "name": "死闘の報酬",
+              "aired": "2014-11-23"
+            },
+            {
+              "id": 4946754,
+              "seasonNumber": 1,
+              "number": 8,
+              "name": "冬の日、心の所在",
+              "aired": "2014-11-30"
+            },
+            {
+              "id": 4946755,
+              "seasonNumber": 1,
+              "number": 9,
+              "name": "二人の距離",
+              "aired": "2014-12-07"
+            },
+            {
+              "id": 4946756,
+              "seasonNumber": 1,
+              "number": 10,
+              "name": "五人目の契約者",
+              "aired": "2014-12-14"
+            },
+            {
+              "id": 4946757,
+              "seasonNumber": 1,
+              "number": 11,
+              "name": "来訪者は軽やかに",
+              "aired": "2014-12-21"
+            },
+            {
+              "id": 5009060,
+              "seasonNumber": 1,
+              "number": 12,
+              "name": "最後の選択",
+              "aired": "2014-12-28"
+            },
+            {
+              "id": 5008905,
+              "seasonNumber": 1,
+              "number": 13,
+              "name": "決別の刻",
+              "aired": "2015-04-04"
+            },
+            {
+              "id": 5176629,
+              "seasonNumber": 1,
+              "number": 14,
+              "name": "コルキスの王女",
+              "aired": "2015-04-11"
+            },
+            {
+              "id": 5176630,
+              "seasonNumber": 1,
+              "number": 15,
+              "name": "神話の対決",
+              "aired": "2015-04-18"
+            },
+            {
+              "id": 5198002,
+              "seasonNumber": 1,
+              "number": 16,
+              "name": "冬の日、願いの形",
+              "aired": "2015-04-25"
+            },
+            {
+              "id": 5198003,
+              "seasonNumber": 1,
+              "number": 17,
+              "name": "暗剣、牙を剥く",
+              "aired": "2015-05-02"
+            },
+            {
+              "id": 5198008,
+              "seasonNumber": 1,
+              "number": 18,
+              "name": "その縁は始まりに",
+              "aired": "2015-05-09"
+            },
+            {
+              "id": 5198004,
+              "seasonNumber": 1,
+              "number": 19,
+              "name": "理想の末路",
+              "aired": "2015-05-16"
+            },
+            {
+              "id": 5198005,
+              "seasonNumber": 1,
+              "number": 20,
+              "name": "Unlimited Blade Works.",
+              "aired": "2015-05-23"
+            },
+            {
+              "id": 5198006,
+              "seasonNumber": 1,
+              "number": 21,
+              "name": "answer",
+              "aired": "2015-05-30"
+            },
+            {
+              "id": 5198007,
+              "seasonNumber": 1,
+              "number": 22,
+              "name": "冬の日、遠い家路",
+              "aired": "2015-06-06"
+            },
+            {
+              "id": 5198009,
+              "seasonNumber": 1,
+              "number": 23,
+              "name": "顕現",
+              "aired": "2015-06-13"
+            },
+            {
+              "id": 5198010,
+              "seasonNumber": 1,
+              "number": 24,
+              "name": "無限の剣製",
+              "aired": "2015-06-20"
+            },
+            {
+              "id": 5199014,
+              "seasonNumber": 1,
+              "number": 25,
+              "name": "エピローグ",
+              "aired": "2015-06-27"
+            }
+          ],
+          "dvd": [
+            {
+              "id": 4800275,
+              "seasonNumber": 0,
+              "number": 1
+            },
+            {
+              "id": 5305883,
+              "seasonNumber": 0,
+              "number": 2
+            },
+            {
+              "id": 4946747,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 4946748,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 4946749,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 4946750,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 4946751,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 4946752,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 4946753,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 4946754,
+              "seasonNumber": 1,
+              "number": 8
+            },
+            {
+              "id": 4946755,
+              "seasonNumber": 1,
+              "number": 9
+            },
+            {
+              "id": 4946756,
+              "seasonNumber": 1,
+              "number": 10
+            },
+            {
+              "id": 4946757,
+              "seasonNumber": 1,
+              "number": 11
+            },
+            {
+              "id": 5009060,
+              "seasonNumber": 1,
+              "number": 12
+            },
+            {
+              "id": 5008905,
+              "seasonNumber": 2,
+              "number": 1
+            },
+            {
+              "id": 5176629,
+              "seasonNumber": 2,
+              "number": 2
+            },
+            {
+              "id": 5176630,
+              "seasonNumber": 2,
+              "number": 3
+            },
+            {
+              "id": 5198002,
+              "seasonNumber": 2,
+              "number": 4
+            },
+            {
+              "id": 5198003,
+              "seasonNumber": 2,
+              "number": 5
+            },
+            {
+              "id": 5198008,
+              "seasonNumber": 2,
+              "number": 6
+            },
+            {
+              "id": 5198004,
+              "seasonNumber": 2,
+              "number": 7
+            },
+            {
+              "id": 5198005,
+              "seasonNumber": 2,
+              "number": 8
+            },
+            {
+              "id": 5198006,
+              "seasonNumber": 2,
+              "number": 9
+            },
+            {
+              "id": 5198007,
+              "seasonNumber": 2,
+              "number": 10
+            },
+            {
+              "id": 5198009,
+              "seasonNumber": 2,
+              "number": 11
+            },
+            {
+              "id": 5198010,
+              "seasonNumber": 2,
+              "number": 12
+            },
+            {
+              "id": 5199014,
+              "seasonNumber": 2,
+              "number": 13
+            }
+          ],
+          "absolute": [
+            {
+              "id": 4946747,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 4946748,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 4946749,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 4946750,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 4946751,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 4946752,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 4946753,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 4946754,
+              "seasonNumber": 1,
+              "number": 8
+            },
+            {
+              "id": 4946755,
+              "seasonNumber": 1,
+              "number": 9
+            },
+            {
+              "id": 4946756,
+              "seasonNumber": 1,
+              "number": 10
+            },
+            {
+              "id": 4946757,
+              "seasonNumber": 1,
+              "number": 11
+            },
+            {
+              "id": 5009060,
+              "seasonNumber": 1,
+              "number": 12
+            },
+            {
+              "id": 5008905,
+              "seasonNumber": 1,
+              "number": 13
+            },
+            {
+              "id": 5176629,
+              "seasonNumber": 1,
+              "number": 14
+            },
+            {
+              "id": 5176630,
+              "seasonNumber": 1,
+              "number": 15
+            },
+            {
+              "id": 5198002,
+              "seasonNumber": 1,
+              "number": 16
+            },
+            {
+              "id": 5198003,
+              "seasonNumber": 1,
+              "number": 17
+            },
+            {
+              "id": 5198008,
+              "seasonNumber": 1,
+              "number": 18
+            },
+            {
+              "id": 5198004,
+              "seasonNumber": 1,
+              "number": 19
+            },
+            {
+              "id": 5198005,
+              "seasonNumber": 1,
+              "number": 20
+            },
+            {
+              "id": 5198006,
+              "seasonNumber": 1,
+              "number": 21
+            },
+            {
+              "id": 5198007,
+              "seasonNumber": 1,
+              "number": 22
+            },
+            {
+              "id": 5198009,
+              "seasonNumber": 1,
+              "number": 23
+            },
+            {
+              "id": 5198010,
+              "seasonNumber": 1,
+              "number": 24
+            },
+            {
+              "id": 5199014,
+              "seasonNumber": 1,
+              "number": 25
+            }
+          ]
+        },
+        "episode_order_complete": {
+          "official": true,
+          "dvd": true,
+          "absolute": true
+        }
+      }
+    },
+    "net.myanimelist": {
+      "anime:27821": {
+        "mal_id": 27821,
+        "type": "TV Special",
+        "status": "Finished Airing",
+        "episodes": 1,
+        "title": "Fate/stay night: Unlimited Blade Works Prologue",
+        "title_english": "Fate/stay night [Unlimited Blade Works] - Prologue",
+        "title_japanese": "Fate/stay night [Unlimited Blade Works] プロローグ",
+        "title_synonyms": ["Fate/stay night (2014) Episode 00"],
+        "aired": {
+          "from": "2014-10-05"
+        },
+        "relations": [
+          {
+            "relation": "Sequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 22297
+              }
+            ]
+          }
+        ]
+      },
+      "anime:22297": {
+        "mal_id": 22297,
+        "type": "TV",
+        "status": "Finished Airing",
+        "episodes": 12,
+        "title": "Fate/stay night: Unlimited Blade Works",
+        "title_english": "Fate/stay night [Unlimited Blade Works]",
+        "title_japanese": "Fate/stay night [Unlimited Blade Works]",
+        "title_synonyms": ["Fate/stay night (2014)", "Fate - Stay Night"],
+        "aired": {
+          "from": "2014-10-12",
+          "to": "2014-12-28"
+        },
+        "episode_records": [
+          {
+            "mal_id": 1,
+            "title": "Winter Day, Fateful Night",
+            "title_japanese": "冬の日、運命の夜",
+            "aired": "2014-10-12"
+          },
+          {
+            "mal_id": 2,
+            "title": "When the Curtain Goes Up",
+            "title_japanese": "開幕の刻",
+            "aired": "2014-10-19"
+          },
+          {
+            "mal_id": 3,
+            "title": "The First Battle",
+            "title_japanese": "初戦",
+            "aired": "2014-10-26"
+          },
+          {
+            "mal_id": 4,
+            "title": "Finding the Will to Fight",
+            "title_japanese": "戦意の在処",
+            "aired": "2014-11-02"
+          },
+          {
+            "mal_id": 5,
+            "title": "Dancing After School",
+            "title_japanese": "放課後に踊る",
+            "aired": "2014-11-09"
+          },
+          {
+            "mal_id": 6,
+            "title": "Mirage",
+            "title_japanese": "蜃気楼",
+            "aired": "2014-11-16"
+          },
+          {
+            "mal_id": 7,
+            "title": "Reward for the Desperate Struggle",
+            "title_japanese": "死闘の報酬",
+            "aired": "2014-11-23"
+          },
+          {
+            "mal_id": 8,
+            "title": "Winter Days, Whereabouts of Mind",
+            "title_japanese": "冬の日、心の所在",
+            "aired": "2014-11-30"
+          },
+          {
+            "mal_id": 9,
+            "title": "The Distance Between Them",
+            "title_japanese": "二人の距離",
+            "aired": "2014-12-07"
+          },
+          {
+            "mal_id": 10,
+            "title": "The Fifth Contractor",
+            "title_japanese": "五人目の契約者",
+            "aired": "2014-12-14"
+          },
+          {
+            "mal_id": 11,
+            "title": "A Visitor Approaches Lightly",
+            "title_japanese": "来訪者は軽やかに",
+            "aired": "2014-12-21"
+          },
+          {
+            "mal_id": 12,
+            "title": "The Final Choice",
+            "title_japanese": "最後の選択",
+            "aired": "2014-12-28"
+          }
+        ],
+        "relations": [
+          {
+            "relation": "Prequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 27821
+              }
+            ]
+          },
+          {
+            "relation": "Sequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 28701
+              }
+            ]
+          }
+        ]
+      },
+      "anime:28701": {
+        "mal_id": 28701,
+        "type": "TV",
+        "status": "Finished Airing",
+        "episodes": 13,
+        "title": "Fate/stay night: Unlimited Blade Works 2nd Season",
+        "title_english": "Fate/stay night [Unlimited Blade Works] Season 2",
+        "title_japanese": "Fate/stay night [Unlimited Blade Works] 2nd シーズン",
+        "title_synonyms": ["Fate/stay night (2015)", "Fate - Stay Night"],
+        "aired": {
+          "from": "2015-04-05",
+          "to": "2015-06-28"
+        },
+        "episode_records": [
+          {
+            "mal_id": 1,
+            "title": "Time of Departure",
+            "title_japanese": "決別の刻",
+            "aired": "2015-04-05"
+          },
+          {
+            "mal_id": 2,
+            "title": "Princess of Colchis",
+            "title_japanese": "コルキスの王女",
+            "aired": "2015-04-12"
+          },
+          {
+            "mal_id": 3,
+            "title": "A Legendary Showdown",
+            "title_japanese": "神話の対決",
+            "aired": "2015-04-19"
+          },
+          {
+            "mal_id": 4,
+            "title": "Winter Days, the Form Wishes Take",
+            "title_japanese": "冬の日、願いの形",
+            "aired": "2015-04-26"
+          },
+          {
+            "mal_id": 5,
+            "title": "The Dark Sword Bares Its Fangs",
+            "title_japanese": "暗剣, 牙を剥く",
+            "aired": "2015-05-03"
+          },
+          {
+            "mal_id": 6,
+            "title": "The Beginning of the Circle",
+            "title_japanese": "その縁は始まりに",
+            "aired": "2015-05-10"
+          },
+          {
+            "mal_id": 7,
+            "title": "Idealism's End (The Answer)",
+            "title_japanese": "理想の末路 [こたえ]",
+            "aired": "2015-05-17"
+          },
+          {
+            "mal_id": 8,
+            "title": "Unlimited Blade Works.",
+            "title_japanese": "Unlimited Blade Works.",
+            "aired": "2015-05-24"
+          },
+          {
+            "mal_id": 9,
+            "title": "Answer",
+            "title_japanese": "Answer",
+            "aired": "2015-05-31"
+          },
+          {
+            "mal_id": 10,
+            "title": "Winter Days, Faraway Home",
+            "title_japanese": "冬の日、遠い家路",
+            "aired": "2015-06-07"
+          },
+          {
+            "mal_id": 11,
+            "title": "Incarnation",
+            "title_japanese": "顕現",
+            "aired": "2015-06-14"
+          },
+          {
+            "mal_id": 12,
+            "title": "Unlimited Blade Works",
+            "title_japanese": "無限の剣製",
+            "aired": "2015-06-21"
+          },
+          {
+            "mal_id": 13,
+            "title": "Epilogue",
+            "title_japanese": "エピローグ",
+            "aired": "2015-06-28"
+          }
+        ],
+        "relations": [
+          {
+            "relation": "Prequel",
+            "entry": [
+              {
+                "type": "anime",
+                "mal_id": 22297
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "org.themoviedb": {
+      "tv:61415": {
+        "id": 61415,
+        "name": "Fate/stay night [Unlimited Blade Works]",
+        "original_name": "Fate/stay night [Unlimited Blade Works]",
+        "first_air_date": "2014-10-12",
+        "last_air_date": "2015-06-28",
+        "status": "Ended",
+        "genres": [
+          {
+            "id": 16
+          }
+        ],
+        "external_ids": {
+          "imdb_id": "tt3621796",
+          "tvdb_id": 278626
+        },
+        "seasons": [
+          {
+            "id": 63902,
+            "season_number": 0,
+            "episode_count": 2
+          },
+          {
+            "id": 62874,
+            "season_number": 1,
+            "episode_count": 12
+          },
+          {
+            "id": 63980,
+            "season_number": 2,
+            "episode_count": 13
+          }
+        ]
+      },
+      "season:63902": {
+        "parent": "tv:61415",
+        "id": 63902,
+        "season_number": 0,
+        "episodes": [
+          {
+            "id": 2172393,
+            "season_number": 0,
+            "episode_number": 1,
+            "name": "Prologue",
+            "air_date": "2014-10-05"
+          },
+          {
+            "id": 1026835,
+            "season_number": 0,
+            "episode_number": 2,
+            "name": "Sunny Day",
+            "air_date": "2015-10-07"
+          }
+        ]
+      },
+      "season:62874": {
+        "parent": "tv:61415",
+        "id": 62874,
+        "season_number": 1,
+        "episodes": [
+          {
+            "id": 1019180,
+            "season_number": 1,
+            "episode_number": 1,
+            "name": "A Winter Day, a Fateful Night",
+            "air_date": "2014-10-12"
+          },
+          {
+            "id": 1019181,
+            "season_number": 1,
+            "episode_number": 2,
+            "name": "The Curtain Rises",
+            "air_date": "2014-10-19"
+          },
+          {
+            "id": 1019182,
+            "season_number": 1,
+            "episode_number": 3,
+            "name": "The First Battle",
+            "air_date": "2014-10-26"
+          },
+          {
+            "id": 1019183,
+            "season_number": 1,
+            "episode_number": 4,
+            "name": "Finding the Will to Fight",
+            "air_date": "2014-11-02"
+          },
+          {
+            "id": 1019184,
+            "season_number": 1,
+            "episode_number": 5,
+            "name": "Dancing After School",
+            "air_date": "2014-11-09"
+          },
+          {
+            "id": 1026838,
+            "season_number": 1,
+            "episode_number": 6,
+            "name": "Mirage",
+            "air_date": "2014-11-16"
+          },
+          {
+            "id": 1026839,
+            "season_number": 1,
+            "episode_number": 7,
+            "name": "The Reward for the Fight to the Death",
+            "air_date": "2014-11-23"
+          },
+          {
+            "id": 1026840,
+            "season_number": 1,
+            "episode_number": 8,
+            "name": "Winter Days, Where the Heart is",
+            "air_date": "2014-11-30"
+          },
+          {
+            "id": 1026841,
+            "season_number": 1,
+            "episode_number": 9,
+            "name": "The Distance Between Them",
+            "air_date": "2014-12-07"
+          },
+          {
+            "id": 1026842,
+            "season_number": 1,
+            "episode_number": 10,
+            "name": "The Fifth Contractor",
+            "air_date": "2014-12-14"
+          },
+          {
+            "id": 1027875,
+            "season_number": 1,
+            "episode_number": 11,
+            "name": "A Visitor Approaches Lightly",
+            "air_date": "2014-12-21"
+          },
+          {
+            "id": 1027876,
+            "season_number": 1,
+            "episode_number": 12,
+            "name": "The Final Decision",
+            "air_date": "2014-12-28"
+          }
+        ]
+      },
+      "season:63980": {
+        "parent": "tv:61415",
+        "id": 63980,
+        "season_number": 2,
+        "episodes": [
+          {
+            "id": 1027881,
+            "season_number": 2,
+            "episode_number": 1,
+            "name": "Time of Departure",
+            "air_date": "2015-04-05"
+          },
+          {
+            "id": 1054863,
+            "season_number": 2,
+            "episode_number": 2,
+            "name": "The Princess of Colchis",
+            "air_date": "2015-04-12"
+          },
+          {
+            "id": 1054864,
+            "season_number": 2,
+            "episode_number": 3,
+            "name": "A Battle of Legend",
+            "air_date": "2015-04-19"
+          },
+          {
+            "id": 1058478,
+            "season_number": 2,
+            "episode_number": 4,
+            "name": "Winter Days, the Form Wishes Take",
+            "air_date": "2015-04-26"
+          },
+          {
+            "id": 1060991,
+            "season_number": 2,
+            "episode_number": 5,
+            "name": "The Dark Sword Bares Its Fangs",
+            "air_date": "2015-05-03"
+          },
+          {
+            "id": 1077649,
+            "season_number": 2,
+            "episode_number": 6,
+            "name": "The Beginning of the Circle",
+            "air_date": "2015-05-10"
+          },
+          {
+            "id": 1077650,
+            "season_number": 2,
+            "episode_number": 7,
+            "name": "Idealism's End (The Answer)",
+            "air_date": "2015-05-17"
+          },
+          {
+            "id": 1077651,
+            "season_number": 2,
+            "episode_number": 8,
+            "name": "Unlimited Blade Works.",
+            "air_date": "2015-05-24"
+          },
+          {
+            "id": 1077652,
+            "season_number": 2,
+            "episode_number": 9,
+            "name": "Answer",
+            "air_date": "2015-05-31"
+          },
+          {
+            "id": 1060992,
+            "season_number": 2,
+            "episode_number": 10,
+            "name": "Winter Days, a Long Way Home",
+            "air_date": "2015-06-07"
+          },
+          {
+            "id": 1138438,
+            "season_number": 2,
+            "episode_number": 11,
+            "name": "Incarnation",
+            "air_date": "2015-06-14"
+          },
+          {
+            "id": 1138439,
+            "season_number": 2,
+            "episode_number": 12,
+            "name": "Unlimited Blade Works",
+            "air_date": "2015-06-21"
+          },
+          {
+            "id": 1138440,
+            "season_number": 2,
+            "episode_number": 13,
+            "name": "Epilogue",
+            "air_date": "2015-06-28"
+          }
+        ]
+      }
+    }
+  },
+  "mappings": [
+    "co.anilist://media/19603 :: episode(episode=1) <=> com.thetvdb://series/278626 :: episode(episode=1, order=dvd, season=0)",
+    "co.anilist://media/19603 :: episode(episode=1) <=> com.thetvdb://series/278626 :: episode(episode=1, order=official, season=0)",
+    "co.anilist://media/19603 :: episode(episode=1) <=> net.myanimelist://anime/27821",
+    "co.anilist://media/19603 :: episode(episode=1) <=> net.myanimelist://anime/27821 :: episode(episode=1)",
+    "co.anilist://media/19603 :: episode(episode=1) <=> org.themoviedb://tv/61415 :: episode(episode=1, season=0)",
+    "co.anilist://media/19603 :: episode(episode=2..13) <=> com.thetvdb://series/278626 :: episode(episode=1..12, order=absolute, season=1)",
+    "co.anilist://media/19603 :: episode(episode=2..13) <=> com.thetvdb://series/278626 :: episode(episode=1..12, order=dvd, season=1)",
+    "co.anilist://media/19603 :: episode(episode=2..13) <=> com.thetvdb://series/278626 :: episode(episode=1..12, order=official, season=1)",
+    "co.anilist://media/19603 :: episode(episode=2..13) <=> net.myanimelist://anime/22297 :: episode(episode=1..12)",
+    "co.anilist://media/19603 :: episode(episode=2..13) <=> org.themoviedb://tv/61415 :: episode(episode=1..12, season=1)",
+    "co.anilist://media/19603 <=> com.thetvdb://series/278626 :: season(order=dvd, season=1)",
+    "co.anilist://media/19603 <=> net.myanimelist://anime/22297",
+    "co.anilist://media/19603 <=> org.themoviedb://tv/61415 :: season(season=1)",
+    "co.anilist://media/20792 :: episode(episode=1..13) <=> com.thetvdb://series/278626 :: episode(episode=1..13, order=dvd, season=2)",
+    "co.anilist://media/20792 :: episode(episode=1..13) <=> com.thetvdb://series/278626 :: episode(episode=13..25, order=absolute, season=1)",
+    "co.anilist://media/20792 :: episode(episode=1..13) <=> com.thetvdb://series/278626 :: episode(episode=13..25, order=official, season=1)",
+    "co.anilist://media/20792 :: episode(episode=1..13) <=> net.myanimelist://anime/28701 :: episode(episode=1..13)",
+    "co.anilist://media/20792 :: episode(episode=1..13) <=> org.themoviedb://tv/61415 :: episode(episode=1..13, season=2)",
+    "co.anilist://media/20792 <=> com.thetvdb://series/278626 :: season(order=dvd, season=2)",
+    "co.anilist://media/20792 <=> net.myanimelist://anime/28701",
+    "co.anilist://media/20792 <=> org.themoviedb://tv/61415 :: season(season=2)",
+    "com.thetvdb://series/278626 :: episode(episode=1, order=dvd, season=0) <=> net.myanimelist://anime/27821",
+    "com.thetvdb://series/278626 :: episode(episode=1, order=dvd, season=0) <=> net.myanimelist://anime/27821 :: episode(episode=1)",
+    "com.thetvdb://series/278626 :: episode(episode=1, order=official, season=0) <=> net.myanimelist://anime/27821",
+    "com.thetvdb://series/278626 :: episode(episode=1, order=official, season=0) <=> net.myanimelist://anime/27821 :: episode(episode=1)",
+    "com.thetvdb://series/278626 :: episode(episode=1..12, order=absolute, season=1) <=> net.myanimelist://anime/22297 :: episode(episode=1..12)",
+    "com.thetvdb://series/278626 :: episode(episode=1..12, order=absolute, season=1) <=> org.themoviedb://tv/61415 :: episode(episode=1..12, season=1)",
+    "com.thetvdb://series/278626 :: episode(episode=1..12, order=dvd, season=1) <=> net.myanimelist://anime/22297 :: episode(episode=1..12)",
+    "com.thetvdb://series/278626 :: episode(episode=1..12, order=dvd, season=1) <=> org.themoviedb://tv/61415 :: episode(episode=1..12, season=1)",
+    "com.thetvdb://series/278626 :: episode(episode=1..12, order=official, season=1) <=> net.myanimelist://anime/22297 :: episode(episode=1..12)",
+    "com.thetvdb://series/278626 :: episode(episode=1..12, order=official, season=1) <=> org.themoviedb://tv/61415 :: episode(episode=1..12, season=1)",
+    "com.thetvdb://series/278626 :: episode(episode=1..13, order=dvd, season=2) <=> net.myanimelist://anime/28701 :: episode(episode=1..13)",
+    "com.thetvdb://series/278626 :: episode(episode=1..13, order=dvd, season=2) <=> org.themoviedb://tv/61415 :: episode(episode=1..13, season=2)",
+    "com.thetvdb://series/278626 :: episode(episode=1..2, order=dvd, season=0) <=> org.themoviedb://tv/61415 :: episode(episode=1..2, season=0)",
+    "com.thetvdb://series/278626 :: episode(episode=1..2, order=official, season=0) <=> org.themoviedb://tv/61415 :: episode(episode=1..2, season=0)",
+    "com.thetvdb://series/278626 :: episode(episode=13..25, order=absolute, season=1) <=> net.myanimelist://anime/28701 :: episode(episode=1..13)",
+    "com.thetvdb://series/278626 :: episode(episode=13..25, order=absolute, season=1) <=> org.themoviedb://tv/61415 :: episode(episode=1..13, season=2)",
+    "com.thetvdb://series/278626 :: episode(episode=13..25, order=official, season=1) <=> net.myanimelist://anime/28701 :: episode(episode=1..13)",
+    "com.thetvdb://series/278626 :: episode(episode=13..25, order=official, season=1) <=> org.themoviedb://tv/61415 :: episode(episode=1..13, season=2)",
+    "com.thetvdb://series/278626 :: season(order=dvd, season=1) <=> net.myanimelist://anime/22297",
+    "com.thetvdb://series/278626 :: season(order=dvd, season=1) <=> org.themoviedb://tv/61415 :: season(season=1)",
+    "com.thetvdb://series/278626 :: season(order=dvd, season=2) <=> net.myanimelist://anime/28701",
+    "com.thetvdb://series/278626 :: season(order=dvd, season=2) <=> org.themoviedb://tv/61415 :: season(season=2)",
+    "com.thetvdb://series/278626 <=> org.themoviedb://tv/61415",
+    "net.myanimelist://anime/22297 :: episode(episode=1..12) <=> org.themoviedb://tv/61415 :: episode(episode=1..12, season=1)",
+    "net.myanimelist://anime/22297 <=> org.themoviedb://tv/61415 :: season(season=1)",
+    "net.myanimelist://anime/27821 :: episode(episode=1) <=> org.themoviedb://tv/61415 :: episode(episode=1, season=0)",
+    "net.myanimelist://anime/27821 <=> org.themoviedb://tv/61415 :: episode(episode=1, season=0)",
+    "net.myanimelist://anime/28701 :: episode(episode=1..13) <=> org.themoviedb://tv/61415 :: episode(episode=1..13, season=2)",
+    "net.myanimelist://anime/28701 <=> org.themoviedb://tv/61415 :: season(season=2)"
+  ]
+}

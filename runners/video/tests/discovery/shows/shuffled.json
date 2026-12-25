@@ -1,0 +1,304 @@
+{
+  "about": "All episodes came out on one day, and each service has another order.",
+  "records": {
+    "com.thetvdb": {
+      "series:299614": {
+        "series": {
+          "id": 299614,
+          "name": "South of Hell",
+          "firstAired": "2015-11-27",
+          "lastAired": "2015-11-27",
+          "status": {
+            "name": "Ended"
+          },
+          "genres": [],
+          "remoteIds": [
+            {
+              "sourceName": "IMDB",
+              "id": "tt4147780"
+            },
+            {
+              "sourceName": "TheMovieDB.com",
+              "id": "64447"
+            }
+          ],
+          "seasonTypes": [
+            {
+              "id": 1,
+              "type": "official"
+            },
+            {
+              "id": 2,
+              "type": "dvd"
+            },
+            {
+              "id": 3,
+              "type": "absolute"
+            }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            {
+              "id": 5445707,
+              "seasonNumber": 1,
+              "number": 1,
+              "name": "Blood Relations",
+              "aired": "2015-11-27"
+            },
+            {
+              "id": 5388154,
+              "seasonNumber": 1,
+              "number": 2,
+              "name": "Demons Are Forever",
+              "aired": "2015-11-27"
+            },
+            {
+              "id": 5388156,
+              "seasonNumber": 1,
+              "number": 3,
+              "name": "Dinner And A Movie",
+              "aired": "2015-11-27"
+            },
+            {
+              "id": 5388155,
+              "seasonNumber": 1,
+              "number": 4,
+              "name": "Judge and Fury",
+              "aired": "2015-11-27"
+            },
+            {
+              "id": 5388159,
+              "seasonNumber": 1,
+              "number": 5,
+              "name": "South of the Border",
+              "aired": "2015-11-27"
+            },
+            {
+              "id": 5388160,
+              "seasonNumber": 1,
+              "number": 6,
+              "name": "Take Life Now",
+              "aired": "2015-11-27"
+            },
+            {
+              "id": 5388158,
+              "seasonNumber": 1,
+              "number": 7,
+              "name": "The One That Got Away",
+              "aired": "2015-11-27"
+            },
+            {
+              "id": 5388157,
+              "seasonNumber": 1,
+              "number": 8,
+              "name": "White Noise",
+              "aired": "2015-11-27"
+            }
+          ],
+          "dvd": [
+            {
+              "id": 5445707,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 5388154,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 5388156,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 5388155,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 5388159,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 5388160,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 5388158,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 5388157,
+              "seasonNumber": 1,
+              "number": 8
+            }
+          ],
+          "absolute": [
+            {
+              "id": 5445707,
+              "seasonNumber": 1,
+              "number": 1
+            },
+            {
+              "id": 5388154,
+              "seasonNumber": 1,
+              "number": 2
+            },
+            {
+              "id": 5388156,
+              "seasonNumber": 1,
+              "number": 3
+            },
+            {
+              "id": 5388155,
+              "seasonNumber": 1,
+              "number": 4
+            },
+            {
+              "id": 5388159,
+              "seasonNumber": 1,
+              "number": 5
+            },
+            {
+              "id": 5388160,
+              "seasonNumber": 1,
+              "number": 6
+            },
+            {
+              "id": 5388158,
+              "seasonNumber": 1,
+              "number": 7
+            },
+            {
+              "id": 5388157,
+              "seasonNumber": 1,
+              "number": 8
+            }
+          ]
+        },
+        "episode_order_complete": {
+          "official": true,
+          "dvd": true,
+          "absolute": true
+        }
+      }
+    },
+    "org.themoviedb": {
+      "tv:64447": {
+        "id": 64447,
+        "name": "South of Hell",
+        "original_name": "South of Hell",
+        "first_air_date": "2015-11-27",
+        "last_air_date": "2015-11-27",
+        "status": "Canceled",
+        "genres": [],
+        "external_ids": {
+          "imdb_id": "tt4147780",
+          "tvdb_id": 299614
+        },
+        "seasons": [
+          {
+            "id": 72060,
+            "season_number": 1,
+            "episode_count": 8
+          }
+        ]
+      },
+      "season:72060": {
+        "parent": "tv:64447",
+        "id": 72060,
+        "season_number": 1,
+        "episodes": [
+          {
+            "id": 1137459,
+            "season_number": 1,
+            "episode_number": 1,
+            "name": "Demons Are Forever",
+            "air_date": "2015-11-27"
+          },
+          {
+            "id": 1141322,
+            "season_number": 1,
+            "episode_number": 2,
+            "name": "Judge and Fury",
+            "air_date": "2015-11-27"
+          },
+          {
+            "id": 1141323,
+            "season_number": 1,
+            "episode_number": 3,
+            "name": "I See You",
+            "air_date": "2015-11-27"
+          },
+          {
+            "id": 1141324,
+            "season_number": 1,
+            "episode_number": 4,
+            "name": "White Noise",
+            "air_date": "2015-11-27"
+          },
+          {
+            "id": 1141325,
+            "season_number": 1,
+            "episode_number": 5,
+            "name": "The One That Got Away",
+            "air_date": "2015-11-27"
+          },
+          {
+            "id": 1141326,
+            "season_number": 1,
+            "episode_number": 6,
+            "name": "South of the Border",
+            "air_date": "2015-11-27"
+          },
+          {
+            "id": 1141327,
+            "season_number": 1,
+            "episode_number": 7,
+            "name": "Take Life Now",
+            "air_date": "2015-11-27"
+          },
+          {
+            "id": 1161856,
+            "season_number": 1,
+            "episode_number": 8,
+            "name": "Blood Relations",
+            "air_date": "2015-11-27"
+          }
+        ]
+      }
+    }
+  },
+  "mappings": [
+    "com.thetvdb://series/299614 :: episode(episode=1, order=absolute, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=8, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=1, order=dvd, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=8, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=1, order=official, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=8, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=2, order=absolute, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=1, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=2, order=dvd, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=1, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=2, order=official, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=1, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=3, order=absolute, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=3, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=3, order=dvd, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=3, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=3, order=official, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=3, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=4, order=absolute, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=2, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=4, order=dvd, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=2, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=4, order=official, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=2, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=5..6, order=absolute, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=6..7, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=5..6, order=dvd, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=6..7, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=5..6, order=official, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=6..7, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=7, order=absolute, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=5, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=7, order=dvd, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=5, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=7, order=official, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=5, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=8, order=absolute, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=4, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=8, order=dvd, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=4, season=1)",
+    "com.thetvdb://series/299614 :: episode(episode=8, order=official, season=1) <=> org.themoviedb://tv/64447 :: episode(episode=4, season=1)",
+    "com.thetvdb://series/299614 :: season(order=absolute, season=1) <=> org.themoviedb://tv/64447 :: season(season=1)",
+    "com.thetvdb://series/299614 :: season(order=dvd, season=1) <=> org.themoviedb://tv/64447 :: season(season=1)",
+    "com.thetvdb://series/299614 :: season(order=official, season=1) <=> org.themoviedb://tv/64447 :: season(season=1)",
+    "com.thetvdb://series/299614 <=> org.themoviedb://tv/64447"
+  ]
+}

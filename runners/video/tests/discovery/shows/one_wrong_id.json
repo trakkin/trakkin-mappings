@@ -1,0 +1,174 @@
+{
+  "about": "Two different shows share an ID and a first date.",
+  "records": {
+    "com.thetvdb": {
+      "series:460496": {
+        "series": {
+          "id": 460496,
+          "name": "Come un padre",
+          "firstAired": "2022-03-02",
+          "lastAired": "2022-03-02",
+          "status": {
+            "name": "Ended"
+          },
+          "genres": [],
+          "remoteIds": [],
+          "seasonTypes": [
+            {
+              "id": 1,
+              "type": "official"
+            }
+          ]
+        },
+        "episode_orders": {
+          "official": [
+            {
+              "id": 10975857,
+              "seasonNumber": 1,
+              "number": 1,
+              "name": "1",
+              "aired": "2022-03-02"
+            },
+            {
+              "id": 10975859,
+              "seasonNumber": 1,
+              "number": 2,
+              "name": "2"
+            },
+            {
+              "id": 10975861,
+              "seasonNumber": 1,
+              "number": 3,
+              "name": "3"
+            }
+          ]
+        },
+        "episode_order_complete": {
+          "official": true
+        }
+      }
+    },
+    "org.themoviedb": {
+      "tv:202866": {
+        "id": 202866,
+        "name": "The 11th Hour with Stephanie Ruhle",
+        "original_name": "The 11th Hour with Stephanie Ruhle",
+        "first_air_date": "2022-03-02",
+        "last_air_date": "2025-09-19",
+        "status": "Ended",
+        "genres": [],
+        "external_ids": {
+          "imdb_id": "tt36488636",
+          "tvdb_id": 460496
+        },
+        "seasons": [
+          {
+            "id": 445125,
+            "season_number": 1,
+            "episode_count": 1
+          },
+          {
+            "id": 445126,
+            "season_number": 2,
+            "episode_count": 1
+          },
+          {
+            "id": 445127,
+            "season_number": 3,
+            "episode_count": 1
+          },
+          {
+            "id": 445128,
+            "season_number": 4,
+            "episode_count": 5
+          }
+        ]
+      },
+      "season:445125": {
+        "parent": "tv:202866",
+        "id": 445125,
+        "season_number": 1,
+        "episodes": [
+          {
+            "id": 6024095,
+            "season_number": 1,
+            "episode_number": 1,
+            "name": "Episode 1",
+            "air_date": "2022-03-02"
+          }
+        ]
+      },
+      "season:445126": {
+        "parent": "tv:202866",
+        "id": 445126,
+        "season_number": 2,
+        "episodes": [
+          {
+            "id": 6024096,
+            "season_number": 2,
+            "episode_number": 1,
+            "name": "Episode 1",
+            "air_date": "2023-01-02"
+          }
+        ]
+      },
+      "season:445127": {
+        "parent": "tv:202866",
+        "id": 445127,
+        "season_number": 3,
+        "episodes": [
+          {
+            "id": 6024098,
+            "season_number": 3,
+            "episode_number": 1,
+            "name": "Episode 1",
+            "air_date": "2024-01-01"
+          }
+        ]
+      },
+      "season:445128": {
+        "parent": "tv:202866",
+        "id": 445128,
+        "season_number": 4,
+        "episodes": [
+          {
+            "id": 6024099,
+            "season_number": 4,
+            "episode_number": 1,
+            "name": "Episode 1",
+            "air_date": "2025-01-01"
+          },
+          {
+            "id": 6540387,
+            "season_number": 4,
+            "episode_number": 185,
+            "name": "September 16, 2025",
+            "air_date": "2025-09-16"
+          },
+          {
+            "id": 6540388,
+            "season_number": 4,
+            "episode_number": 186,
+            "name": "September 17, 2025",
+            "air_date": "2025-09-17"
+          },
+          {
+            "id": 6540389,
+            "season_number": 4,
+            "episode_number": 187,
+            "name": "September 18, 2025",
+            "air_date": "2025-09-18"
+          },
+          {
+            "id": 6540390,
+            "season_number": 4,
+            "episode_number": 188,
+            "name": "September 19, 2025",
+            "air_date": "2025-09-19"
+          }
+        ]
+      }
+    }
+  },
+  "mappings": []
+}
