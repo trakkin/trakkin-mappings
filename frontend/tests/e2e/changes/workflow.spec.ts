@@ -60,7 +60,8 @@ test("a suggestion can be edited, submitted, revised and withdrawn", async ({ pa
 
 test("accepting advances the queue and changes can be discarded one by one", async ({ page, isMobile }) => {
   await signIn(page);
-  await results(page).first().click();
+  const pair = page.getByRole("row").filter({ has: page.getByText("2 mappings", { exact: true }) });
+  await pair.first().getByRole("link").click();
   const details = inspector(page, "Review suggestion");
   await expect(details.getByRole("table", { name: "Comparison" })).toBeVisible();
   const accepted = page.url();

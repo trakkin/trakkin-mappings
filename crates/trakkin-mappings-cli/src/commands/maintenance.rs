@@ -1,13 +1,12 @@
 #[cfg(test)]
 mod tests;
 
-use std::{num::NonZeroUsize, path::PathBuf, sync::Arc};
+use std::num::NonZeroUsize;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 use tokio::runtime::Builder;
-use trakkin_mappings_discovery::RuleSet;
 use trakkin_mappings_index::Projection;
 use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::{
@@ -54,22 +53,12 @@ pub(super) struct Settings {
         help = "Maximum sources to sync at once"
     )]
     workers: NonZeroUsize,
-    #[arg(
-        long,
-        env = "TRAKKIN_MAPPINGS_RULES",
-        help = "Trusted discovery rules directory"
-    )]
-    pub(super) rules: Option<PathBuf>,
 }
 
 impl Command {
     pub(super) fn run(self) -> Result<()> {
         let Action::Run(mut settings) = self.action;
         let url = database_url(settings.database_url.take())?;
-        settings
-            .rules
-            .as_ref()
-            .context("Set --rules or TRAKKIN_MAPPINGS_RULES to stage proposals")?;
         let sync = settings.clone();
         let report = foreground(&url, Job::Sync, None, move |url, progress| {
             sync.sync(&url, None, &progress)
@@ -134,31 +123,17 @@ impl Settings {
         progress: &Progress,
         publisher: Option<&DiscoveryPublisher>,
     ) -> Result<Value> {
-        let path = self.rules.as_deref().context("Missing discovery rules")?;
-        let rules = Arc::new(RuleSet::load(path)?);
         let report = tokio::runtime::Handle::current().block_on(discovery::propose(
             url,
-            rules,
             OBSERVATION_CONNECTIONS,
             progress.clone(),
             publisher,
         ))?;
         let action = if report.awaiting_review {
-            let withdrawals = if report.mass_withdrawal {
-                report.withdraw
-            } else {
-                0
-            };
-            let reasons = [
-                (withdrawals, "withdrawals"),
-                (report.coverage_alerts.len(), "coverage alerts"),
-            ]
-            .into_iter()
-            .filter(|(count, _)| *count > 0)
-            .map(|(count, label)| format!("{label} ({count})"))
-            .collect::<Vec<_>>()
-            .join(", ");
-            format!("Publication held for review: {reasons}. Suggestions unchanged")
+            format!(
+                "Publication held for review: {}. Suggestions unchanged",
+                report.alerts.join(", ")
+            )
         } else if let Some(commit) = &report.commit {
             format!("Published {}", &commit[..12])
         } else if publisher.is_some() {
@@ -166,13 +141,13 @@ impl Settings {
         } else {
             "Proposed edits".to_owned()
         };
+        let changes = report.changes;
         progress.set(format!(
-            "{action}: {} additions, {} replacements, {} withdrawals",
-            report.add, report.replace, report.withdraw
+            "{action}: {} added, {} changed, {} removed",
+            changes.added, changes.changed, changes.removed
         ));
         Ok(json!({
-            "run": report.run, "base": report.base, "add": report.add,
-            "replace": report.replace, "withdraw": report.withdraw,
+            "run": report.run, "base": report.base, "changes": changes,
             "awaiting_review": report.awaiting_review,
         }))
     }

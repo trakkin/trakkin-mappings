@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use trakkin_mappings_source::testing::filter_query;
 
-use super::rules;
 use crate::RUNNER;
 
 pub(super) struct ReviewServer {
@@ -35,7 +34,6 @@ impl ReviewServer {
             .env("TRAKKIN_MAPPINGS_CORPUS_CACHE", cache.path())
             .env("TRAKKIN_MAPPINGS_DATABASE_URL", database)
             .env("TRAKKIN_MAPPINGS_AUTO_PUBLISH", auto_publish.to_string())
-            .env("TRAKKIN_MAPPINGS_RULES", rules().join("discovery"))
             .env("TRAKKIN_MAPPINGS_WEB_BIND", "127.0.0.1:0")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_REPOSITORY", "fixture/review")
             .env("TRAKKIN_MAPPINGS_WEB_GITHUB_CLIENT_ID", "fixture")
@@ -183,7 +181,7 @@ VALUES ('sha256:'||encode(sha256(convert_to(repeat('b',64),'UTF8')),'hex'),7,'fi
         );
         for (path, list, field) in [
             ("/entries", "entries", "id"),
-            ("/suggestions", "pairs", "rule"),
+            ("/suggestions", "pairs", "confidence"),
         ] {
             let page = self.page(path, &[("filter", &filter)]).await;
             let fields = page["search_hints"]["fields"].as_array().unwrap();

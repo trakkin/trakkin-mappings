@@ -140,8 +140,6 @@ fn one_shot_maintenance_syncs_then_stages_proposals_without_rescheduling() -> Re
         url,
         "--coordination-database-url",
         "",
-        "--rules",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/discovery"),
     ])?
     .command
     else {

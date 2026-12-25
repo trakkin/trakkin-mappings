@@ -1,25 +1,62 @@
+use std::collections::BTreeMap;
+
 use trakkin_mappings_corpus::DISCOVERED;
 use trakkin_mappings_language::{
-    Annotation, Argument, Identifier, NativeRef, Polarity, Record, Relation,
+    Annotation, Argument, Coordinates, Identifier, NativeRef, Polarity, Record, Relation,
 };
-use trakkin_mappings_source::projection::{Unit, capitalized};
+use trakkin_mappings_source::projection::capitalized;
 
-pub(crate) fn discovered(
-    rule: &Identifier,
-    fields: &[Argument],
-    left: &str,
-    operator: &str,
-    right: &str,
+const IDENTIFIER: &str = "identifier";
+const THROUGH: &str = "through";
+
+/// Puts what speaks for a statement in front of it. Two entries that were never compared with each
+/// other were found through other services.
+pub(crate) fn discovered<'a>(
+    evidence: impl Iterator<Item = &'static str>,
+    through: impl Iterator<Item = &'a str>,
+    statement: &str,
 ) -> String {
+    let word = |word: &str| Argument::Identifier(word.parse().expect("a valid word"));
+    let mut arguments = evidence.map(word).collect::<Vec<_>>();
+    for namespace in through {
+        arguments.extend([word(THROUGH), Argument::Text(namespace.to_owned())]);
+    }
     let annotation = Annotation {
-        name: DISCOVERED.parse().expect("valid annotation name"),
-        arguments: std::iter::once(Argument::Identifier(rule.clone()))
-            .chain(fields.iter().cloned())
-            .collect(),
+        name: DISCOVERED.parse().expect("a valid annotation name"),
+        arguments,
     };
-    format!("{annotation}\n{left} {operator} {right}\n")
+    format!("{annotation}\n{statement}\n")
 }
 
+/// Writes a segment of an entry or numbers in it.
+pub(crate) fn selection(
+    root: &NativeRef,
+    target: &Identifier,
+    at: &Coordinates,
+    numbers: Option<String>,
+) -> String {
+    let at = at.iter().map(|(name, value)| (name, quote(value)));
+    let mut at = at.collect::<BTreeMap<_, _>>();
+    at.extend(numbers.map(|numbers| (target, numbers)));
+    let at = at.iter().map(|(name, value)| format!("{name}={value}"));
+    let at = at.collect::<Vec<_>>().join(", ");
+    format!("{} :: {target}({at})", quote(root))
+}
+
+/// Writes the numbers from the first to the last, or all from the first on.
+pub(crate) fn numbers(first: i64, last: Option<i64>) -> String {
+    match last {
+        Some(last) if last == first => first.to_string(),
+        Some(last) => format!("{first}..{last}"),
+        None => format!("{first}.."),
+    }
+}
+
+pub(crate) fn quote(value: impl ToString) -> String {
+    serde_json::to_string(&value.to_string()).expect("a string is valid JSON")
+}
+
+/// Says in words what speaks for a statement.
 pub fn evidence(record: &Record) -> Vec<String> {
     let mut words = record
         .metadata()
@@ -33,80 +70,15 @@ pub fn evidence(record: &Record) -> Vec<String> {
     let mut evidence = Vec::new();
     while let Some(word) = words.next() {
         match word {
-            "structure" | "match" => {}
-            "identifier" => evidence.extend(words.next().map(|field| format!("Same ID: {field}"))),
+            IDENTIFIER => evidence.push("Same ID".to_owned()),
+            THROUGH => evidence.extend(words.next().map(|name| format!("Through {name}"))),
             _ => evidence.push(capitalized(word)),
         }
     }
     evidence
 }
 
-pub(crate) fn quote(value: &str) -> String {
-    serde_json::to_string(value).expect("JSON string")
-}
-
-pub(crate) fn axis(root: &NativeRef, target: &Identifier, end: Option<u64>) -> String {
-    let end = end.map_or_else(String::new, |end| end.to_string());
-    format!("{} :: {target}({target}=1..{end})", quote(root.as_str()))
-}
-
-pub(crate) fn window(
-    root: &NativeRef,
-    target: &Identifier,
-    mut units: &[&Unit],
-    open: bool,
-) -> Option<String> {
-    let root = quote(root.as_str());
-    let mut segments = Vec::new();
-    while let Some((first, tail)) = units.split_first() {
-        let start: i64 = first.at.get(target)?.parse().ok()?;
-        let same_segment = |unit: &Unit| {
-            unit.at.len() == first.at.len()
-                && first
-                    .at
-                    .iter()
-                    .all(|(name, value)| name == target || unit.at.get(name) == Some(value))
-        };
-        let mut last = start;
-        let mut count = 1;
-        for unit in tail.iter().take_while(|unit| same_segment(unit)) {
-            let position = unit.at.get(target)?.parse::<i64>().ok()?;
-            if last.checked_add(1) != Some(position) {
-                break;
-            }
-            last = position;
-            count += 1;
-        }
-        units = &units[count..];
-        let ordinal = if open && units.is_empty() {
-            format!("{start}..")
-        } else if start == last {
-            start.to_string()
-        } else {
-            format!("{start}..{last}")
-        };
-        let fields = first
-            .at
-            .iter()
-            .map(|(name, value)| {
-                let value = if name == target {
-                    ordinal.clone()
-                } else {
-                    quote(value)
-                };
-                format!("{name}={value}")
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        segments.push(format!("{root} :: {target}({fields})"));
-    }
-    match segments.as_slice() {
-        [] => None,
-        [_] => segments.pop(),
-        _ => Some(format!("[{}]", segments.join(", "))),
-    }
-}
-
+/// Whether discovery wrote a record. All others are contributions.
 pub(crate) fn owned(record: &Record) -> bool {
     record.statement().operator.relation == Relation::Eq
         && record.statement().operator.polarity == Polarity::Assert
@@ -115,15 +87,15 @@ pub(crate) fn owned(record: &Record) -> bool {
 
 #[test]
 fn evidence_reads_as_words() {
-    for (annotation, expected) in [
-        ("match title first_release", vec!["Title", "First release"]),
-        (
-            r#"structure identifier "com.imdb" numbering"#,
-            vec!["Same ID: com.imdb", "Numbering"],
-        ),
-    ] {
-        let text = format!("#[discovered {annotation}]\na://1 <=> b://1\n");
-        let record = trakkin_mappings_language::parse_record(&text, Default::default()).unwrap();
-        assert_eq!(evidence(&record), expected);
-    }
+    let text = discovered(
+        ["identifier", "dates"].into_iter(),
+        ["example.middle"].into_iter(),
+        "a://1 <=> b://1",
+    );
+    let record = trakkin_mappings_language::parse_record(&text, Default::default()).unwrap();
+    assert!(owned(&record));
+    assert_eq!(
+        evidence(&record),
+        ["Same ID", "Dates", "Through example.middle"]
+    );
 }

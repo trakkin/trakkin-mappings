@@ -32,7 +32,6 @@ impl Runner {
         move |arguments| {
             success(
                 self.command()
-                    .env("TRAKKIN_MAPPINGS_RULES", "discovery")
                     .args(arguments)
                     .args(["--database-url", url])
                     .output()

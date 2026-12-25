@@ -1,384 +1,386 @@
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
-    sync::Arc,
+    collections::{BTreeMap, HashMap},
+    hash::{DefaultHasher, Hash, Hasher},
+    num::NonZeroU64,
+    ops::Range,
 };
 
 use anyhow::{Context, Result, ensure};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use futures_util::TryStreamExt;
 use serde::de::{DeserializeOwned, IntoDeserializer, value::Error as ValueError};
-use sqlx::{PgConnection, Row};
+use sqlx::{PgConnection, Row, postgres::PgRow, types::Json};
 use trakkin_mappings_language::{Identifier, NativeRef};
 use trakkin_mappings_source::{
-    projection::{ItemTarget, MediaClass, Shape},
-    storage::Pins,
+    projection::{ItemTarget, RelationKind, Shape, TitleKind},
+    registry::{definition, registered},
 };
+use unicode_normalization::UnicodeNormalization;
 
-use crate::{Progress, Stage};
+use crate::{Progress, run::Step};
 
-pub(crate) struct Item {
-    pub reference: NativeRef,
-    pub kind: Arc<str>,
-    pub media_class: MediaClass,
-    pub shape: Shape,
-    pub first_date: Option<NaiveDate>,
-    pub targets: Vec<(Identifier, ItemTarget)>,
-    pub names: Vec<Box<str>>,
-    pub sequence: Vec<NativeRef>,
-}
+const SHORT_NAME: usize = 8;
+const SHORTEST_PART: usize = 5;
+const YEARS: Range<i32> = 1900..2100;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub(crate) struct Side<'a> {
-    pub item: &'a str,
-    pub namespace: &'a str,
-    pub container: bool,
-}
+/// A tag tells something about an entry when no more than one in this many has it.
+const TELLING_TAG: usize = 4;
 
+/// A title without its case, spacing, punctuation and accents.
+pub(crate) type TitleKey = NonZeroU64;
+
+/// Every entry of every source, held in memory for one run.
+#[derive(Default)]
 pub(crate) struct Catalog {
-    pub rows: Vec<Item>,
-    order: Vec<u32>,
-    pub pins: Pins,
-    pub classes: Vec<String>,
-    pub deferred: Vec<NativeRef>,
-    pub workset: Option<crate::workset::Workset>,
+    pub entries: Vec<Entry>,
+    pub sources: Vec<&'static str>,
+    pub revisions: BTreeMap<String, i64>,
+    classes: Vec<String>,
+    index: HashMap<u64, u32>,
+    tagged: HashMap<TitleKey, usize>,
 }
 
-impl Item {
-    pub fn comparable(&self, other: &Item, target: Option<&Identifier>) -> bool {
-        self.media_class == other.media_class
-            && self.reference.namespace() != other.reference.namespace()
-            && target.is_none_or(|target| {
-                [self, other].iter().all(|item| {
-                    item.target(target)
-                        .is_some_and(|counted| counted.comparable)
-                })
-            })
+pub(crate) struct Entry {
+    pub reference: NativeRef,
+    pub source: u8,
+    pub class: u8,
+    pub shape: Shape,
+    pub first: Option<i32>,
+    pub last: Option<i32>,
+    pub names: Vec<Name>,
+    pub tags: Vec<TitleKey>,
+    pub links: Vec<u64>,
+    /// IDs that services without entries here gave the work, each with the kind of ID it is.
+    pub identifiers: Vec<(u64, u64)>,
+    pub relations: Vec<(RelationKind, u64)>,
+    pub targets: Vec<(Identifier, ItemTarget)>,
+}
+
+pub(crate) struct Name {
+    pub kind: TitleKind,
+    pub key: TitleKey,
+    /// So short that unrelated works share it by chance.
+    pub short: bool,
+    /// The name without its last words, longest first, and how many letters are left.
+    pub prefixes: Box<[(TitleKey, usize)]>,
+    /// The name without its first words.
+    pub suffixes: Box<[TitleKey]>,
+}
+
+/// A place in a shared episode. Each service fills it at most once.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Slot(u8);
+
+impl Entry {
+    pub fn slot(&self) -> Slot {
+        Slot(self.source * 2 + u8::from(self.container()))
     }
 
-    pub fn whole(&self) -> bool {
+    pub fn container(&self) -> bool {
+        self.shape == Shape::Container
+    }
+
+    /// Whether the entry is one unit, such as a film, so that it and its only unit are the same.
+    pub fn single(&self) -> bool {
         match self.shape {
             Shape::Single => true,
-            Shape::Run => self.targets.iter().all(|(_, target)| {
-                !target.comparable
-                    || target.shape != Shape::Run
-                    || (target.complete && target.count == Some(1))
-            }),
             Shape::Container => false,
+            Shape::Run => self
+                .targets
+                .iter()
+                .all(|(_, target)| !target.comparable || target.count == Some(1)),
         }
     }
 
-    pub fn target(&self, name: &Identifier) -> Option<&ItemTarget> {
-        self.targets
-            .iter()
-            .find_map(|(target, counted)| (target == name).then_some(counted))
+    /// Whether another service has both works, but as different ones.
+    pub fn differs(&self, other: &Self) -> bool {
+        let ours = self.identifiers.iter();
+        ours.clone()
+            .any(|(kind, _)| other.identifiers.iter().any(|(theirs, _)| kind == theirs))
+            && !ours.clone().any(|one| other.identifiers.contains(one))
     }
-}
-
-#[test]
-fn supplementary_targets_do_not_change_whether_a_movie_is_whole() {
-    let mut movie = crate::testing::item("example.left://movie/1", Shape::Run, Some(1));
-    let mut special = movie.targets[0].1.clone();
-    special.comparable = false;
-    special.complete = false;
-    special.count = Some(3);
-    movie.targets.push(("special".parse().unwrap(), special));
-    assert!(movie.whole());
-    movie.targets[0].1.count = Some(2);
-    assert!(!movie.whole());
 }
 
 impl Catalog {
-    pub fn new(mut rows: Vec<Item>) -> Self {
-        let mut order =
-            (0..u32::try_from(rows.len()).expect("catalog fits u32 indexes")).collect::<Vec<_>>();
-        order
-            .sort_unstable_by(|&a, &b| rows[a as usize].reference.cmp(&rows[b as usize].reference));
-        for row in &mut rows {
-            row.targets.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        }
-        Self {
-            rows,
-            order,
-            pins: Pins::default(),
-            deferred: Vec::new(),
-            workset: None,
-            classes: Vec::new(),
-        }
-    }
-
-    pub fn shape(&self, reference: &NativeRef) -> Option<Shape> {
-        self.get(reference).map(|index| self.rows[index].shape)
-    }
-
-    pub fn media_class(&self, left: &NativeRef, right: &NativeRef) -> Option<MediaClass> {
-        let class = |reference| {
-            self.get(reference)
-                .map(|index| self.rows[index].media_class.clone())
-        };
-        class(left).filter(|own| class(right).as_ref() == Some(own))
-    }
-
-    pub fn side<'a>(&self, own: &'a NativeRef, other: &'a NativeRef) -> Option<Side<'a>> {
-        let (mine, theirs) = (self.shape(own), self.shape(other));
-        let receives = mine == Some(Shape::Container) && theirs == Some(Shape::Run);
-        (!receives).then(|| Side {
-            item: own.as_str(),
-            namespace: other.namespace(),
-            container: theirs == Some(Shape::Container),
-        })
-    }
-
-    pub fn get(&self, key: &NativeRef) -> Option<usize> {
-        self.order
-            .binary_search_by(|&i| self.rows[i as usize].reference.cmp(key))
-            .ok()
-            .map(|position| self.order[position] as usize)
-    }
-
-    pub fn roots(&self) -> Option<&[String]> {
-        self.workset.as_ref()?.roots.as_deref()
-    }
-
     pub async fn load(
         conn: &mut PgConnection,
-        sources: &[&str],
         classes: &[String],
-        workset: Option<crate::workset::Workset>,
-        progress: &(dyn Fn(Progress) + Sync),
+        step: &Step<'_>,
     ) -> Result<Self> {
-        let pins = match &workset {
-            Some(work) => work.pins.clone(),
-            None => pins(conn, sources).await?,
+        let mut catalog = Self {
+            classes: classes.to_vec(),
+            ..Self::default()
         };
-        let region = workset.as_ref().and_then(|work| work.roots.as_deref());
-        let mut rows = Vec::new();
-        let mut deferred = Vec::new();
-        for &source in sources {
-            let through = pins.revision(source).expect("pinned source");
-            load_source(
-                conn,
-                source,
-                through,
-                classes,
-                region,
-                &mut rows,
-                &mut deferred,
-            )
-            .await?;
-            progress(Progress {
-                stage: Stage::Loading,
-                rule: None,
-                done: rows.len(),
-                total: None,
+        catalog.revisions = revisions(conn).await?;
+        for source in registered() {
+            if !catalog.revisions.contains_key(source.namespace) {
+                continue;
+            }
+            catalog.read(conn, source.namespace).await?;
+            step(Progress::Reading(catalog.entries.len()))?;
+        }
+        Ok(catalog)
+    }
+
+    pub fn push(&mut self, entry: Entry) {
+        self.index.insert(
+            fingerprint(entry.reference.as_str()),
+            self.entries.len() as u32,
+        );
+        for tag in &entry.tags {
+            *self.tagged.entry(*tag).or_default() += 1;
+        }
+        self.entries.push(entry);
+    }
+
+    pub fn find(&self, reference: u64) -> Option<u32> {
+        self.index.get(&reference).copied()
+    }
+
+    /// Whether so few entries have a tag that sharing it means something.
+    pub fn telling(&self, tag: TitleKey) -> bool {
+        self.tagged[&tag] * TELLING_TAG <= self.entries.len()
+    }
+
+    pub fn get(&self, index: u32) -> &Entry {
+        &self.entries[index as usize]
+    }
+
+    async fn read(&mut self, conn: &mut PgConnection, source: &'static str) -> Result<()> {
+        let number = u8::try_from(self.sources.len())?;
+        self.sources.push(source);
+        let mut keys = HashMap::new();
+        let mut rows = sqlx::query(
+            "SELECT
+                 key, reference, media_class, shape,
+                 first_date - DATE '0001-01-01' + 1 AS first_day,
+                 last_date - DATE '0001-01-01' + 1 AS last_day,
+                 facts -> 'tags' AS tags
+             FROM ingestion.item WHERE source = $1 ORDER BY key",
+        )
+        .bind(source)
+        .fetch(&mut *conn);
+        while let Some(row) = rows.try_next().await? {
+            let class = row.try_get::<&str, _>("media_class")?;
+            let Some(class) = self.classes.iter().position(|known| known == class) else {
+                continue;
+            };
+            keys.insert(row.try_get::<String, _>("key")?, self.entries.len());
+            self.push(Entry {
+                reference: row.try_get::<&str, _>("reference")?.parse()?,
+                source: number,
+                class: u8::try_from(class)?,
+                shape: variant(row.try_get("shape")?)?,
+                first: row.try_get("first_day")?,
+                last: row.try_get("last_day")?,
+                names: Vec::new(),
+                tags: row
+                    .try_get::<Option<Json<Vec<String>>>, _>("tags")?
+                    .into_iter()
+                    .flat_map(|tags| tags.0)
+                    .filter_map(|tag| title_key(&tag))
+                    .collect(),
+                links: Vec::new(),
+                identifiers: Vec::new(),
+                relations: Vec::new(),
+                targets: Vec::new(),
             });
         }
-        Ok(Self {
-            pins,
-            classes: classes.to_vec(),
-            workset,
-            deferred,
-            ..Self::new(rows)
+        drop(rows);
+        self.attach(
+            conn,
+            "SELECT key, kind, normalized FROM ingestion.item_title
+             WHERE source = $1 ORDER BY key, position",
+            source,
+            &keys,
+            |entry, row| {
+                let kind = variant(row.try_get("kind")?)?;
+                let normalized = row.try_get("normalized")?;
+                for name in [Some(normalized), without_year(normalized, entry.first)] {
+                    let parts = entry.shape == Shape::Run;
+                    entry
+                        .names
+                        .extend(name.and_then(|name| Name::new(kind, name, parts)));
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        self.attach(
+            conn,
+            "SELECT key, target, count, comparable, shape, complete FROM ingestion.item_target
+             WHERE source = $1 ORDER BY key, target",
+            source,
+            &keys,
+            |entry, row| {
+                entry.targets.push((
+                    row.try_get::<&str, _>("target")?.parse()?,
+                    ItemTarget {
+                        count: row
+                            .try_get::<Option<i64>, _>("count")?
+                            .map(u64::try_from)
+                            .transpose()?,
+                        comparable: row.try_get("comparable")?,
+                        shape: variant(row.try_get("shape")?)?,
+                        complete: row.try_get("complete")?,
+                    },
+                ));
+                Ok(())
+            },
+        )
+        .await?;
+        self.attach(
+            conn,
+            "SELECT key, reference FROM ingestion.item_link
+             WHERE source = $1 ORDER BY key, reference",
+            source,
+            &keys,
+            |entry, row| {
+                let reference = row.try_get::<&str, _>("reference")?;
+                let link = fingerprint(reference);
+                entry.links.push(link);
+                if let Some((kind, _)) = reference.rsplit_once('/')
+                    && !registered()
+                        .iter()
+                        .any(|source| kind.starts_with(source.namespace))
+                {
+                    entry.identifiers.push((fingerprint(kind), link));
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        self.attach(
+            conn,
+            "SELECT key, kind, reference FROM ingestion.item_relation
+             WHERE source = $1 ORDER BY key, position",
+            source,
+            &keys,
+            |entry, row| {
+                entry.relations.push((
+                    variant(row.try_get("kind")?)?,
+                    fingerprint(row.try_get("reference")?),
+                ));
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    async fn attach(
+        &mut self,
+        conn: &mut PgConnection,
+        query: &'static str,
+        source: &str,
+        keys: &HashMap<String, usize>,
+        add: impl Fn(&mut Entry, &PgRow) -> Result<()>,
+    ) -> Result<()> {
+        let mut rows = sqlx::query(query).bind(source).fetch(conn);
+        while let Some(row) = rows.try_next().await? {
+            if let Some(&index) = keys.get(row.try_get::<&str, _>("key")?) {
+                add(&mut self.entries[index], &row)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Name {
+    /// Only entries that can be part of a longer work need the parts of their names.
+    pub fn new(kind: TitleKind, normalized: &str, parts: bool) -> Option<Self> {
+        let starts = normalized
+            .match_indices(' ')
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>();
+        let starts = if parts { starts.as_slice() } else { &[] };
+        let known = |part: &str| {
+            let letters = length(part);
+            title_key(part)
+                .filter(|_| letters >= SHORTEST_PART)
+                .map(|key| (key, letters))
+        };
+        Some(Self {
+            kind,
+            key: title_key(normalized)?,
+            short: length(normalized) < SHORT_NAME,
+            prefixes: starts
+                .iter()
+                .rev()
+                .filter_map(|&at| known(&normalized[..at]))
+                .collect(),
+            suffixes: starts
+                .iter()
+                .filter_map(|&at| Some(known(&normalized[at + 1..])?.0))
+                .collect(),
         })
     }
 }
 
-pub(crate) async fn pins(conn: &mut PgConnection, sources: &[&str]) -> Result<Pins> {
-    let rows: Vec<(String, i64, String)> = sqlx::query_as(
-        "SELECT
-             source,
-             CASE WHEN key IS NULL THEN revision ELSE revision - 1 END AS revision,
-             fingerprint
-         FROM ingestion.projection_cursor WHERE source = any($1) AND NOT rebuilding",
+/// The revision each source is at. Fails while one of them is being indexed.
+pub(crate) async fn revisions(conn: &mut PgConnection) -> Result<BTreeMap<String, i64>> {
+    let rows: Vec<(String, i64, bool, String)> = sqlx::query_as(
+        "SELECT source, revision, key IS NULL AND NOT rebuilding AS finished, fingerprint
+         FROM ingestion.projection_cursor",
     )
-    .bind(sources)
-    .fetch_all(&mut *conn)
+    .fetch_all(conn)
     .await?;
     let mut revisions = BTreeMap::new();
-    for (source, revision, fingerprint) in rows {
-        let definition = trakkin_mappings_source::registry::definition(&source)
-            .context("Unknown source projection")?;
+    for (source, revision, finished, fingerprint) in rows {
+        let Some(definition) = definition(&source) else {
+            continue;
+        };
         ensure!(
-            definition.fingerprint() == fingerprint,
-            "Reproject {source} before running discovery"
+            finished && definition.fingerprint() == fingerprint,
+            "Index {source} before running discovery"
         );
         revisions.insert(source, revision);
     }
-    let missing = sources
-        .iter()
-        .filter(|source| !revisions.contains_key(**source))
-        .copied()
-        .collect::<Vec<_>>();
-    ensure!(
-        missing.is_empty(),
-        "sources have never been projected: {}",
-        missing.join(", ")
-    );
-    Ok(Pins::new(revisions))
+    Ok(revisions)
 }
 
-async fn load_source(
-    conn: &mut PgConnection,
-    source: &str,
-    through: i64,
-    classes: &[String],
-    region: Option<&[String]>,
-    rows: &mut Vec<Item>,
-    deferred: &mut Vec<NativeRef>,
-) -> Result<()> {
-    let mut index = HashMap::new();
-    let mut kinds = HashSet::<Arc<str>>::new();
-    let mut items = sqlx::query(
-        "SELECT
-             key,
-             reference,
-             kind,
-             media_class,
-             shape,
-             first_date::text AS first_date,
-             revision <= $2 AS pinned
-         FROM ingestion.item
-         WHERE
-             source = $1
-             AND (cardinality($3::text[]) = 0 OR media_class = any($3))
-             AND ($4::text[] IS NULL OR reference = any($4))
-         ORDER BY key",
-    )
-    .bind(source)
-    .bind(through)
-    .bind(classes)
-    .bind(region)
-    .persistent(false)
-    .fetch(&mut *conn);
-    while let Some(row) = items.try_next().await? {
-        let reference: NativeRef = row.try_get::<&str, _>("reference")?.parse()?;
-        if !row.try_get::<bool, _>("pinned")? {
-            deferred.push(reference);
-            continue;
-        }
-        index.insert(row.try_get::<String, _>("key")?, rows.len());
-        rows.push(Item {
-            reference,
-            kind: intern(&mut kinds, row.try_get("kind")?),
-            media_class: variant(row.try_get("media_class")?)?,
-            shape: variant(row.try_get("shape")?)?,
-            first_date: row
-                .try_get::<Option<&str>, _>("first_date")?
-                .map(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d"))
-                .transpose()?,
-            targets: Vec::new(),
-            names: Vec::new(),
-            sequence: Vec::new(),
-        });
-    }
-    drop(items);
-    let item = |key: &str| {
-        index
-            .get(key)
-            .copied()
-            .with_context(|| format!("{source} item {key} has detail rows but no item"))
-    };
-    let mut targets = sqlx::query(
-        "SELECT
-             target.key, target.target, target.count, target.comparable, target.shape,
-             target.complete
-         FROM ingestion.item_target AS target
-         INNER JOIN ingestion.item AS item
-             ON target.source = item.source AND target.key = item.key
-         WHERE
-             target.source = $1
-             AND item.revision <= $2
-             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
-             AND ($4::text[] IS NULL OR item.reference = any($4))",
-    )
-    .bind(source)
-    .bind(through)
-    .bind(classes)
-    .bind(region)
-    .persistent(false)
-    .fetch(&mut *conn);
-    while let Some(row) = targets.try_next().await? {
-        let position = item(row.try_get("key")?)?;
-        rows[position].targets.push((
-            row.try_get::<&str, _>("target")?.parse()?,
-            ItemTarget {
-                count: row
-                    .try_get::<Option<i64>, _>("count")?
-                    .map(u64::try_from)
-                    .transpose()?,
-                comparable: row.try_get("comparable")?,
-                shape: variant(row.try_get("shape")?)?,
-                complete: row.try_get("complete")?,
-            },
-        ));
-    }
-    drop(targets);
-    let mut relations = sqlx::query(
-        "SELECT relation.key, relation.reference
-         FROM ingestion.item_relation AS relation
-         INNER JOIN ingestion.item AS item
-             ON relation.source = item.source AND relation.key = item.key
-         WHERE
-             relation.source = $1
-             AND item.revision <= $2
-             AND relation.kind IN ('sequel', 'prequel')
-             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
-             AND ($4::text[] IS NULL OR item.reference = any($4))
-         ORDER BY relation.key, relation.position",
-    )
-    .bind(source)
-    .bind(through)
-    .bind(classes)
-    .bind(region)
-    .persistent(false)
-    .fetch(&mut *conn);
-    while let Some(row) = relations.try_next().await? {
-        let position = item(row.try_get("key")?)?;
-        rows[position]
-            .sequence
-            .push(row.try_get::<&str, _>("reference")?.parse()?);
-    }
-    drop(relations);
-    let mut titles = sqlx::query(
-        "SELECT title.key, title.normalized
-         FROM ingestion.item_title AS title
-         INNER JOIN ingestion.item AS item
-             ON title.source = item.source AND title.key = item.key
-         WHERE
-             title.source = $1
-             AND item.revision <= $2
-             AND item.shape = 'run'
-             AND (cardinality($3::text[]) = 0 OR item.media_class = any($3))
-             AND ($4::text[] IS NULL OR item.reference = any($4))
-         ORDER BY title.key, title.position",
-    )
-    .bind(source)
-    .bind(through)
-    .bind(classes)
-    .bind(region)
-    .persistent(false)
-    .fetch(&mut *conn);
-    while let Some(row) = titles.try_next().await? {
-        let position = item(row.try_get("key")?)?;
-        if rows[position].whole() {
-            rows[position]
-                .names
-                .push(row.try_get::<&str, _>("normalized")?.into());
-        }
-    }
-    Ok(())
+pub(crate) fn fingerprint(value: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
 }
 
-fn intern(set: &mut HashSet<Arc<str>>, text: &str) -> Arc<str> {
-    if let Some(interned) = set.get(text) {
-        return interned.clone();
+pub(crate) fn title_key(normalized: &str) -> Option<TitleKey> {
+    let mut hasher = DefaultHasher::new();
+    let mut empty = true;
+    let letters = normalized.nfd().filter(|c| *c != ' ' && !is_accent(*c));
+    for letter in letters {
+        letter.hash(&mut hasher);
+        empty = false;
     }
-    let interned = Arc::<str>::from(text);
-    set.insert(interned.clone());
-    interned
+    (!empty).then(|| NonZeroU64::new(hasher.finish()).unwrap_or(NonZeroU64::MIN))
+}
+
+/// The name without the year that some services add to tell two works apart.
+fn without_year(normalized: &str, first: Option<i32>) -> Option<&str> {
+    let (name, year) = normalized.rsplit_once(' ')?;
+    let year = year
+        .parse::<i32>()
+        .ok()
+        .filter(|year| YEARS.contains(year))?;
+    let known = first.and_then(NaiveDate::from_num_days_from_ce_opt);
+    known
+        .is_none_or(|first| first.year().abs_diff(year) <= 1)
+        .then_some(name)
+}
+
+/// How much a name says. Scripts without letters need about a third of the characters.
+fn length(normalized: &str) -> usize {
+    let letters = normalized.chars().filter(|c| *c != ' ');
+    letters.map(|c| if c < '\u{2e80}' { 1 } else { 3 }).sum()
+}
+
+/// The marks of Latin, Greek and Cyrillic letters, which services often leave out. Those of other
+/// scripts make a different sound.
+fn is_accent(letter: char) -> bool {
+    ('\u{300}'..='\u{36f}').contains(&letter)
 }
 
 fn variant<T: DeserializeOwned>(text: &str) -> Result<T> {
-    Ok(T::deserialize(
-        IntoDeserializer::<ValueError>::into_deserializer(text),
-    )?)
+    T::deserialize(IntoDeserializer::<ValueError>::into_deserializer(text))
+        .context("Unknown value in the source index")
 }

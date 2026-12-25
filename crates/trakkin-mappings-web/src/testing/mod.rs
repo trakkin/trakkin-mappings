@@ -102,7 +102,6 @@ pub async fn router(
     app.history = Some(history);
     app.maintenance = Some(crate::Maintenance {
         corpus: true,
-        discovery: true,
         auto_publish: false,
     });
     let app = Arc::new(app);

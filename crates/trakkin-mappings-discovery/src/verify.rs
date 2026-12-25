@@ -1,71 +1,26 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    num::NonZeroUsize,
-};
+use std::{collections::BTreeMap, num::NonZeroUsize};
 
 use serde::Serialize;
 use trakkin_mappings_corpus::Snapshot;
-use trakkin_mappings_language::{
-    Comparison, Digest, EvaluationBudget, Meaning, Polarity, Record, compare_meanings, evaluate,
-    parse_record, resolve,
-};
+use trakkin_mappings_language::Digest;
 use trakkin_mappings_source::{
     projection::{Checker, Finding, FindingKind},
-    storage::{Input, with_observation_batches},
+    storage::with_observation_batches,
 };
 
-use crate::{catalog::Catalog, claim::Claim, statement::owned};
+const SAMPLES: usize = 30;
+const FINDINGS: usize = 10;
 
-#[derive(Clone, Default, serde::Deserialize, Serialize)]
+#[derive(Default, Serialize)]
 pub struct Verification {
     pub checked: usize,
-    pub cached: usize,
     pub with_findings: usize,
     pub errors: usize,
     pub findings: BTreeMap<FindingKind, usize>,
     pub samples: BTreeMap<Digest, Vec<Finding>>,
 }
 
-pub(crate) struct Mapping {
-    pub claim: Claim,
-    pub id: Digest,
-    pub record: Record,
-    pub meaning: Meaning,
-    pub fingerprint: Digest,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Excluded {
-    Duplicate,
-    Conflict,
-}
-
-#[derive(Eq, PartialEq)]
-pub(crate) enum Freshness {
-    Cached,
-    Fresh(Vec<Input>),
-    Uncacheable,
-}
-
-impl Verification {
-    pub(crate) fn record(&mut self, id: &Digest, findings: &[Finding], cached: bool) {
-        self.checked += 1;
-        self.cached += usize::from(cached);
-        if findings.is_empty() {
-            return;
-        }
-        self.with_findings += 1;
-        self.errors += findings.iter().filter(|f| !f.informational()).count();
-        for finding in findings {
-            *self.findings.entry(finding.kind).or_default() += 1;
-        }
-        if self.samples.len() < 30 {
-            self.samples
-                .insert(id.clone(), findings.iter().take(10).cloned().collect());
-        }
-    }
-}
-
+/// Checks that everything the mappings select exists in the sources.
 pub fn verify(
     url: &str,
     snapshot: &Snapshot,
@@ -91,7 +46,7 @@ pub fn verify(
         },
         |checked| {
             for (id, findings) in checked {
-                report.record(id, &findings, false);
+                report.record(id, &findings);
             }
             Ok(())
         },
@@ -99,68 +54,20 @@ pub fn verify(
     Ok(report)
 }
 
-impl Mapping {
-    pub fn resolve(catalog: &Catalog, snapshot: &Snapshot, claim: Claim) -> Result<Self, Excluded> {
-        let record = parse_record(&claim.text(catalog), Default::default())
-            .map_err(|_| Excluded::Conflict)?;
-        let id = record.assertion_id();
-        if snapshot.get(&id).is_some_and(|row| !owned(&row.record)) {
-            return Err(Excluded::Duplicate);
+impl Verification {
+    fn record(&mut self, id: &Digest, findings: &[Finding]) {
+        self.checked += 1;
+        if findings.is_empty() {
+            return;
         }
-        let meaning =
-            evaluate(&record, &mut EvaluationBudget::default()).map_err(|_| Excluded::Conflict)?;
-        check_neighborhood(snapshot, &meaning)?;
-        Ok(Self {
-            fingerprint: meaning.fingerprint(),
-            claim,
-            id,
-            record,
-            meaning,
-        })
-    }
-}
-
-fn check_neighborhood(snapshot: &Snapshot, candidate: &Meaning) -> Result<(), Excluded> {
-    let mut pending = candidate
-        .left
-        .iter()
-        .chain(&candidate.right)
-        .map(|i| i.domain.root().clone())
-        .collect::<BTreeSet<_>>();
-    let mut visited = BTreeSet::new();
-    let mut claims = BTreeMap::new();
-    while let Some(root) = pending.pop_first() {
-        visited.insert(root.clone());
-        for (id, row) in snapshot.by_reference(&root, None, usize::MAX) {
-            if owned(&row.record) || claims.contains_key(id) {
-                continue;
-            }
-            let existing = row.evaluated();
-            if existing.operator.polarity == Polarity::Assert {
-                match compare_meanings(candidate, &existing) {
-                    Comparison::DuplicateMeaning => return Err(Excluded::Duplicate),
-                    Comparison::IncompatibleAlignment | Comparison::OverlappingCoverage => {
-                        return Err(Excluded::Conflict);
-                    }
-                    _ => {}
-                }
-            }
-            pending.extend(
-                row.record
-                    .statement()
-                    .selections()
-                    .filter(|s| !visited.contains(&s.root))
-                    .map(|s| s.root.clone()),
-            );
-            claims.insert(id.clone(), (0, existing));
+        self.with_findings += 1;
+        self.errors += findings.iter().filter(|f| !f.informational()).count();
+        for finding in findings {
+            *self.findings.entry(finding.kind).or_default() += 1;
+        }
+        if self.samples.len() < SAMPLES {
+            let first = findings.iter().take(FINDINGS).cloned().collect();
+            self.samples.insert(id.clone(), first);
         }
     }
-    if !claims.is_empty() {
-        let proposed = claims.into_values().chain([(1, candidate.clone())]);
-        let resolved = resolve(proposed, 200_000).map_err(|_| Excluded::Conflict)?;
-        if resolved.effective.last().and_then(Option::as_ref) != Some(candidate) {
-            return Err(Excluded::Conflict);
-        }
-    }
-    Ok(())
 }

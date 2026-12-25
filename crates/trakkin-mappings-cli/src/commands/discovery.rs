@@ -1,6 +1,6 @@
 use std::{
+    mem,
     num::NonZeroUsize,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -10,10 +10,7 @@ use clap::{Args, Subcommand};
 use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
-use trakkin_mappings_discovery::{
-    Options, Progress, Report, Resolution, RuleSet, Sink, Stage, calibrate, check_rules, evaluate,
-    history, run, verify,
-};
+use trakkin_mappings_discovery::{Options, Progress, Report, Sink, history, run, verify};
 use trakkin_mappings_index::Index;
 use trakkin_mappings_language::Digest;
 use trakkin_mappings_maintenance::Job;
@@ -38,25 +35,6 @@ pub struct Command {
         help = "Number of PostgreSQL connections to use when reading source records"
     )]
     connections: NonZeroUsize,
-    #[arg(
-        long,
-        global = true,
-        env = "TRAKKIN_MAPPINGS_RULES",
-        help = "Directory containing rules.toml and the SQL queries it runs. Only use rules you trust"
-    )]
-    rules: Option<PathBuf>,
-    #[arg(
-        long,
-        global = true,
-        help = "Evaluation date (YYYY-MM-DD); defaults to today's UTC date"
-    )]
-    as_of: Option<chrono::NaiveDate>,
-    #[arg(
-        long,
-        global = true,
-        help = "Rebuild discovery from all projected records instead of reusing unaffected groups"
-    )]
-    full: bool,
     #[command(subcommand)]
     action: Action,
 }
@@ -72,50 +50,11 @@ enum Action {
             help = "Approve only the patch with this digest from the review report"
         )]
         approve: Option<Digest>,
-        #[arg(
-            long,
-            value_name = "VERSION",
-            help = "Take curator ownership of a challenged mapping using its challenge.version"
-        )]
-        adopt: Vec<Digest>,
-        #[arg(
-            long,
-            value_name = "VERSION",
-            help = "Remove a challenged mapping using its challenge.version"
-        )]
-        retire: Vec<Digest>,
         #[command(flatten)]
         corpus: Selection,
     },
     #[command(about = "Check indexed mappings against the current catalogs without saving changes")]
     Verify,
-    #[command(about = "Time each discovery rule and show a sample of its matches")]
-    Rules,
-    #[command(
-        about = "Fit rule weights to reviewed mappings and compare precision at different thresholds"
-    )]
-    Calibrate {
-        #[arg(help = "Name of a rule with a [rules.score] table")]
-        rule: String,
-    },
-    #[command(
-        about = "Measure accuracy against the audit set and show how much coverage each rule adds"
-    )]
-    Evaluate {
-        #[arg(
-            long,
-            help = "Read mappings from a local repository instead of the database"
-        )]
-        corpus: Option<PathBuf>,
-        #[arg(long, requires = "corpus", help = "Corpus branch [default: main]")]
-        branch: Option<String>,
-        #[arg(
-            long,
-            requires = "corpus",
-            help = "Commit to evaluate in --corpus. Defaults to the tip of the selected branch"
-        )]
-        revision: Option<String>,
-    },
     #[command(about = "Show proposal versions and the runs that introduced and retired them")]
     ProposalHistory {
         id: Digest,
@@ -131,24 +70,13 @@ enum Action {
 
 struct Reporter {
     bar: ProgressBar,
-    logged: Mutex<Option<(Stage, Instant)>>,
+    logged: Mutex<Option<(mem::Discriminant<Progress>, Instant)>>,
     progress: Option<worker::Progress>,
 }
 
 impl Command {
     pub fn run(self) -> Result<()> {
         let url = database_url(self.database_url)?;
-        let rules = || -> Result<_> {
-            let path = self.rules.as_deref().context(
-                "Select trusted discovery software using --rules or TRAKKIN_MAPPINGS_RULES",
-            )?;
-            let mut set = RuleSet::load(path)?;
-            set.rebuild = self.full;
-            if let Some(date) = self.as_of {
-                set.as_of = date;
-            }
-            Ok(Arc::new(set))
-        };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -156,44 +84,6 @@ impl Command {
             Action::Verify => {
                 let snapshot = runtime.block_on(async { indexed(&connect(&url).await?).await })?;
                 write_json(&verify(&url, &snapshot, self.connections)?)
-            }
-            Action::Rules => {
-                let rules = rules()?;
-                let check = runtime.block_on(async {
-                    let pool = connect(&url).await?;
-                    let snapshot = indexed(&pool).await?;
-                    check_rules(&pool, &snapshot, &rules, Reporter::start()).await
-                })?;
-                write_json(&check)?;
-                let failures = check.failures();
-                anyhow::ensure!(failures == 0, "{failures} rule examples failed");
-                Ok(())
-            }
-            Action::Calibrate { rule } => write_json(&runtime.block_on(async {
-                let rules = rules()?;
-                let pool = connect(&url).await?;
-                let snapshot = indexed(&pool).await?;
-                calibrate(&pool, &snapshot, &rules, &rule).await
-            })?),
-            Action::Evaluate {
-                corpus,
-                branch,
-                revision,
-            } => {
-                let rules = rules()?;
-                let snapshot = match corpus {
-                    Some(path) => Arc::new(local(
-                        &path,
-                        branch.as_deref().unwrap_or("main"),
-                        revision.as_deref(),
-                    )?),
-                    None => runtime.block_on(async { indexed(&connect(&url).await?).await })?,
-                };
-                write_json(
-                    &runtime.block_on(async {
-                        evaluate(&connect(&url).await?, &snapshot, &rules).await
-                    })?,
-                )
             }
             Action::ProposalHistory { id, limit } => write_json(&runtime.block_on(async {
                 let pool = PgPool::connect(&url).await?;
@@ -205,40 +95,21 @@ impl Command {
                 &runtime.block_on(async { history(&PgPool::connect(&url).await?, limit).await })?,
             ),
             Action::Propose => {
-                let rules = rules()?;
                 let report = super::maintenance::foreground(
                     &url,
                     Job::Discovery,
                     None,
                     move |url, progress| {
-                        runtime.block_on(propose(&url, rules, self.connections, progress, None))
+                        runtime.block_on(propose(&url, self.connections, progress, None))
                     },
                 )?;
                 write_json(&report)
             }
-            Action::Commit {
-                corpus,
-                approve,
-                adopt,
-                retire,
-            } => {
-                let mut resolutions = std::collections::BTreeMap::new();
-                for (versions, decision) in
-                    [(adopt, Resolution::Adopt), (retire, Resolution::Retire)]
-                {
-                    for version in versions {
-                        anyhow::ensure!(
-                            resolutions.insert(version, decision).is_none(),
-                            "Each challenge must have exactly one resolution"
-                        );
-                    }
-                }
+            Action::Commit { corpus, approve } => {
                 let options = Options {
-                    job: None,
                     approval: approve,
-                    resolutions,
-                    rules: rules()?,
                     connections: self.connections,
+                    job: None,
                 };
                 let mut corpus = corpus.checkout()?;
                 let snapshot = corpus.refresh()?;
@@ -255,17 +126,14 @@ impl Command {
 
 pub(super) async fn propose(
     url: &str,
-    rules: Arc<RuleSet>,
     connections: NonZeroUsize,
     progress: worker::Progress,
     publisher: Option<&DiscoveryPublisher>,
 ) -> Result<Report> {
     let options = Options {
-        job: progress.discovery_job(),
         approval: None,
-        resolutions: Default::default(),
-        rules,
         connections,
+        job: progress.discovery_job(),
     };
     let pool = connect(url).await?;
     let reporter = Reporter::track(Some(progress.clone()));
@@ -279,27 +147,6 @@ pub(super) async fn propose(
     progress.set("Finding partly mapped entries");
     find_partly_mapped(&pool, url, connections).await?;
     Ok(report)
-}
-
-fn local(path: &std::path::Path, branch: &str, revision: Option<&str>) -> Result<Snapshot> {
-    let git = trakkin_mappings_corpus::GitRepository::open(path)?;
-    let mut corpus = trakkin_mappings_corpus::Corpus::local_inferred(
-        git.clone(),
-        &format!("refs/heads/{branch}"),
-    )?;
-    let head = corpus.observe_revision()?;
-    let commit = match revision {
-        Some(revision) => {
-            let commit = revision.parse()?;
-            anyhow::ensure!(
-                git.is_ancestor(&commit, &head)?,
-                "Revision is not on branch {branch}"
-            );
-            commit
-        }
-        None => head,
-    };
-    Ok(corpus.candidate(&commit)?)
 }
 
 async fn connect(url: &str) -> Result<PgPool> {
@@ -350,7 +197,7 @@ impl Reporter {
 
     fn report(&self, progress: Progress) {
         if let Some(tracker) = &self.progress {
-            tracker.discovery(&progress);
+            tracker.set(progress.to_string());
         }
         let message = progress.to_string();
         if !self.bar.is_hidden() {
@@ -361,13 +208,10 @@ impl Reporter {
             .logged
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        if progress.rule.is_some()
-            || logged.is_none_or(|(stage, at)| {
-                stage != progress.stage || at.elapsed() >= Self::LOG_INTERVAL
-            })
-        {
+        let stage = mem::discriminant(&progress);
+        if logged.is_none_or(|(before, at)| stage != before || at.elapsed() >= Self::LOG_INTERVAL) {
             eprintln!("{message}");
-            *logged = Some((progress.stage, Instant::now()));
+            *logged = Some((stage, Instant::now()));
         }
     }
 }

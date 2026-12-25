@@ -1,11 +1,9 @@
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
-    time::Instant,
 };
 
 use anyhow::{Result, ensure};
-use indicatif::FormattedDuration;
 use tokio_util::sync::CancellationToken;
 use trakkin_mappings_discovery as discovery;
 use trakkin_mappings_maintenance::Queue;
@@ -14,12 +12,7 @@ use trakkin_mappings_maintenance::Queue;
 pub struct Progress {
     id: Option<i64>,
     pub(crate) cancel: CancellationToken,
-    messages: Arc<Mutex<BTreeMap<String, Message>>>,
-}
-
-struct Message {
-    text: String,
-    started: Option<Instant>,
+    messages: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 impl Progress {
@@ -45,23 +38,15 @@ impl Progress {
         })
     }
 
-    pub fn discovery(&self, step: &discovery::Progress) {
-        self.update("", step.to_string(), step.rule.is_some().then(Instant::now));
-    }
-
     pub fn set(&self, message: impl Into<String>) {
         self.source("", message);
     }
 
     pub fn source(&self, source: &str, message: impl Into<String>) {
-        self.update(source, message.into(), None);
-    }
-
-    fn update(&self, source: &str, text: String, started: Option<Instant>) {
         self.messages
             .lock()
             .expect("job progress")
-            .insert(source.into(), Message { text, started });
+            .insert(source.into(), message.into());
     }
 
     pub(super) fn message(&self) -> String {
@@ -70,13 +55,10 @@ impl Progress {
             .expect("job progress")
             .iter()
             .map(|(key, message)| {
-                let text = &message.text;
-                if let Some(started) = message.started {
-                    format!("{text} ({} elapsed)", FormattedDuration(started.elapsed()))
-                } else if key.is_empty() {
-                    text.clone()
+                if key.is_empty() {
+                    message.clone()
                 } else {
-                    format!("{key}: {text}")
+                    format!("{key}: {message}")
                 }
             })
             .collect::<Vec<_>>()

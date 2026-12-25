@@ -1,11 +1,13 @@
-mod evidence;
+mod scope;
+mod stage;
 
-pub use evidence::review_scope;
-pub(crate) use evidence::stage;
+pub use scope::review_scope;
+pub(crate) use stage::{stage, store};
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, str::FromStr};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
 use sqlx::{FromRow, PgConnection, PgPool, Postgres, QueryBuilder, Transaction, types::Json};
 use trakkin_mappings_language::{Digest, NativeRef};
 use trakkin_mappings_source::storage::{
@@ -13,13 +15,11 @@ use trakkin_mappings_source::storage::{
     search::Search,
 };
 
-use crate::{Tier, semantics::DISCOVERY_REVISION};
-
 // Keep the projection compatibility check outside the per-proposal scan.
 const CURRENT: &str = "
 SELECT
     proposal.id, proposal.version, proposal.root, proposal.counterpart, proposal.statement,
-    proposal.rule, proposal.priority, proposal.tier, proposal.confidence,
+    proposal.tier, proposal.confidence,
     (
         (queue.base = queue.revision OR (proposal.scope_hashes IS NOT NULL AND EXISTS (
             SELECT 1 FROM corpus.state s
@@ -49,7 +49,7 @@ SELECT
         )
     ) IS TRUE AS current
 FROM (
-    SELECT q.base, active.revision, run.discovery_revision = active.discovery_revision AND NOT EXISTS (
+    SELECT q.base, active.revision, NOT EXISTS (
         SELECT 1
         FROM jsonb_each_text(run.projections) AS expected(source, fingerprint)
         LEFT JOIN ingestion.projection_cursor AS cursor ON cursor.source = expected.source
@@ -62,7 +62,7 @@ FROM (
     JOIN discovery.run AS run ON run.id = q.run AND run.finished_at IS NOT NULL
     CROSS JOIN (VALUES (";
 
-const PROPOSALS: &str = ")) AS active(revision, discovery_revision, projections)
+const PROPOSALS: &str = ")) AS active(revision, projections)
 ) queue
 CROSS JOIN discovery.proposal
 LEFT JOIN ingestion.item AS root_item
@@ -71,6 +71,14 @@ LEFT JOIN ingestion.item AS counterpart_item
     ON proposal.counterpart = counterpart_item.reference
     AND proposal.counterpart_digest = counterpart_item.digest
 WHERE ";
+
+/// Whether a suggestion could be published as it is or needs someone to look at it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    Commit,
+    Propose,
+}
 
 pub type Visibility<'a> = dyn Fn(&mut QueryBuilder<Postgres>) + Sync + 'a;
 
@@ -100,8 +108,6 @@ pub struct Proposal {
     pub root: NativeRef,
     pub counterpart: NativeRef,
     pub statement: String,
-    pub rule: String,
-    pub priority: i64,
     pub tier: Tier,
     pub confidence: Option<i64>,
     pub current: bool,
@@ -114,8 +120,6 @@ struct Row {
     root: String,
     counterpart: String,
     statement: String,
-    rule: String,
-    priority: i64,
     tier: String,
     confidence: Option<i64>,
     current: bool,
@@ -124,6 +128,18 @@ struct Row {
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
+}
+
+impl FromStr for Tier {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "commit" => Ok(Self::Commit),
+            "propose" => Ok(Self::Propose),
+            _ => bail!("Unknown tier {value:?}"),
+        }
+    }
 }
 
 impl TryFrom<Row> for Proposal {
@@ -136,8 +152,6 @@ impl TryFrom<Row> for Proposal {
             root: row.root.try_into()?,
             counterpart: row.counterpart.try_into()?,
             statement: row.statement,
-            rule: row.rule,
-            priority: row.priority,
             tier: row.tier.parse()?,
             confidence: row.confidence,
             current: row.current,
@@ -176,7 +190,6 @@ SELECT
     jsonb_build_object(
         'proposal', v.proposal - 'scope_hashes',
         'introduced_at', run.finished_at,
-        'ruleset', run.ruleset,
         'retired_by', v.retired_by
     ) AS version
 FROM versions v
@@ -234,7 +247,7 @@ LIMIT $2
             .push_pair(&mut sql, ["proposal.root", "proposal.counterpart"]);
         sql.push(
             " GROUP BY proposal.root, proposal.counterpart
-             ORDER BY max(proposal.priority) DESC, max(proposal.confidence) DESC NULLS LAST,
+             ORDER BY max(proposal.confidence) DESC NULLS LAST,
                  proposal.root, proposal.counterpart
              LIMIT ",
         )
@@ -304,29 +317,13 @@ pub fn fields(review_only: bool) -> Vec<Field> {
     let field = |name, label, kind, operators, column| {
         Field::row(name, "Suggestion", label, kind, operators, column)
     };
-    let mut fields = vec![
-        field(
-            "confidence",
-            "Confidence (%)",
-            Kind::Integer,
-            Operator::NUMBER,
-            "proposal.confidence",
-        ),
-        field(
-            "rule",
-            "Discovery rule",
-            Kind::Text,
-            Operator::TEXT,
-            "proposal.rule",
-        ),
-        field(
-            "priority",
-            "Priority",
-            Kind::Integer,
-            Operator::NUMBER,
-            "proposal.priority",
-        ),
-    ];
+    let mut fields = vec![field(
+        "confidence",
+        "Confidence (%)",
+        Kind::Integer,
+        Operator::NUMBER,
+        "proposal.confidence",
+    )];
     if !review_only {
         fields.push(
             field(
@@ -355,13 +352,11 @@ async fn proposals(
     let mut sql = QueryBuilder::new(CURRENT);
     sql.push_bind(revision)
         .push(", ")
-        .push_bind(DISCOVERY_REVISION)
-        .push(", ")
         .push_bind(Json(projections))
         .push(PROPOSALS);
     select(&mut sql);
     queue.push(&mut sql);
-    sql.push(" ORDER BY proposal.priority DESC, proposal.confidence DESC NULLS LAST, proposal.id");
+    sql.push(" ORDER BY proposal.confidence DESC NULLS LAST, proposal.id");
     sql.build_query_as::<Row>()
         .persistent(false)
         .fetch_all(connection)
@@ -370,128 +365,4 @@ async fn proposals(
         .into_iter()
         .map(Proposal::try_from)
         .collect()
-}
-
-pub(crate) async fn store(
-    conn: &mut PgConnection,
-    base: &str,
-    run: &str,
-    staged: &[serde_json::Value],
-) -> Result<()> {
-    let affected: Option<Vec<String>> =
-        sqlx::query_scalar("SELECT affected FROM discovery.run WHERE id = $1")
-            .bind(run)
-            .fetch_one(&mut *conn)
-            .await?;
-    if affected.as_ref().is_none_or(|roots| !roots.is_empty()) {
-        replace(conn, base, run, staged, affected.as_deref()).await?;
-    } else {
-        anyhow::ensure!(staged.is_empty(), "Proposals outside discovery workset");
-    }
-    sqlx::query(
-        "INSERT INTO discovery.queue (base, run) VALUES ($1, $2)
-         ON CONFLICT (singleton) DO UPDATE SET base = excluded.base, run = excluded.run",
-    )
-    .bind(base)
-    .bind(run)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-async fn replace(
-    conn: &mut PgConnection,
-    base: &str,
-    run: &str,
-    staged: &[serde_json::Value],
-    affected: Option<&[String]>,
-) -> Result<()> {
-    sqlx::query(
-        "CREATE TEMPORARY TABLE next_proposals (
-             LIKE discovery.proposal INCLUDING DEFAULTS, PRIMARY KEY (id)
-         ) ON COMMIT DROP",
-    )
-    .execute(&mut *conn)
-    .await?;
-    for rows in staged.chunks(4096) {
-        sqlx::query(
-            "INSERT INTO next_proposals (
-                 base, run, id, meaning, root, counterpart, root_digest,
-                 counterpart_digest, statement, rule, priority, tier, confidence,
-                 scope_hashes, dependencies, version
-             )
-             SELECT
-                 $1 AS base,
-                 $2 AS run,
-                 row.id,
-                 row.meaning,
-                 row.root,
-                 row.counterpart,
-                 row.root_digest,
-                 row.counterpart_digest,
-                 row.statement,
-                 row.rule,
-                 row.priority, row.tier, row.confidence, row.scope_hashes,
-                 row.dependencies, row.version
-             FROM
-                 jsonb_to_recordset($3) AS row (
-                     id text,
-                     meaning text,
-                     root text,
-                     counterpart text,
-                     statement text,
-                     rule text,
-                     priority bigint,
-                     tier text,
-                     confidence bigint,
-                     root_digest text,
-                     counterpart_digest text,
-                     scope_hashes text[],
-                     dependencies jsonb,
-                     version text
-                 )",
-        )
-        .bind(base)
-        .bind(run)
-        .bind(Json(rows))
-        .execute(&mut *conn)
-        .await?;
-    }
-    sqlx::query("ANALYZE next_proposals")
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query(
-        "WITH retired AS (
-             DELETE FROM discovery.proposal p
-             WHERE (
-                 $2::text[] IS NULL OR p.root = ANY($2)
-                 OR p.counterpart = ANY($2)) AND NOT EXISTS (
-                 SELECT 1
-                 FROM next_proposals n
-                 WHERE n.id = p.id AND n.version = p.version
-             ) RETURNING p.*
-         )
-
-         INSERT INTO discovery.proposal_history (id, retired_by, previous)
-         SELECT id, $1 AS retired_by, TO_JSONB(retired) AS previous FROM retired",
-    )
-    .bind(run)
-    .bind(affected)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "INSERT INTO discovery.proposal AS p
-         SELECT n.* FROM next_proposals n
-         LEFT JOIN discovery.proposal old ON old.id = n.id
-         WHERE old.id IS NULL OR n.scope_hashes IS DISTINCT FROM old.scope_hashes
-         ON CONFLICT (id) DO UPDATE SET scope_hashes = excluded.scope_hashes",
-    )
-    .execute(&mut *conn)
-    .await?;
-    if affected.is_none() {
-        sqlx::query("ANALYZE discovery.proposal")
-            .execute(conn)
-            .await?;
-    }
-    Ok(())
 }

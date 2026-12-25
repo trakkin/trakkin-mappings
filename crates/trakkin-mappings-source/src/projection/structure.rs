@@ -16,6 +16,8 @@ pub struct Structure {
     pub root: NativeRef,
     pub target: Identifier,
     pub complete: bool,
+    /// How many units the source announces, which can be more than it lists so far.
+    pub announced: Option<u64>,
     pub units: Vec<Unit>,
 }
 
@@ -141,6 +143,7 @@ pub(super) fn build_structure(
         root: reference.clone(),
         target: target.clone(),
         complete,
+        announced: observation.counts.get(target.as_str()).copied(),
         units,
     })
 }

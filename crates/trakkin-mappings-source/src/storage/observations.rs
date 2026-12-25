@@ -172,54 +172,8 @@ impl ObservationReader<'_> {
         .unwrap_or(Ok((0, 0)))
     }
 
-    pub fn ensure_structure_ready(
-        &mut self,
-        source: &str,
-        root: &str,
-        parent: Option<&str>,
-    ) -> Result<()> {
-        self.ensure_no_pending(
-            root,
-            "SELECT EXISTS(SELECT 1 FROM ingestion.acquisitions WHERE source=$1
-             AND pending AND root IN ($2,$3))",
-            &[&source, &root, &parent],
-        )
-    }
-
-    pub(crate) fn ensure_no_pending<'q>(
-        &mut self,
-        root: &str,
-        blockers: &'static str,
-        params: &[&'q dyn Parameter<'q>],
-    ) -> Result<()> {
-        let pending: bool = self
-            .query(blockers, params)?
-            .first()
-            .context("Missing structure readiness result")?
-            .try_get(0)?;
-        if pending {
-            return Err(super::PendingAcquisition(root.into()).into());
-        }
-        Ok(())
-    }
-
     pub fn get(&mut self, source: &str, key: &str) -> Result<Option<Record>> {
         Ok(self.get_many(source, &[key])?.pop())
-    }
-
-    pub fn ensure_roots_ready(&mut self, source: &str, roots: &[&str]) -> Result<()> {
-        if roots.is_empty() {
-            return Ok(());
-        }
-        let blocked: Option<String> = self.query(
-            "SELECT root FROM ingestion.acquisitions WHERE source = $1 AND pending AND root = ANY($2)
-             ORDER BY root LIMIT 1",
-            &[&source, &roots],
-        )?.first().map(|row| row.try_get(0)).transpose()?;
-        if let Some(root) = blocked {
-            return Err(super::PendingAcquisition(root).into());
-        }
-        Ok(())
     }
 
     pub fn get_many(&mut self, source: &str, keys: &[&str]) -> Result<Vec<Record>> {

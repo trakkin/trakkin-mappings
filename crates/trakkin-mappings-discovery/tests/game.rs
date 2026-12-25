@@ -3,10 +3,10 @@ use std::{fs, process::Command};
 use anyhow::Result;
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::{Corpus, GitRepository};
-use trakkin_mappings_discovery::{Options, RuleSet, Sink, run};
+use trakkin_mappings_discovery::{Options, Sink, run};
 use trakkin_mappings_language::Identifier;
 use trakkin_mappings_source::{
-    projection::{MediaClass, Observation, Projection, TargetDescriptor, Unit},
+    projection::{MediaClass, Observation, Projection, TargetDescriptor, TitleKind, Unit},
     registry::{Definitions, SourceDefinition},
     storage::{ObservationReader, PostgresStore, Record, index_native},
     testing::{Database, fixture, publish},
@@ -31,11 +31,13 @@ impl Projection for Games {
     fn describe<'a>(
         &self,
         observation: &mut Observation<'a>,
-        _: &'a Value,
+        payload: &'a Value,
         _: &'a str,
         _: &str,
     ) -> Result<()> {
         observation.kind = Some("game");
+        observation.first_date = payload["released"].as_str().map(str::to_owned);
+        observation.title("title", TitleKind::English, payload["title"].as_str());
         Ok(())
     }
     fn type_label(&self, _kind: &str) -> &'static str {
@@ -61,14 +63,14 @@ impl Projection for Games {
         anyhow::bail!("no structural targets")
     }
     fn fixtures(&self) -> Vec<(&'static str, Value, Value)> {
-        vec![("item:1", json!({"id": 1}), json!({}))]
+        let game = json!({"id": 1, "title": "Quiet Harbor", "released": "2024-05-02"});
+        vec![("item:1", game, json!({}))]
     }
 }
 
 #[test]
-fn external_game_runner_uses_only_trusted_rules() -> Result<()> {
+fn works_without_units_are_matched_by_name_and_date() -> Result<()> {
     let data = tempfile::tempdir()?;
-    let software = tempfile::tempdir()?;
     fs::write(
         data.path().join("manifest.toml"),
         r#"version = 1
@@ -81,7 +83,6 @@ classes = ["game"]
 'item/[0-9]+' = {}
 "#,
     )?;
-    fs::write(data.path().join("rules.toml"), "not trusted or parsed")?;
     for args in [
         &["init", "--object-format=sha1", "-b", "main"][..],
         &["config", "user.name", "Test"],
@@ -101,14 +102,6 @@ classes = ["game"]
     }
     let mut corpus = Corpus::local_inferred(GitRepository::open(data.path())?, "refs/heads/main")?;
     let snapshot = corpus.refresh()?;
-    fs::write(
-        software.path().join("rules.toml"),
-        "engine=1\n[[rules]]\nname='games'\nstrategy='pairs'\npriority=1\nquery='game.sql'\n",
-    )?;
-    fs::write(
-        software.path().join("game.sql"),
-        "SELECT a.reference AS left_ref, b.reference AS right_ref, ARRAY['id'] AS fields, 'commit' AS tier FROM scoped_item a JOIN scoped_item b ON a.key = b.key AND a.source < b.source",
-    )?;
     let database = Database::start();
     let url = database.url.as_str();
     let definitions = Definitions::new(Some("games"), &SOURCES)?;
@@ -123,11 +116,9 @@ classes = ["game"]
         Ok(())
     })?;
     let options = Options {
-        job: None,
-        rules: RuleSet::load(software.path())?.into(),
-        connections: 2.try_into()?,
         approval: None,
-        resolutions: Default::default(),
+        connections: 2.try_into()?,
+        job: None,
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -143,7 +134,7 @@ classes = ["game"]
             |_| {},
         )
         .await?;
-        assert_eq!((report.items, report.add), (2, 1));
+        assert_eq!(report.changes.added, 1);
         assert!(report.commit.is_some());
         Ok(())
     }))

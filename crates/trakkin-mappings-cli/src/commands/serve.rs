@@ -1,11 +1,10 @@
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::Utc;
 use clap::Args;
 use tokio::{runtime::Builder, time::sleep};
 use trakkin_mappings_maintenance::{Job, Origin, Queue, Schedule};
-use trakkin_mappings_source::registry::registered;
 
 use super::{corpus::Follow, database_url, maintenance::Settings, require_sources};
 use crate::worker;
@@ -48,15 +47,8 @@ pub(super) struct Command {
 impl Command {
     pub(super) fn run(mut self) -> Result<()> {
         let url = database_url(self.settings.database_url.take())?;
-        let discovery = self.discovery_cron.is_some() || self.auto_publish;
-        if self.sync_cron.is_some() || discovery {
+        if self.sync_cron.is_some() || self.discovery_cron.is_some() || self.auto_publish {
             require_sources()?;
-        }
-        if discovery {
-            self.settings
-                .rules
-                .as_ref()
-                .context("Set --rules or TRAKKIN_MAPPINGS_RULES to stage proposals")?;
         }
         let runtime = Builder::new_multi_thread().enable_all().build()?;
         let result = runtime.block_on(self.serve(url));
@@ -68,7 +60,6 @@ impl Command {
         let config = trakkin_mappings_web::Maintenance {
             corpus: self.follow.corpus.is_some(),
             auto_publish: self.auto_publish,
-            discovery: self.settings.rules.is_some() && !registered().is_empty(),
         };
         let server = trakkin_mappings_web::Server::bind(url.clone(), config).await?;
         let publisher = server.discovery_publisher();

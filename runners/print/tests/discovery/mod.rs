@@ -20,7 +20,7 @@ classes = ["print"]
 "#;
 
 #[test]
-fn discovery_commits_print_mappings_with_the_repository_rules() {
+fn discovery_maps_works_volumes_and_chapters() {
     install(RUNNER.sources);
     let database = Database::start();
     let url = database.url.as_str();
@@ -68,20 +68,12 @@ fn discovery_commits_print_mappings_with_the_repository_rules() {
     let cli = RUNNER.cli(url);
     let commit = || cli(&["discovery", "commit", "--corpus", directory]);
     let committed = commit();
-    assert_eq!(committed["add"], 3, "{committed}");
+    assert_eq!(committed["added"], 3, "{committed}");
     assert_eq!(
         corpus.git.head("refs/heads/main").unwrap().as_str(),
         committed["commit"]
     );
     let rerun = commit();
-    assert_eq!(rerun["add"], 0);
+    assert_eq!(rerun["kept"], 3, "{rerun}");
     assert!(rerun["commit"].is_null());
-    cli(&["corpus", "index", "--corpus", directory]);
-    let evaluation = cli(&["discovery", "evaluate"]);
-    let works = &evaluation["works"]["co.anilist \u{2192} net.myanimelist"];
-    assert_eq!(
-        (&works["total"], &works["composed"]),
-        (&json!(1), &json!(1)),
-        "{evaluation}"
-    );
 }

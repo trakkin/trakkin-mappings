@@ -1,19 +1,11 @@
-mod collection;
-mod proposals;
 mod publication;
-mod refresh;
 mod review;
-mod scale;
 mod server;
-
-use std::path::Path;
 
 use serde_json::json;
 use trakkin_mappings_corpus::testing::Repository;
 use trakkin_mappings_discovery::proposals::{Proposal, Queue, Store};
 use trakkin_mappings_source::testing::publish_source;
-
-use crate::RUNNER;
 
 const SOURCE: &str = "a://one => b://one\n";
 const SHARD: &str = "mappings/a+b/ab/c.trk";
@@ -23,10 +15,6 @@ fn runtime() -> tokio::runtime::Runtime {
         .enable_all()
         .build()
         .unwrap()
-}
-
-fn rules() -> &'static Path {
-    Path::new(RUNNER.directory)
 }
 
 async fn suggestions(store: &Store, revision: &str, queue: &Queue<'_>) -> Vec<Proposal> {
@@ -94,7 +82,8 @@ fn publish_catalogs(url: &str) {
                 "mal_id": 2,
                 "episodes": 2,
                 "status": "Finished Airing",
-                "title": "Different spelling"
+                "title": "First Run",
+                "aired": {"from": "2025-01-01T00:00:00+00:00"}
             }),
         ),
         (
@@ -131,7 +120,7 @@ fn publish_catalogs(url: &str) {
             "org.themoviedb",
             "movie",
             "movie:8",
-            json!({"id": 8, "title": "Rivage lointain", "imdb_id": "tt0000009"}),
+            json!({"id": 8, "title": "Distant Shore", "imdb_id": "tt0000009"}),
         ),
     ] {
         publish_source(url, source, &[kind], &[(key, payload, json!({}))]);

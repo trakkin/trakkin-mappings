@@ -8,8 +8,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, QueryBuilder};
 use trakkin_mappings_discovery::{
-    Tier, evidence,
-    proposals::{self, Pair, Proposal, Queue},
+    evidence,
+    proposals::{self, Pair, Proposal, Queue, Tier},
 };
 use trakkin_mappings_language::Digest;
 use trakkin_mappings_source::{

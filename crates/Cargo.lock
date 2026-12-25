@@ -3006,6 +3006,7 @@ dependencies = [
  "trakkin-mappings-corpus",
  "trakkin-mappings-language",
  "trakkin-mappings-source",
+ "unicode-normalization",
 ]
 
 [[package]]

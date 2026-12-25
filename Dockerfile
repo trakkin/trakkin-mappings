@@ -58,10 +58,6 @@ if [ -n "$RUNNER" ]; then
 fi
 mise exec -- env CARGO_HOME=/cargo cargo build --locked --release --manifest-path "$dir/Cargo.toml" --package "$package" --features trakkin-mappings-cli/bundled --bin "$binary" --target-dir /target
 install -D -m 755 "/target/release/$binary" /rootfs/usr/local/bin/trakkin-mappings
-if [ -d "$dir/discovery" ]; then
-    mkdir -p /rootfs/usr/share/trakkin-mappings
-    cp -R "$dir/discovery" /rootfs/usr/share/trakkin-mappings/
-fi
 BUILD
 
 FROM debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS cli
@@ -99,7 +95,6 @@ CMD ["--help"]
 FROM cli AS cli-runner
 
 ARG RUNNER
-ENV TRAKKIN_MAPPINGS_RULES=/usr/share/trakkin-mappings/discovery
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD ["trakkin-mappings", "healthcheck"]
 

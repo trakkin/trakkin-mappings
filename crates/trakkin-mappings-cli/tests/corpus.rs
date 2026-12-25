@@ -14,7 +14,6 @@ use trakkin_mappings_source::testing::Database;
 
 const SOURCE: &str = "a://one => b://one\n";
 const SHARD: &str = "mappings/a+b/ab/c.trk";
-const RULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
 
 fn fixture() -> Repository {
     let repo = Repository::init();
@@ -275,60 +274,21 @@ fn corpus_index_only_runs_once() {
 }
 
 #[test]
-fn discovery_does_not_trust_queries_in_the_working_directory() {
-    let output = Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
-        .current_dir(RULES)
-        .env_remove("TRAKKIN_MAPPINGS_RULES")
-        .args([
-            "discovery",
-            "propose",
-            "--database-url",
-            "postgres://invalid",
-        ])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Select trusted discovery software"));
-}
-
-#[test]
-fn discovery_only_accepts_revisions_on_the_selected_branch() {
+fn check_reads_the_selected_branch() {
     let repo = fixture();
-    let directory = repo.root();
     let reviewed = repo.commit().to_string();
-    git(directory, &["branch", "releases/stable"]);
+    git(repo.root(), &["branch", "releases/stable"]);
     repo.write("README.md", "Not yet reviewed");
-    let unreviewed = repo.commit().to_string();
+    repo.commit();
     assert_eq!(
         success(run(&repo, "check", &["--branch", "releases/stable"]))["revision"],
         reviewed
-    );
-    let result = Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
-        .current_dir(RULES)
-        .env("TRAKKIN_MAPPINGS_RULES", "discovery")
-        .args([
-            "discovery",
-            "evaluate",
-            "--database-url",
-            "postgres://invalid",
-            "--corpus",
-        ])
-        .arg(directory)
-        .args(["--branch", "releases/stable", "--revision", &unreviewed])
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(
-        String::from_utf8_lossy(&result.stderr)
-            .contains("Revision is not on branch releases/stable")
     );
 }
 
 #[test]
 fn discovery_commits_only_to_a_local_checkout() {
     let output = Command::new(env!("CARGO_BIN_EXE_trakkin-mappings"))
-        .current_dir(RULES)
-        .env("TRAKKIN_MAPPINGS_RULES", "discovery")
         .args([
             "discovery",
             "commit",

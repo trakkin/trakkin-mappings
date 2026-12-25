@@ -1,6 +1,0 @@
-engine = 1
-
-[[rules]]
-name = "structure"
-strategy = "align"
-priority = 40

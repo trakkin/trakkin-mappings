@@ -1,30 +1,20 @@
-use std::{collections::BTreeMap, fmt, num::NonZeroUsize, sync::Arc, time::Instant};
+use std::{fmt, num::NonZeroUsize, sync::Arc};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, bail, ensure};
 use futures_util::future::BoxFuture;
-use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
+use sqlx::{Connection, PgConnection, PgPool};
 use tokio_util::sync::CancellationToken;
 use trakkin_mappings_corpus::{Commit, Corpus, PatchLimits, Snapshot};
-use trakkin_mappings_language::{Digest, Identifier};
+use trakkin_mappings_language::Digest;
+use trakkin_mappings_source::registry::blocking;
 
 use crate::{
-    align::{self, Alignment},
-    cache::Cache,
-    catalog::Catalog,
-    extent::Extent,
-    history, install, pairs,
-    pairs::RuleStats,
-    patch::{self, Unavailable},
-    proposals,
-    report::{Outcome, Report, RuleCheck},
-    rules::{
-        RuleSet, Strategy,
-        calibrate::{self, Calibration},
-        engine::{self, RuleRun},
-        examples, score,
-    },
-    select::{self, Context, Selection},
-    semantics::Engine,
+    catalog::{self, Catalog},
+    discover::{Discovery, discover},
+    history, install,
+    patch::Update,
+    proposals::{self, Tier},
+    report::Report,
 };
 
 const PUBLICATION_LOCK: i64 = 59_138_492;
@@ -35,6 +25,11 @@ const BULK_LIMITS: PatchLimits = PatchLimits {
 
 type Push<'a> = dyn Fn(Commit, Commit) -> BoxFuture<'a, Result<()>> + Sync + 'a;
 
+/// Reports progress. Fails when the run was cancelled.
+pub(crate) type Step<'a> = dyn Fn(Progress) -> Result<()> + Sync + 'a;
+
+pub(crate) type Notify = Arc<dyn Fn(Progress) + Send + Sync>;
+
 #[derive(Clone, Copy)]
 pub enum Sink<'a> {
     Commit(&'a Corpus),
@@ -44,9 +39,8 @@ pub enum Sink<'a> {
 
 #[derive(Clone)]
 pub struct Options {
-    pub rules: Arc<RuleSet>,
+    /// The patch that a person reviewed because the run looked unusual.
     pub approval: Option<Digest>,
-    pub resolutions: BTreeMap<Digest, crate::Resolution>,
     pub connections: NonZeroUsize,
     pub job: Option<JobControl>,
 }
@@ -58,31 +52,17 @@ pub struct JobControl {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Stage {
-    Refreshing,
-    Loading,
-    Matching,
-    Aligning,
-    Verifying,
-    Staging,
+pub enum Progress {
+    /// How many entries were read so far.
+    Reading(usize),
+    /// For how many entries the units were read, and how many need it.
+    Listing(usize, usize),
+    Comparing(usize),
+    Writing(usize),
+    Saving,
     Publishing,
-    Finalizing,
-    Published,
+    Finishing,
 }
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Progress {
-    pub stage: Stage,
-    pub rule: Option<Identifier>,
-    pub done: usize,
-    pub total: Option<usize>,
-}
-
-type Discovery = (
-    Selection,
-    BTreeMap<String, RuleStats>,
-    BTreeMap<String, Alignment>,
-);
 
 impl Sink<'_> {
     pub(crate) fn name(self) -> &'static str {
@@ -103,55 +83,25 @@ impl Options {
     }
 }
 
-impl Progress {
-    fn stage(stage: Stage) -> Self {
-        Self {
-            stage,
-            rule: None,
-            done: 0,
-            total: None,
-        }
-    }
-}
-
 impl fmt::Display for Progress {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}", self.stage)?;
-        if let Some(rule) = &self.rule {
-            write!(formatter, ": {rule}")?;
-            if let Some(total) = self.total {
-                write!(formatter, " ({}/{total})", self.done + 1)?;
-            }
-        } else if let Some(total) = self.total {
-            write!(
+        match self {
+            Self::Reading(count) => write!(formatter, "Reading entries: {count}"),
+            Self::Listing(done, total) => write!(
                 formatter,
-                ": {}/{total} ({}%)",
-                self.done,
-                self.done * 100 / total.max(1)
-            )?;
-        } else if self.done > 0 {
-            write!(formatter, ": {}", self.done)?;
+                "Reading what the entries consist of: {done}/{total} ({}%)",
+                done * 100 / total.max(&1)
+            ),
+            Self::Comparing(count) => write!(formatter, "Comparing {count} pairs of entries"),
+            Self::Writing(count) => write!(formatter, "Writing the mappings of {count} pairs"),
+            Self::Saving => write!(formatter, "Saving suggestions"),
+            Self::Publishing => write!(formatter, "Publishing mappings"),
+            Self::Finishing => write!(formatter, "Finishing"),
         }
-        Ok(())
     }
 }
 
-impl fmt::Display for Stage {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Refreshing => "Refreshing identifiers",
-            Self::Loading => "Loading source records",
-            Self::Matching => "Matching records",
-            Self::Aligning => "Aligning structures",
-            Self::Verifying => "Verifying mappings",
-            Self::Staging => "Preparing proposals",
-            Self::Publishing => "Publishing Git candidate",
-            Self::Finalizing => "Finalizing proposals and run history",
-            Self::Published => "Published candidate and proposals",
-        })
-    }
-}
-
+/// Works out all mappings anew and publishes the difference to the last run.
 pub async fn run(
     pool: &PgPool,
     url: &str,
@@ -164,174 +114,70 @@ pub async fn run(
         Sink::Commit(corpus) | Sink::Publish(corpus, _) => Some(corpus),
         Sink::Propose => None,
     };
-    let commit = corpus.is_some();
-    ensure!(
-        options.resolutions.is_empty() || matches!(sink, Sink::Commit(_)),
-        "Resolve challenges only in a local commit"
-    );
     ensure!(
         options.approval.is_none() || matches!(sink, Sink::Commit(_)),
         "Approve a reviewed patch only in a local commit"
     );
-    let progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(progress);
-    let cancel = options
-        .job
-        .as_ref()
-        .map(|job| job.cancel.clone())
-        .unwrap_or_default();
-    ensure!(!cancel.is_cancelled(), "Job cancelled");
+    let notify: Notify = Arc::new(progress);
+    let job = options.job.as_ref();
+    let cancel = job.map(|job| job.cancel.clone()).unwrap_or_default();
     trakkin_mappings_source::storage::install(pool).await?;
     install(pool).await?;
-    let (mut conn, pid) = lock_publication(pool).await?;
-    if let Some(corpus) = corpus
-        && let Some((report, rows)) = history::recover(
-            &mut conn,
-            snapshot.commit().as_str(),
-            &corpus.verify_head(snapshot.commit())?,
-        )
-        .await?
-    {
-        options.begin_finalization(pool).await?;
-        progress(Progress::stage(Stage::Finalizing));
-        history::finish(&mut conn, &report, &rows).await?;
-        return Ok(report);
+    let mut conn = lock_publication(pool).await?;
+    if let Some(corpus) = corpus {
+        let tree = corpus.verify_head(snapshot.commit())?;
+        let pending = history::recover(&mut conn, snapshot.commit().as_str(), &tree).await?;
+        if let Some((report, rows)) = pending {
+            options.begin_finalization(pool).await?;
+            notify(Progress::Finishing);
+            history::finish(&mut conn, &report, &rows).await?;
+            return Ok(report);
+        }
     }
     let previous = history::previous(&mut conn).await?;
-    let run = history::begin(&mut conn, sink, &options.rules).await?;
-    let matching = async {
-        let identifiers = crate::identifiers::refresh(
-            &mut conn,
-            &namespaces(&snapshot),
-            &classes(&snapshot),
-            &options.rules,
-            &*progress,
-        )
-        .await?;
-        progress(Progress::stage(Stage::Loading));
-        let (catalog, runs) = find(
-            &mut conn,
-            &snapshot,
-            &options.rules,
-            identifiers.as_ref(),
-            Some(sink),
-            &*progress,
-        )
-        .await?;
-        Ok::<_, anyhow::Error>((identifiers, catalog, runs))
-    };
-    let (identifiers, catalog, runs) = tokio::select! {
-        biased;
-        () = cancel.cancelled() => {
-            sqlx::query("SELECT pg_cancel_backend($1)").bind(pid).execute(pool).await?;
-            anyhow::bail!("Job cancelled");
-        }
-        result = matching => result?,
-    };
-    let engine = Engine::for_pins(&catalog.pins);
-    let cache = Cache::open(pool, catalog.pins.clone(), engine.fingerprint.clone()).await?;
-    let url = url.to_owned();
-    let rules = options.rules.clone();
+    let run = history::begin(&mut conn, sink).await?;
     let connections = options.connections;
-    let notify = progress.clone();
-    let (catalog, snapshot, discovered) = trakkin_mappings_source::registry::blocking(move || {
-        let context = Context {
-            url: &url,
-            connections,
-            cache: &cache,
-            catalog: &catalog,
-            snapshot: &snapshot,
-            progress: &*progress,
-            cancel: &cancel,
-        };
-        let discovered = discover(&context, &rules, runs)?;
-        Ok::<_, anyhow::Error>((catalog, snapshot, discovered))
-    })
-    .await??;
-    let (mut selection, rules, alignment) = discovered;
+    let found = find(
+        pool,
+        &mut conn,
+        url,
+        &snapshot,
+        connections,
+        cancel,
+        notify.clone(),
+    );
+    let (catalog, discovery) = found.await?;
     options.begin_finalization(pool).await?;
-    notify(Progress::stage(Stage::Staging));
-    let mut tx = conn.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut *tx)
-        .await?;
-    let selection_digest = if let Some(work) = &catalog.workset {
-        work.validate(&mut tx, &snapshot, &namespaces(&snapshot), &options.rules)
-            .await?;
-        Some(work.reconcile(&mut tx, &run, &mut selection).await?)
-    } else {
-        let fresh = crate::catalog::pins(&mut tx, &namespaces(&snapshot)).await?;
-        ensure!(
-            fresh == catalog.pins,
-            "Projection advanced during selection; recompute discovery"
-        );
-        sqlx::query("DELETE FROM discovery.selection_checkpoint")
-            .execute(&mut *tx)
-            .await?;
-        None
-    };
-    let decisions = patch::decisions(
-        &mut tx,
-        &selection.mappings,
-        &selection.unavailable,
-        &snapshot,
-        &catalog,
-        commit,
-        crate::challenges::Review::new(&snapshot, &engine, options),
-    )
-    .await?;
-    if let Some(work) = &catalog.workset {
-        work.checkpoint(
-            &mut tx,
-            &run,
-            &options.rules,
-            &selection,
-            &decisions.recheck,
-        )
-        .await?;
+    notify(Progress::Saving);
+    let update = Update::new(&snapshot, &catalog, &discovery);
+    let mut proposals = discovery
+        .suggestions
+        .iter()
+        .map(|found| (found, Tier::Propose))
+        .collect::<Vec<_>>();
+    if corpus.is_none() {
+        proposals.extend(update.added.iter().map(|found| (*found, Tier::Commit)));
     }
-    let rows = proposals::stage(
-        &mut tx,
-        &decisions,
-        &snapshot,
-        &selection.mappings,
-        catalog.pins.revisions(),
-        commit,
-    )
-    .await?;
-    tx.commit().await?;
-    let patch = decisions.patch;
-    let outcome = Outcome {
-        run,
-        engine,
-        rules,
-        alignment,
-        selection: &selection,
-        selection_digest,
-        patch: &patch,
-    };
-    let mut report = Report::new(outcome, &options.rules, &snapshot, &catalog);
-    if let Some(checkpoint) = identifiers {
-        report.identifier_pairs_refreshed = Some(checkpoint.refreshed);
-        report.identifiers_rebuilt = checkpoint.rebuilt;
-    }
-    report.changes = decisions.changes;
-    report.compare(previous, snapshot.len());
+    let added = corpus.map_or(&[][..], |_| &update.added);
+    let rows = proposals::stage(&mut conn, &snapshot, &catalog, added, &proposals).await?;
+    ensure_current(&mut conn, &catalog).await?;
+    let mut report = Report::new(run, &snapshot, &discovery, &update, &previous);
     if let Some(corpus) = corpus {
-        report.awaiting_review = !patch.edits.is_empty()
-            && report.review_required
+        report.awaiting_review = !update.patch.edits.is_empty()
+            && !report.alerts.is_empty()
             && options.approval.as_ref() != Some(&report.patch_digest);
         if report.awaiting_review {
             history::finish(&mut conn, &report, &[]).await?;
             return Ok(report);
         }
-        let candidate =
-            corpus.prepare_local(&snapshot, &patch, BULK_LIMITS, &report.commit_message())?;
+        let message = report.commit_message();
+        let candidate = corpus.prepare_local(&snapshot, &update.patch, BULK_LIMITS, &message)?;
         report.commit = candidate.commit().map(ToString::to_string);
         report.base_tree = Some(corpus.verify_head(snapshot.commit())?);
         let tree = corpus.tree_id(candidate.commit().unwrap_or(snapshot.commit()))?;
         report.candidate_tree = Some(tree.clone());
         history::save_candidate(&mut conn, &report, &rows).await?;
-        notify(Progress::stage(Stage::Publishing));
+        notify(Progress::Publishing);
         let published = candidate.publish()?;
         ensure!(
             corpus.verify_head(published.as_ref().unwrap_or(snapshot.commit()))? == tree,
@@ -340,184 +186,73 @@ pub async fn run(
         if let (Sink::Publish(_, push), Some(commit)) = (sink, published) {
             push(snapshot.commit().clone(), commit).await?;
         }
-        notify(Progress::stage(Stage::Finalizing));
     }
+    notify(Progress::Finishing);
     history::finish(&mut conn, &report, &rows).await?;
-    if commit {
-        notify(Progress::stage(Stage::Published));
-    }
     Ok(report)
 }
 
-fn discover(context: &Context, ruleset: &RuleSet, runs: Vec<RuleRun>) -> Result<Discovery> {
-    let mut runs = runs.into_iter();
-    let mut claims = Vec::new();
-    let mut stats = BTreeMap::new();
-    let mut alignment = BTreeMap::new();
-    let mut unavailable = Unavailable::default();
-    for rule in &ruleset.rules {
-        context.check()?;
-        match rule.strategy {
-            Strategy::Pairs { .. } => {
-                let run = runs.next().expect("every pairs rule was queried");
-                let (found, rule_stats) = pairs::claims(context.catalog, &run);
-                claims.extend(found);
-                stats.insert(rule.name.to_string(), rule_stats);
-            }
-            Strategy::Align => {
-                let started = Instant::now();
-                let settled = claims
-                    .iter()
-                    .filter(|claim| claim.extent != Extent::Contained)
-                    .cloned()
-                    .collect();
-                let evidence = select::select(context, settled)?.evidence();
-                let before = claims.len();
-                let mut refined = align::refine(context, rule, evidence, &mut claims)?;
-                unavailable.append(&mut refined.unavailable);
-                alignment.insert(rule.name.to_string(), refined.alignment);
-                stats.insert(
-                    rule.name.to_string(),
-                    RuleStats {
-                        claims: claims.len().saturating_sub(before),
-                        seconds: started.elapsed().as_secs_f64(),
-                        ..RuleStats::default()
-                    },
-                );
-            }
-        }
-    }
-    let mut selection = select::select(context, claims)?;
-    selection.unavailable.append(&mut unavailable);
-    Ok((selection, stats, alignment))
-}
-
-pub async fn check_rules(
-    pool: &PgPool,
-    snapshot: &Snapshot,
-    ruleset: &RuleSet,
-    progress: impl Fn(Progress) + Send + Sync,
-) -> Result<RuleCheck> {
-    let mut conn = pool.acquire().await?;
-    let (catalog, runs) = find(&mut conn, snapshot, ruleset, None, None, &progress).await?;
-    Ok(RuleCheck {
-        items: catalog.rows.len(),
-        rules: runs
-            .iter()
-            .map(|run| (run.rule.name.to_string(), pairs::claims(&catalog, run).1))
-            .collect(),
-        examples: examples::check_examples(ruleset, &catalog, &runs),
-    })
-}
-
-pub async fn calibrate(
-    pool: &PgPool,
-    snapshot: &Snapshot,
-    ruleset: &RuleSet,
-    name: &str,
-) -> Result<Calibration> {
-    let rule = ruleset
-        .rules
-        .iter()
-        .find(|rule| rule.name.as_str() == name)
-        .with_context(|| format!("no rule named {name}"))?;
-    let model = rule
-        .score
-        .as_ref()
-        .with_context(|| format!("rule {name} is not scored"))?;
-    let mut conn = pool.acquire().await?;
-    let mut tx = snapshot_transaction(&mut conn).await?;
-    let catalog = Catalog::load(
-        &mut tx,
-        &namespaces(snapshot),
-        &classes(snapshot),
-        None,
-        &|_| {},
-    )
-    .await?;
-    engine::prepare(&mut tx, ruleset, &catalog).await?;
-    let rows = engine::fetch(&mut tx, rule, &catalog, false)
-        .await?
-        .into_iter()
-        .map(|(pair, features)| (pair, features.unwrap_or_default()))
-        .collect();
-    let scored = score::featurize(&mut tx, model, rows).await?;
-    tx.commit().await?;
-    Ok(calibrate::calibrate(
-        &rule.name, model, scored, snapshot, &catalog, ruleset,
-    ))
-}
-
-pub async fn evaluate(
-    pool: &PgPool,
-    snapshot: &Snapshot,
-    ruleset: &RuleSet,
-) -> Result<crate::Evaluation> {
-    let mut conn = pool.acquire().await?;
-    let mut tx = snapshot_transaction(&mut conn).await?;
-    let evaluation = crate::evaluate::evaluate(&mut tx, snapshot, &ruleset.audit).await?;
-    tx.commit().await?;
-    Ok(evaluation)
-}
-
-async fn lock_publication(pool: &PgPool) -> Result<(PgConnection, i32)> {
+async fn lock_publication(pool: &PgPool) -> Result<PgConnection> {
     let mut conn = pool.acquire().await?.detach();
-    let pid = sqlx::query_scalar("SELECT pg_backend_pid() WHERE pg_try_advisory_lock($1)")
+    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
         .bind(PUBLICATION_LOCK)
-        .fetch_optional(&mut conn)
-        .await?
-        .context("Discovery or another publisher is active")?;
-    Ok((conn, pid))
+        .fetch_one(&mut conn)
+        .await?;
+    ensure!(locked, "Discovery or another publisher is active");
+    Ok(conn)
 }
 
-fn namespaces(snapshot: &Snapshot) -> Vec<&str> {
-    snapshot
-        .manifest()
-        .namespaces
-        .keys()
-        .map(|namespace| namespace.as_str())
-        .filter(|namespace| trakkin_mappings_source::registry::definition(namespace).is_some())
-        .collect()
-}
-
-pub(crate) fn classes(snapshot: &Snapshot) -> Vec<String> {
-    snapshot
-        .manifest()
-        .classes
-        .iter()
-        .map(ToString::to_string)
-        .collect()
-}
-
-async fn find(
+/// Reads the sources and works out all mappings, unless a source changes in the meantime.
+pub(crate) async fn find(
+    pool: &PgPool,
     conn: &mut PgConnection,
-    snapshot: &Snapshot,
-    ruleset: &RuleSet,
-    identifiers: Option<&crate::identifiers::Checkpoint>,
-    sink: Option<Sink<'_>>,
-    progress: &(dyn Fn(Progress) + Sync),
-) -> Result<(Catalog, Vec<RuleRun>)> {
-    let mut tx = snapshot_transaction(conn).await?;
-    let sources = namespaces(snapshot);
-    let classes = classes(snapshot);
-    let work = if let Some(sink) = sink {
-        crate::workset::Workset::prepare(&mut tx, snapshot, &sources, &classes, ruleset, sink)
-            .await?
-    } else {
-        None
+    url: &str,
+    snapshot: &Arc<Snapshot>,
+    connections: NonZeroUsize,
+    cancel: CancellationToken,
+    progress: Notify,
+) -> Result<(Catalog, Discovery)> {
+    let cancelled = cancel.clone();
+    let step = move |step| {
+        ensure!(!cancelled.is_cancelled(), "Job cancelled");
+        progress(step);
+        Ok(())
     };
-    let catalog = Catalog::load(&mut tx, &sources, &classes, work, progress).await?;
-    let cached = match identifiers {
-        Some(checkpoint) => checkpoint.valid(&mut tx, &catalog).await?,
-        None => false,
+    let classes = &snapshot.manifest().classes;
+    let classes = classes.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *conn)
+        .await?;
+    let loading = async {
+        let mut tx = conn
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .await?;
+        let catalog = Catalog::load(&mut tx, &classes, &step).await?;
+        tx.commit().await?;
+        Ok::<_, anyhow::Error>(catalog)
     };
-    let runs = engine::run_rules(&mut tx, ruleset, &catalog, cached, progress).await?;
-    tx.commit().await?;
-    Ok((catalog, runs))
+    let Some(catalog) = cancel.run_until_cancelled(loading).await else {
+        sqlx::query("SELECT pg_cancel_backend($1)")
+            .bind(pid)
+            .execute(pool)
+            .await?;
+        bail!("Job cancelled");
+    };
+    let catalog = catalog?;
+    let (url, snapshot) = (url.to_owned(), snapshot.clone());
+    let found = blocking(move || {
+        let discovery = discover(&url, connections, &catalog, &snapshot, &step)?;
+        Ok::<_, anyhow::Error>((catalog, discovery))
+    })
+    .await??;
+    ensure_current(conn, &found.0).await?;
+    Ok(found)
 }
 
-async fn snapshot_transaction(conn: &mut PgConnection) -> Result<Transaction<'_, Postgres>> {
-    Ok(conn
-        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        .await?)
+async fn ensure_current(conn: &mut PgConnection, catalog: &Catalog) -> Result<()> {
+    ensure!(
+        catalog::revisions(conn).await? == catalog.revisions,
+        "A source changed during discovery. Run it again."
+    );
+    Ok(())
 }

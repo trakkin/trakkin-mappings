@@ -1,7 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use sqlx::PgPool;
@@ -10,7 +7,7 @@ use trakkin_fixtures::{Universe, corpus};
 use trakkin_mappings_changelog::Changelog;
 use trakkin_mappings_cli::worker::Progress;
 use trakkin_mappings_corpus::Corpus;
-use trakkin_mappings_discovery::{self as discovery, RuleSet, Sink};
+use trakkin_mappings_discovery::{self as discovery, Changes, Sink};
 use trakkin_mappings_index::{Index, Projection};
 use trakkin_mappings_maintenance::Job;
 use trakkin_mappings_source::{
@@ -128,18 +125,10 @@ impl Catalog {
             progress.set("Empty corpus");
             return Ok(());
         }
-        let path = Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../runners/video/discovery"
-        ));
-        let mut rules = RuleSet::load(path)?;
-        rules.as_of = "2026-01-01".parse()?;
         let options = discovery::Options {
-            job: progress.discovery_job(),
             approval: None,
-            resolutions: Default::default(),
-            rules: Arc::new(rules),
             connections: OBSERVATION_CONNECTIONS,
+            job: progress.discovery_job(),
         };
         let tracker = progress.clone();
         let report = discovery::run(
@@ -149,19 +138,21 @@ impl Catalog {
             Sink::Propose,
             &options,
             move |step| {
-                tracker.discovery(&step);
+                tracker.set(step.to_string());
             },
         )
         .await?;
         find_partly_mapped(pool, &self.url, OBSERVATION_CONNECTIONS).await?;
+        let Changes {
+            added,
+            changed,
+            removed,
+            ..
+        } = report.changes;
         progress.set(format!(
-            "Proposed edits: {} additions, {} replacements, {} withdrawals",
-            report.add, report.replace, report.withdraw
+            "Proposed edits: {added} added, {changed} changed, {removed} removed"
         ));
-        eprintln!(
-            "{} indexed, {} records, {} additions, incremental: {}",
-            status.assertion_count, report.items, report.add, report.incremental
-        );
+        eprintln!("{} indexed, {added} added", status.assertion_count);
         Ok(())
     }
 }

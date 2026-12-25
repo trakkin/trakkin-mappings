@@ -4,21 +4,18 @@ use anyhow::Result;
 use serde::Serialize;
 use sqlx::{Connection, FromRow, PgConnection, PgPool, types::Json};
 
-use crate::{Accepted, Report, RuleSet, Sink, semantics::DISCOVERY_REVISION};
+use crate::{Report, Sink, Size};
 
 #[derive(Debug, Serialize, FromRow)]
 pub struct RunSummary {
     pub id: String,
     pub sink: String,
-    pub ruleset: String,
     pub started_at: String,
     pub finished_at: Option<String>,
     pub commit: Option<String>,
-    pub add: Option<i64>,
-    pub replace: Option<i64>,
-    pub withdraw: Option<i64>,
-    pub blocked: Option<i64>,
-    pub challenged: Option<i64>,
+    pub added: Option<i64>,
+    pub changed: Option<i64>,
+    pub removed: Option<i64>,
 }
 
 pub async fn history(pool: &PgPool, limit: u32) -> Result<Vec<RunSummary>> {
@@ -26,15 +23,12 @@ pub async fn history(pool: &PgPool, limit: u32) -> Result<Vec<RunSummary>> {
         "SELECT
              id,
              sink,
-             ruleset,
              started_at::text AS started_at,
              finished_at::text AS finished_at,
              report ->> 'commit' AS commit,
-             (report ->> 'add')::bigint AS add,
-             (report ->> 'replace')::bigint AS replace,
-             (report ->> 'withdraw')::bigint AS withdraw,
-             (report ->> 'blocked')::bigint AS blocked,
-             (report ->> 'challenged')::bigint AS challenged
+             (report ->> 'added')::bigint AS added,
+             (report ->> 'changed')::bigint AS changed,
+             (report ->> 'removed')::bigint AS removed
          FROM discovery.run
          ORDER BY started_at DESC
          LIMIT $1",
@@ -44,9 +38,10 @@ pub async fn history(pool: &PgPool, limit: u32) -> Result<Vec<RunSummary>> {
     .await?)
 }
 
-pub(crate) async fn previous(conn: &mut PgConnection) -> Result<BTreeMap<String, Accepted>> {
-    let accepted: Option<Json<BTreeMap<String, Accepted>>> = sqlx::query_scalar(
-        "SELECT report -> 'accepted' AS accepted
+/// How large the sources were when mappings were last published.
+pub(crate) async fn previous(conn: &mut PgConnection) -> Result<BTreeMap<String, Size>> {
+    let sources: Option<Json<BTreeMap<String, Size>>> = sqlx::query_scalar(
+        "SELECT report -> 'sources' AS sources
          FROM discovery.run
          WHERE
              finished_at IS NOT NULL AND sink = 'commit'
@@ -56,31 +51,16 @@ pub(crate) async fn previous(conn: &mut PgConnection) -> Result<BTreeMap<String,
     )
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(accepted.map(|accepted| accepted.0).unwrap_or_default())
+    Ok(sources.map(|sources| sources.0).unwrap_or_default())
 }
 
-pub(crate) async fn begin(
-    conn: &mut PgConnection,
-    sink: Sink<'_>,
-    ruleset: &RuleSet,
-) -> Result<String> {
-    let digest = ruleset.digest();
-    sqlx::query(
-        "INSERT INTO discovery.ruleset (digest, files) VALUES ($1, $2)
-         ON CONFLICT (digest) DO NOTHING",
-    )
-    .bind(digest.to_string())
-    .bind(Json(&ruleset.files))
-    .execute(&mut *conn)
-    .await?;
+pub(crate) async fn begin(conn: &mut PgConnection, sink: Sink<'_>) -> Result<String> {
     Ok(sqlx::query_scalar(
-        "INSERT INTO discovery.run (id, sink, ruleset, discovery_revision)
-         VALUES (gen_random_uuid()::text, $1, $2, $3)
+        "INSERT INTO discovery.run (id, sink)
+         VALUES (gen_random_uuid()::text, $1)
          RETURNING id",
     )
     .bind(sink.name())
-    .bind(digest.to_string())
-    .bind(DISCOVERY_REVISION)
     .fetch_one(&mut *conn)
     .await?)
 }

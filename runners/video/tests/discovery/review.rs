@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use trakkin_mappings_corpus::testing::Repository;
-use trakkin_mappings_discovery::proposals::{Queue, Store};
+use trakkin_mappings_discovery::proposals::{Proposal, Queue, Store};
 use trakkin_mappings_source::{
-    storage::PostgresStore,
-    testing::{Database, publish},
+    storage::{PostgresStore, catalog::Catalog, filters::Filters, search::Search},
+    testing::{Database, filter_query, publish},
 };
 
 use super::{SHARD, initialize_collection, publish_catalogs, server::ReviewServer, suggestions};
@@ -97,7 +97,7 @@ fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
         let previous = web.page("/suggestions", &[]).await;
         assert_ne!(previous["pairs"], json!([]));
         let mut lock = pool.begin().await.unwrap();
-        sqlx::query("LOCK TABLE discovery.identifier_pair IN ACCESS EXCLUSIVE MODE")
+        sqlx::query("LOCK TABLE ingestion.item_link IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *lock)
             .await
             .unwrap();
@@ -110,7 +110,7 @@ fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
             sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(
                      SELECT 1 FROM pg_locks
-                     WHERE relation = 'discovery.identifier_pair'::regclass AND NOT granted
+                     WHERE relation = 'ingestion.item_link'::regclass AND NOT granted
                  )",
             )
             .fetch_one(&pool)
@@ -131,6 +131,73 @@ fn cancelling_discovery_interrupts_matching_and_preserves_suggestions() {
         assert_eq!(current["pairs"], previous["pairs"]);
         let retry = web.manage_job(run).await.json::<Value>().await.unwrap();
         web.wait_for_job(&retry["id"], "succeeded").await;
+    });
+}
+
+#[test]
+fn suggestions_can_be_filtered_and_opened_by_visitors() {
+    with_suggestions(false, async |web, _| {
+        web.check_login().await;
+        web.check_filters().await;
+        let page = web.page("/suggestions", &[]).await;
+        let first = &page["pairs"][0]["proposals"][0];
+        web.open(first.as_str().unwrap()).await;
+    });
+}
+
+#[test]
+fn suggestions_are_listed_page_by_page_and_found_by_facts_of_their_entries() {
+    with_suggestions(false, async |_, pool| {
+        let revision: String = sqlx::query_scalar("SELECT base FROM discovery.queue")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let store = Store::new(pool.clone());
+        let ids = |proposals: &[Proposal]| {
+            let ids = proposals.iter().map(|proposal| proposal.id.clone());
+            ids.collect::<Vec<_>>()
+        };
+        let all = suggestions(&store, &revision, &Queue::default()).await;
+        let mut paged = Vec::new();
+        let mut start = Some(0);
+        while let Some(at) = start {
+            let page = store.pairs(&revision, &Queue::default(), at, 1).await;
+            let page = page.unwrap().unwrap();
+            assert_eq!(page.pairs.len(), 1);
+            let pairs = page.pairs.into_iter();
+            paged.extend(pairs.flat_map(|pair| ids(&pair.proposals)));
+            start = page.next;
+        }
+        assert_eq!(paged, ids(&all));
+
+        let mut fields = trakkin_mappings_discovery::proposals::fields(false);
+        let observed = Catalog::new(pool).observed_fields().await.unwrap();
+        fields.extend(observed.metadata);
+        let filters = filter_query(
+            "all",
+            &[
+                ("tier", "eq", &["commit"]),
+                ("confidence", "ge", &["50"]),
+                ("co.anilist.episode_duration_minutes", "bt", &["23", "25"]),
+                ("co.anilist.status", "ni", &["CANCELLED"]),
+            ],
+        );
+        let queue = Queue {
+            search: Search {
+                term: "First Run",
+                filters: Filters::parse(&filters, &fields).unwrap(),
+                ..Search::default()
+            },
+            ..Queue::default()
+        };
+        let found = suggestions(&store, &revision, &queue).await;
+        assert!(!found.is_empty() && found.len() < all.len());
+        let media = "co.anilist://media/1";
+        assert!(
+            found
+                .iter()
+                .all(|p| p.root.as_str() == media || p.counterpart.as_str() == media)
+        );
     });
 }
 

@@ -92,7 +92,7 @@ function selected(job: Job) {
 
 function blocked(job: Job) {
   if (job === "corpus" && !jobs?.corpus) return "Configure a repository to index this corpus.";
-  if (job === "discovery" && !jobs?.discovery) return "Requires an indexed corpus and trusted rules.";
+  if (job === "discovery" && !jobs?.discovery) return "Index a corpus first.";
   if (job !== "corpus" && !jobs?.sources.length) return "No sources are installed.";
 }
 

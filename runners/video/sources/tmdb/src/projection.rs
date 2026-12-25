@@ -213,14 +213,12 @@ impl Projection for NativeProjection {
                 let mut hydrated = BTreeMap::new();
                 let summaries: &[Value] = if obs.kind == Some("tv") {
                     let summaries = p["seasons"].as_array().context("no saved seasons")?;
-                    reader.ensure_structure_ready(Tmdb::NAMESPACE, &record.key, None)?;
                     let keys = entries(&p["seasons"])
                         .filter_map(|s| s["id"].as_u64())
                         .map(|id| format!("season:{id}"))
                         .collect::<Vec<_>>();
                     for batch in keys.chunks(128) {
                         let keys = batch.iter().map(String::as_str).collect::<Vec<_>>();
-                        reader.ensure_roots_ready(Tmdb::NAMESPACE, &keys)?;
                         for detail in reader.get_many(Tmdb::NAMESPACE, &keys)? {
                             if !detail.deleted
                                 && detail.metadata["parent"].as_str() == Some(record.key.as_str())

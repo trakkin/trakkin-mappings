@@ -17,7 +17,6 @@ use crate::{
 #[derive(Clone, Copy)]
 pub struct Maintenance {
     pub corpus: bool,
-    pub discovery: bool,
     pub auto_publish: bool,
 }
 
@@ -79,7 +78,7 @@ pub(crate) async fn jobs(
     Ok(Json(Jobs {
         sources: registered().iter().map(|source| source.namespace).collect(),
         corpus: config.corpus || indexed,
-        discovery: config.discovery && indexed,
+        discovery: indexed && !registered().is_empty(),
         auto_publish: config.auto_publish,
         overview: Queue::new(app.pool.clone())
             .overview(query.page, query.job)
@@ -116,9 +115,6 @@ pub(crate) async fn manage(
             }
             if job != Job::Corpus && registered().is_empty() {
                 return Err(WebError::bad("No catalog sources are installed."));
-            }
-            if job == Job::Discovery && !config.discovery {
-                return Err(WebError::bad("Configure trusted discovery rules first."));
             }
             if (job == Job::Discovery || (job == Job::Corpus && !config.corpus))
                 && app.indexed().await?.is_none()

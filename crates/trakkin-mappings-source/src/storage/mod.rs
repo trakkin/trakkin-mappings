@@ -36,9 +36,6 @@ use crate::Content;
 
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
-#[derive(Debug)]
-pub struct PendingAcquisition(String);
-
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Entry {
     pub revision: i64,
@@ -100,18 +97,6 @@ pub struct Changes {
     pub through: i64,
     pub complete: bool,
 }
-
-impl std::fmt::Display for PendingAcquisition {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Structural observation is incomplete while acquisition is pending for {}",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for PendingAcquisition {}
 
 impl Entry {
     pub fn matches(&self, content: &Content) -> bool {
