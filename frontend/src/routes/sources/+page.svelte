@@ -61,7 +61,7 @@ const entries = $derived(sources.reduce((total, source) => total + source.entrie
           {#if mappings === null}
             This server hasn't indexed the mapping repository yet.
           {:else}
-            A mapping can link multiple sources. It counts once in the total.
+            The total counts each mapping once, even when it links several sources.
           {/if}
         </p>
       </section>

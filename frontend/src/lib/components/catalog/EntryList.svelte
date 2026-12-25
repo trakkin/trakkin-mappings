@@ -26,7 +26,7 @@ const columns = $derived({
       banner
       tone="warning"
     >
-      This server hasn't indexed the mapping repository yet, so no entry shows its mappings.
+      Mappings will appear once this server has indexed the repository.
     </Notice>
   {/if}
   <PagedList

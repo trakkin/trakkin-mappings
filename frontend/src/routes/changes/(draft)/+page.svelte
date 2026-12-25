@@ -104,7 +104,7 @@ async function discard(key: string | undefined, next: string) {
     <EmptyState
       class="h-full"
       title="Your draft is empty"
-      description="Mappings you add, change or remove are collected here until you submit them."
+      description="Your changes stay here until you submit them."
       icon={FilePenLine}
     >
       {#snippet actions()}

@@ -1,3 +1,4 @@
+import { splitReference, entryItself } from "@trakkin/mapping-editor/reference";
 import { joined } from "@trakkin/svelte/format";
 import type { Entry, EntryDetails, Part, PartConnection, Place, View } from "#/lib/api/generated/client.ts";
 import { formatDate } from "#/lib/format.ts";
@@ -17,10 +18,8 @@ export type Line = Pick<Link, "to" | "via" | "mappings" | "title"> & { here: str
 
 export type Group = { source: string; lines: Line[]; covered?: Covered };
 
-const itself = "The entry itself";
-
 export function sourceOf(reference: string) {
-  return reference.slice(0, reference.indexOf("://"));
+  return splitReference(reference).namespace;
 }
 
 export function entryName({ title, reference }: Entry) {
@@ -83,7 +82,7 @@ export function leavesWithin(node: Node, above: string[] = []): { node: Node; ab
   );
 }
 
-/** Follows labels joined by slashes, which can contain slashes themselves. */
+// Labels can contain slashes, so splitting the path would lose part of a label.
 export function follow(node: Node, path: string): Node[] {
   const next = node.children.find(({ label }) => path === label || path.startsWith(`${label}/`));
   return next ? [next, ...follow(next, path.slice(next.label.length + 1))] : [];
@@ -151,7 +150,7 @@ export function entryGroups({ connections }: EntryDetails, root: Node): Group[] 
 }
 
 export function written(places: Place[]) {
-  if (!places.length) return itself;
+  if (!places.length) return entryItself;
   return Array.from(
     Map.groupBy(places, ({ within, unit }) => JSON.stringify([within, unit])),
     (group) => {
@@ -172,7 +171,6 @@ function range(first: string, last: string) {
   return first === last ? first : `${first}\u2013${last}`;
 }
 
-/** Groups the positions that nothing at a source is connected to by the parts around them. */
 export function leftOver(root: Node, source: string) {
   const open = leavesWithin(root).filter(({ node }) => node.regular && !node.links.has(source));
   return Array.from(
@@ -211,7 +209,6 @@ function span(run: Node[]) {
   return first.named ? first.label : [first.unit, range(first.value, last.value)].filter(Boolean).join(" ");
 }
 
-/** Writes parts as one side of a mapping statement. */
 export function select(reference: string, view: View | undefined, nodes: Node[]) {
   const root = quoted(reference, /^[^\s,()[\]{}<>!#"@]+$/);
   const groups = Map.groupBy(nodes.flatMap(selectable), ({ target, path }) =>

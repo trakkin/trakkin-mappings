@@ -110,7 +110,7 @@ async function dismiss(version: string, next: string) {
   >
     {#if rows.length}
       <PairTable
-        label="Mapped, with parts left over on both sides"
+        label="Unmapped parts on both sides"
         {rows}
         {selected}
       />
