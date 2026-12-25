@@ -416,9 +416,9 @@ async fn replace(
     for rows in staged.chunks(4096) {
         sqlx::query(
             "INSERT INTO next_proposals (
-                 base, run, id, meaning, root, counterpart, root_source,
-                 counterpart_source, root_digest, counterpart_digest, statement, rule,
-                 priority, tier, confidence, scope_hashes, dependencies, version
+                 base, run, id, meaning, root, counterpart, root_digest,
+                 counterpart_digest, statement, rule, priority, tier, confidence,
+                 scope_hashes, dependencies, version
              )
              SELECT
                  $1 AS base,
@@ -427,8 +427,6 @@ async fn replace(
                  row.meaning,
                  row.root,
                  row.counterpart,
-                 split_part(row.root, '://', 1) AS root_source,
-                 split_part(row.counterpart, '://', 1) AS counterpart_source,
                  row.root_digest,
                  row.counterpart_digest,
                  row.statement,

@@ -33,8 +33,6 @@ CREATE TABLE discovery.proposal (
     meaning TEXT NOT NULL,
     root TEXT NOT NULL,
     counterpart TEXT NOT NULL,
-    root_source TEXT NOT NULL,
-    counterpart_source TEXT NOT NULL,
     root_digest TEXT NOT NULL,
     counterpart_digest TEXT NOT NULL,
     statement TEXT NOT NULL,
@@ -48,10 +46,6 @@ CREATE TABLE discovery.proposal (
 
 CREATE INDEX proposal_root ON discovery.proposal (root, id);
 CREATE INDEX proposal_counterpart ON discovery.proposal (counterpart, id);
-CREATE INDEX proposal_root_source ON discovery.proposal (root_source, id);
-CREATE INDEX proposal_counterpart_source ON discovery.proposal (
-    counterpart_source, id
-);
 CREATE INDEX proposal_rule ON discovery.proposal (rule, id);
 CREATE INDEX proposal_tier ON discovery.proposal (tier, id);
 CREATE INDEX proposal_confidence ON discovery.proposal (confidence, id)
