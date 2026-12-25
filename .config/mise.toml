@@ -102,7 +102,7 @@ depends = [":format:config", "//...:format"]
 
 [tasks."format:config"]
 description = "Format configuration files"
-run = 'oxfmt "**/*.{toml,yaml,yml,json,jsonc,code-workspace,graphql}"'
+run = 'oxfmt "**/*.{toml,yaml,yml,json,jsonc,code-workspace,graphql,mdx}"'
 
 [tasks.generate]
 description = "Regenerate the frontend API client"

@@ -1,0 +1,6 @@
+{
+  "title": "Official Mappings",
+  "icon": "Waypoints",
+  "root": true,
+  "pages": ["index", "explore", "contributing", "repositories", "maintenance"]
+}

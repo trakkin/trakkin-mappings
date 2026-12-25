@@ -1,0 +1,23 @@
+name: Docs
+
+on:
+  deployment_status:
+  push:
+    branches: [main]
+    paths: [docs/**]
+
+permissions: {}
+
+jobs:
+  rebuild:
+    if: github.event_name == 'push' || github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Rebuild the documentation site
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
+        run: |
+          if [[ -n "$GH_TOKEN" ]]; then
+            gh workflow run docs.yaml --repo trakkin/trakkin
+          fi
