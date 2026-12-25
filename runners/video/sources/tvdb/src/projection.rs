@@ -56,7 +56,7 @@ impl Projection for NativeProjection {
                         obs.add_link(&title, "remoteIds");
                     }
                 }
-                Some("themoviedb" | "themoviedb.org" | "tmdb" | "the movie database") => {
+                Some("themoviedb.com") => {
                     let kind = if kind == "series" { "tv" } else { kind };
                     if let Some(id) = numeric_external(&remote["id"]) {
                         obs.add_link(&format!("org.themoviedb://{kind}/{id}"), "remoteIds");

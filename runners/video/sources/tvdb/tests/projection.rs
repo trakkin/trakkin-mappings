@@ -20,7 +20,7 @@ fn projects_wrapped_metadata_but_does_not_read_tombstone_payloads() {
                 "aliases": [{"name": "Other title"}, {"name": "Original title"}],
                 "status": {"name": "Ended"},
                 "firstAired": "2020-02-01",
-                "remoteIds": [{"sourceName": "IMDB", "id": "tt0000123"}, {"sourceName":"IMDB","id":"tt12"}],
+                "remoteIds": [{"sourceName": "IMDB", "id": "tt0000123"}, {"sourceName":"IMDB","id":"tt12"}, {"sourceName":"TheMovieDB.com","id":"31460"}],
             }
         }),
     );
@@ -48,10 +48,13 @@ fn projects_wrapped_metadata_but_does_not_read_tombstone_payloads() {
         present.image_url.as_deref(),
         Some("https://artworks.thetvdb.com/banners/series/4/poster.jpg")
     );
-    assert_eq!(present.links.len(), 1);
     assert_eq!(
-        present.links[0].reference.as_str(),
-        "com.imdb://title/tt0000123"
+        present
+            .links
+            .iter()
+            .map(|link| link.reference.as_str())
+            .collect::<Vec<_>>(),
+        ["com.imdb://title/tt0000123", "org.themoviedb://tv/31460"]
     );
     assert_eq!(
         selector(&native, "episode").unwrap().dimensions,

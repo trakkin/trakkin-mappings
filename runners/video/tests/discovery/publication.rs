@@ -119,7 +119,7 @@ fn publish_matching_seasons(url: &str) {
                 "series": {
                     "id": 1,
                     "seasonTypes": [{"id": 1, "type": "official"}],
-                    "remoteIds": [{"sourceName": "TMDB", "id": "2"}]
+                    "remoteIds": [{"sourceName": "TheMovieDB.com", "id": "2"}]
                 },
                 "episode_orders": {"official": tvdb},
                 "episode_order_complete": {"official": true}
