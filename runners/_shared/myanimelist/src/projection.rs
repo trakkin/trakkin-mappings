@@ -19,6 +19,10 @@ impl Projection for Media {
         obs.validate_id(id, payload["mal_id"].as_u64())?;
         obs.source_url = Some(format!("https://myanimelist.net/{kind}/{id}"));
         obs.status = payload["status"].as_str();
+        obs.listed = !matches!(
+            payload["catalogue_status"].as_str(),
+            Some("denied" | "deleted")
+        );
         let images = &payload["images"];
         obs.image_url = ["large_image_url", "image_url", "small_image_url"]
             .into_iter()

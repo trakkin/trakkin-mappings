@@ -71,6 +71,30 @@ fn anime_episodes_and_relationships() {
 }
 
 #[test]
+fn entries_myanimelist_withdrew_take_no_part_in_matching() {
+    install(&[source_myanimelist::ANIME]);
+    let reference = "net.myanimelist://anime/4".parse().unwrap();
+    for (status, matched) in [
+        ("active", true),
+        ("unapproved", true),
+        ("denied", false),
+        ("deleted", false),
+    ] {
+        let raw = record(
+            "anime:4",
+            json!({"mal_id":4,"title":"Title","catalogue_status":status}),
+        );
+        let projection = Observation::project(&reference, &raw).unwrap();
+        assert_eq!(projection.title_texts(), ["Title"]);
+        assert_eq!(
+            projection.item(&raw).unwrap().is_some(),
+            matched,
+            "{status}"
+        );
+    }
+}
+
+#[test]
 fn manga_counts_and_relationships() {
     install(&[source_myanimelist::MANGA]);
     let native = "net.myanimelist://manga/4".parse().unwrap();

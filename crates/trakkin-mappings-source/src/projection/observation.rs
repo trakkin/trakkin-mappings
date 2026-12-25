@@ -19,6 +19,9 @@ pub struct Observation<'a> {
     #[serde(skip)]
     pub metadata: &'a Value,
     pub state: State,
+    /// False once the source withdraws an entry. Its page stays, but it no longer takes part in matching.
+    #[serde(skip)]
+    pub listed: bool,
     pub kind: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub media_class: Option<MediaClass>,
@@ -103,6 +106,7 @@ impl<'a> Observation<'a> {
             hash: &record.hash,
             metadata: &record.metadata,
             state: State::Deleted,
+            listed: true,
             kind: None,
             media_class: None,
             targets: &[],

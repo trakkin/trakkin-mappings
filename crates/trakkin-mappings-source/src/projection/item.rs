@@ -68,6 +68,9 @@ impl Observation<'_> {
         let (Some(media_class), Some(kind)) = (self.media_class.clone(), self.kind) else {
             return Ok(None);
         };
+        if !self.listed {
+            return Ok(None);
+        }
         let projection = native_parts(self.reference)?.0.projection;
         let mut targets = BTreeMap::new();
         let mut shape = Shape::Single;
