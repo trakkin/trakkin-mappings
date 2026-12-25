@@ -626,7 +626,7 @@ mod tests {
         writer.finish().unwrap();
         index_native(url, source).unwrap();
         let mut client = ingestion_client(url).unwrap();
-        let missing = br#"{"reference":"example.left://item/1","revision":1,"state":"present"}"#;
+        let missing = br#"{"reference":"example.left://item/1","state":"present"}"#;
         client
             .execute(
                 "UPDATE ingestion.projections SET document=$2 WHERE source=$1",

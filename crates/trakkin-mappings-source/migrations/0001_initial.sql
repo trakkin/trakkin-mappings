@@ -269,8 +269,6 @@ CREATE INDEX projection_changes
 ON ingestion.projections (source, revision);
 CREATE INDEX invalid_projections ON ingestion.projections (source)
 WHERE state = 'invalid';
-CREATE INDEX untitled_projections ON ingestion.projections (projection_id)
-WHERE state = 'present' AND display_title IS NULL;
 CREATE INDEX projections_recent ON ingestion.projections (
     first_date DESC NULLS LAST, projection_id DESC
 ) WHERE state = 'present';

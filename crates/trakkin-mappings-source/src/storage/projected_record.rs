@@ -54,11 +54,7 @@ pub(super) fn materialize<'a>(
         .as_ref()
         .map(serde_json::to_value)
         .transpose()?
-        .unwrap_or_else(|| {
-            json!({
-                "reference": reference, "revision": record.revision, "state": State::Invalid,
-            })
-        });
+        .unwrap_or_else(|| json!({"reference": reference, "state": State::Invalid}));
     let display_title = titles.first().map(|title| (*title).to_owned());
     if let Some(title) = &display_title {
         document["display_title"] = json!(title);

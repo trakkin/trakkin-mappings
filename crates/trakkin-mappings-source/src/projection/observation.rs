@@ -45,7 +45,7 @@ pub struct Observation<'a> {
     pub fields: Map<String, Value>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Released {
     Observed {

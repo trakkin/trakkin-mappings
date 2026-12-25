@@ -10,9 +10,7 @@ use super::{
     search::{Search, SearchCursor, SearchPage},
 };
 use crate::{
-    projection::{
-        Link, Released, State, TargetDescriptor, domains, observation_key, public_https_url,
-    },
+    projection::{State, TargetDescriptor, domains, observation_key, public_https_url},
     registry::{definition, registered},
 };
 
@@ -30,9 +28,6 @@ pub struct Catalog {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NativeDocument {
     pub reference: NativeRef,
-    pub revision: i64,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub links: Vec<Link>,
     pub state: State,
     #[serde(default)]
     pub titles: Vec<String>,
@@ -42,23 +37,12 @@ pub struct NativeDocument {
     pub source_url: Option<String>,
     pub image_url: Option<String>,
     pub kind: Option<String>,
-    pub media_class: Option<String>,
     pub status: Option<String>,
     pub year: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<String, u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub released: Option<Released>,
-    #[serde(default)]
-    pub relations: Vec<NativeRelation>,
     #[serde(default)]
     pub targets: Vec<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct NativeRelation {
-    pub kind: String,
-    pub reference: NativeRef,
 }
 
 #[derive(Clone, Debug, Serialize)]

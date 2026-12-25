@@ -7,7 +7,7 @@ use super::catalog::NativeDocument;
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 // This dictionary is part of the stored document format.
-const DICTIONARY: &[u8] = br#"{"counts":{},"display_title":"","image_url":null,"kind":"","links":[{"field":"","reference":""}],"media_class":"","reference":"://","relations":[],"released":{},"revision":0,"source_url":"https://","state":"present","status":null,"targets":[],"titles":[""],"year":null}"#;
+const DICTIONARY: &[u8] = br#"{"counts":{},"display_title":"","image_url":null,"kind":"","reference":"://","source_url":"https://","state":"present","status":null,"targets":[],"titles":[""],"year":null}"#;
 
 pub(super) struct Encoder(Compressor<'static>);
 
@@ -26,7 +26,15 @@ impl Encoder {
         fields.retain(|name, value| {
             !matches!(
                 name.as_str(),
-                "hash" | "native_id" | "first_date" | "last_date"
+                "native_id"
+                    | "revision"
+                    | "hash"
+                    | "media_class"
+                    | "first_date"
+                    | "last_date"
+                    | "released"
+                    | "relations"
+                    | "links"
             ) && !value.is_null()
                 && !value.as_array().is_some_and(Vec::is_empty)
         });

@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn entries_keep_the_reference_separate_and_only_use_public_https_urls() {
         let mut doc: NativeDocument = serde_json::from_value(serde_json::json!({
-            "reference": "example.left://book/1", "revision": 1, "state": "present",
+            "reference": "example.left://book/1", "state": "present",
             "display_title": "The illustrated edition", "titles": ["Another name"],
             "image_url": "https://example.test/1.jpg"
         }))
