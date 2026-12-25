@@ -5,7 +5,7 @@ import { AlertDialog, Button } from "@trakkin/svelte";
 import { untrack } from "svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { editMapping, getComposer, type Composer, type SessionAccount } from "#/lib/api/generated/client.ts";
-import { composeSource } from "#/lib/components/compose/source.ts";
+import { composeSource, editorEntries } from "#/lib/components/compose/source.ts";
 import { closeComposer, composing, finishComposing } from "#/lib/state/compose.ts";
 
 type Props = { account: SessionAccount };
@@ -20,6 +20,7 @@ let pending = $state(false);
 let failure = $state("");
 let unavailable = $state("");
 const source = $derived(composer && composeSource(account.csrf, composer.context));
+const draft = $derived(composer && { ...composer.draft, entries: editorEntries(composer.draft.entries) });
 const title = $derived(composer?.context.draft || composer?.context.original ? "Edit mapping" : "New mapping");
 
 $effect(() => {
@@ -64,7 +65,7 @@ async function save(record: string | null) {
 }
 </script>
 
-{#if composer && source}
+{#if composer && source && draft}
   {const removable = $derived(!!composer.context.original)}
   <MappingEditor
     bind:open={
@@ -78,7 +79,7 @@ async function save(record: string | null) {
     {title}
     base={resolve("")}
     {source}
-    draft={composer.draft}
+    {draft}
     busy={pending}
     {failure}
   >

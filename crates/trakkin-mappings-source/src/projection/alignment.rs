@@ -9,12 +9,13 @@ use super::{
 };
 use crate::storage::ObservationReader;
 
-const PAGE_SIZE: usize = 40;
+const PAGE_SIZE: usize = 200;
 
 #[derive(Debug)]
 pub struct AlignmentPage {
     pub revision: i64,
     pub complete: bool,
+    pub dimensions: &'static [(&'static str, DimensionRole)],
     pub views: Vec<AlignmentView>,
     pub rows: Vec<AlignmentRow>,
     pub next: Option<String>,
@@ -164,6 +165,7 @@ pub fn page(
     Ok(AlignmentPage {
         revision,
         complete: structure.complete,
+        dimensions: descriptor.dimensions,
         views,
         rows,
         next,

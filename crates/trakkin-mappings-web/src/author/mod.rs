@@ -21,7 +21,11 @@ use trakkin_mappings_language::{
 };
 use trakkin_mappings_source::{
     projection::{alignment, domains},
-    storage::{filters::search_term, search::Search, with_observations},
+    storage::{
+        filters::{Filters, search_term},
+        search::Search,
+        with_observations,
+    },
 };
 
 use self::{
@@ -43,6 +47,7 @@ use crate::{
 #[into_params(parameter_in = Query)]
 pub struct PickerQuery {
     q: String,
+    source: Option<String>,
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -131,10 +136,14 @@ pub async fn picker(
             .filter_map(|entry| entry.document)
             .collect()
     } else {
+        let filters = Filters::default();
         let search = Search {
             term: search_term(&query.q).map_err(WebError::bad)?,
+            filters: match query.source {
+                Some(source) => filters.from_source(source),
+                None => filters,
+            },
             links: LINKS,
-            ..Search::default()
         };
         app.catalog.search(&search, None, 12).await?.entries
     };
@@ -170,10 +179,11 @@ pub async fn positions(
         ));
     }
     let url = app.database_url.clone();
+    let reference = query.reference.clone();
     let offset = cursor.map(|(_, offset)| offset.to_owned());
     let page = trakkin_mappings_source::registry::blocking(move || {
         with_observations(&url, |reader| {
-            alignment::page(reader, &query.reference, &query.target, offset.as_deref())
+            alignment::page(reader, &reference, &query.target, offset.as_deref())
         })
     })
     .await?
@@ -183,7 +193,7 @@ pub async fn positions(
             "The source listing changed. Reload the first page.",
         ));
     }
-    Ok(Json(MappingPositions::from(page)))
+    Ok(Json(MappingPositions::new(&query.reference, page)))
 }
 
 #[utoipa::path(

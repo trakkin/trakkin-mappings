@@ -4,13 +4,14 @@ use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{Coordinates, Digest, NativeRef, StatementForm};
 use trakkin_mappings_source::{
     projection::{
-        DimensionRole, UnitDetails,
+        DimensionRole,
         alignment::{AlignmentPage, AlignmentRow},
+        coordinate_label,
     },
     storage::catalog::NativeDocument,
 };
 
-use crate::{presentation, response::WebResult, state::App};
+use crate::{places::SEPARATOR, presentation::Entry, response::WebResult, state::App};
 
 #[derive(Default, Deserialize, Serialize, utoipa::ToSchema)]
 pub(crate) struct EditContext {
@@ -35,14 +36,7 @@ pub(crate) struct MappingDraft {
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct MappingEntry {
-    #[schema(value_type = String)]
-    reference: NativeRef,
-    title: String,
-    detail: String,
-    #[schema(required = true)]
-    image: Option<String>,
-    #[schema(required = true)]
-    link: Option<String>,
+    entry: Entry,
     parts: Vec<MappingPart>,
 }
 
@@ -80,12 +74,19 @@ pub(crate) struct MappingPosition {
     coordinates: Coordinates,
     #[schema(value_type = BTreeMap<String, String>)]
     context: Coordinates,
+    /// Names a position without coordinates.
     label: String,
-    detail: String,
+    within: String,
+    #[schema(required = true)]
+    title: Option<String>,
+    #[schema(required = true)]
+    date: Option<String>,
+    #[schema(required = true)]
+    minutes: Option<u64>,
 }
 
-impl From<AlignmentPage> for MappingPositions {
-    fn from(page: AlignmentPage) -> Self {
+impl MappingPositions {
+    pub fn new(reference: &NativeRef, page: AlignmentPage) -> Self {
         Self {
             views: page
                 .views
@@ -95,7 +96,11 @@ impl From<AlignmentPage> for MappingPositions {
                     cursor: format!("{}:{}", page.revision, view.offset),
                 })
                 .collect(),
-            rows: page.rows.into_iter().map(MappingPosition::from).collect(),
+            rows: page
+                .rows
+                .into_iter()
+                .map(|row| MappingPosition::new(reference, page.dimensions, row))
+                .collect(),
             next: page
                 .next
                 .map(|offset| format!("{}:{offset}", page.revision)),
@@ -104,44 +109,38 @@ impl From<AlignmentPage> for MappingPositions {
     }
 }
 
-impl From<AlignmentRow> for MappingPosition {
-    fn from(row: AlignmentRow) -> Self {
-        let label = row
-            .context
+impl MappingPosition {
+    fn new(
+        reference: &NativeRef,
+        dimensions: &[(&'static str, DimensionRole)],
+        row: AlignmentRow,
+    ) -> Self {
+        let within = dimensions
             .iter()
-            .chain(&row.coordinates)
-            .map(|(name, value)| format!("{name} {value}"))
+            .filter(|(_, role)| *role == DimensionRole::Segment)
+            .filter_map(|&(name, _)| Some((name, row.coordinates.get(name)?)))
+            .map(|(name, value)| coordinate_label(reference, name, value))
             .collect::<Vec<_>>()
-            .join(" \u{00b7} ");
-        let label = if label.is_empty() {
-            row.native_id
-                .or_else(|| row.reference.map(|reference| reference.to_string()))
-                .unwrap_or_else(|| "Observed member".into())
-        } else {
-            label
-        };
+            .join(SEPARATOR);
+        let details = row.detail.or(row.listing).unwrap_or_default();
         Self {
             coordinates: row.coordinates,
             context: row.context,
-            label,
-            detail: row
-                .detail
-                .or(row.listing)
-                .as_ref()
-                .map(describe)
+            label: row
+                .native_id
+                .or_else(|| row.reference.map(|reference| reference.to_string()))
                 .unwrap_or_default(),
+            within,
+            title: details.titles.into_iter().next(),
+            date: details.date,
+            minutes: details.duration_seconds.map(|seconds| seconds.div_ceil(60)),
         }
     }
 }
 
 pub(super) fn mapping_entry(doc: &NativeDocument) -> MappingEntry {
-    let entry = presentation::Entry::new(&doc.reference, Some(doc));
     MappingEntry {
-        detail: entry.metadata(),
-        reference: entry.reference,
-        title: entry.title,
-        image: entry.image,
-        link: entry.source_url,
+        entry: Entry::new(&doc.reference, Some(doc)),
         parts: doc
             .targets
             .iter()
@@ -181,68 +180,59 @@ pub(super) fn position_cursor(cursor: &str) -> Option<(i64, &str)> {
     Some((revision.parse().ok()?, offset))
 }
 
-fn describe(details: &UnitDetails) -> String {
-    let titles = (!details.titles.is_empty()).then(|| details.titles.join(" / "));
-    let duration = details
-        .duration_seconds
-        .map(|seconds| format!("{} min", seconds.div_ceil(60)));
-    titles
-        .into_iter()
-        .chain(details.date.clone())
-        .chain(duration)
-        .collect::<Vec<_>>()
-        .join(" \u{00b7} ")
-}
-
 #[cfg(test)]
 mod tests {
-    use trakkin_mappings_source::projection::alignment::AlignmentView;
+    use trakkin_mappings_source::projection::{UnitDetails, alignment::AlignmentView};
 
     use super::*;
 
     #[test]
-    fn mapping_entries_only_link_to_present_documents() {
-        let mut doc: NativeDocument = serde_json::from_value(serde_json::json!({
-            "reference": "example.left://item/1", "revision": 1, "state": "present",
-            "source_url": "https://example.test/item/1"
-        }))
-        .unwrap();
-        assert_eq!(mapping_entry(&doc).link, doc.source_url);
-        doc.state = trakkin_mappings_source::projection::State::Deleted;
-        assert!(mapping_entry(&doc).link.is_none());
-    }
-
-    #[test]
-    fn positions_carry_their_revision_and_readable_labels() {
-        let positions = MappingPositions::from(AlignmentPage {
+    fn positions_carry_their_revision_and_what_the_source_calls_them() {
+        let coordinates = |values: &[(&str, &str)]| {
+            let values = values.iter();
+            values
+                .map(|(name, value)| (name.parse().unwrap(), (*value).into()))
+                .collect::<Coordinates>()
+        };
+        let row = |native_id: Option<&str>, coordinates| AlignmentRow {
+            reference: None,
+            native_id: native_id.map(str::to_owned),
+            context: Coordinates::new(),
+            coordinates,
+            detail: Some(UnitDetails {
+                titles: vec!["Pilot".into()],
+                date: Some("2024-01-02".into()),
+                duration_seconds: Some(1_430),
+            }),
+            listing: None,
+        };
+        let page = AlignmentPage {
             revision: 7,
             complete: false,
+            dimensions: &[
+                ("season", DimensionRole::Segment),
+                ("episode", DimensionRole::Ordinal),
+            ],
             views: vec![AlignmentView {
                 context: Coordinates::new(),
                 offset: 80,
             }],
-            rows: vec![AlignmentRow {
-                reference: None,
-                native_id: Some("item-3".into()),
-                context: Coordinates::new(),
-                coordinates: Coordinates::new(),
-                detail: Some(UnitDetails {
-                    titles: vec!["Pilot".into()],
-                    date: Some("2024-01-02".into()),
-                    duration_seconds: Some(1_430),
-                }),
-                listing: None,
-            }],
+            rows: vec![
+                row(None, coordinates(&[("season", "1"), ("episode", "5")])),
+                row(Some("item-3"), Coordinates::new()),
+            ],
             next: Some("40".into()),
-        });
+        };
+        let reference = "example.right://item/2".parse().unwrap();
+        let positions = MappingPositions::new(&reference, page);
         assert_eq!(positions.views[0].cursor, "7:80");
         assert_eq!(positions.next.as_deref(), Some("7:40"));
         assert_eq!(position_cursor("7:40"), Some((7, "40")));
         assert_eq!(position_cursor("40"), None);
-        assert_eq!(positions.rows[0].label, "item-3");
-        assert_eq!(
-            positions.rows[0].detail,
-            "Pilot \u{00b7} 2024-01-02 \u{00b7} 24 min"
-        );
+        assert_eq!(positions.rows[0].within, "Season 1");
+        assert_eq!(positions.rows[0].title.as_deref(), Some("Pilot"));
+        assert_eq!(positions.rows[0].minutes, Some(24));
+        assert_eq!(positions.rows[1].label, "item-3");
+        assert!(positions.rows[1].within.is_empty());
     }
 }

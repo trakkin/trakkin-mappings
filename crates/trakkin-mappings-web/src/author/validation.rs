@@ -204,7 +204,7 @@ pub(super) async fn check_edit(
     let diagnostics = match evaluate(&record, &mut EvaluationBudget::default()) {
         Err(diagnostic) => {
             let location = record.locate(&diagnostic.span);
-            let message = if location.is_some() {
+            let message = if form.is_some() || location.is_some() {
                 diagnostic.message
             } else {
                 diagnostic.to_string()

@@ -109,14 +109,6 @@ impl Entry {
                 .and_then(|entry| entry.document.as_ref()),
         )
     }
-
-    pub fn metadata(&self) -> String {
-        [self.kind.as_str(), self.year.as_str()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" \u{00b7} ")
-    }
 }
 
 impl Pair {

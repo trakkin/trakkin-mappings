@@ -13,7 +13,7 @@ fn episode_orders_have_independent_pages_starting_with_the_preferred_order() {
     let db = Database::start();
     let url = db.url.as_str();
     let mut writer = PostgresStore::connect(url, "com.thetvdb", &["series"]).unwrap();
-    let episodes = (1..=41)
+    let episodes = (1..=201)
         .map(|n| json!({"id": n, "seasonNumber": 1, "number": n}))
         .collect::<Vec<_>>();
     let series = json!({
@@ -37,11 +37,11 @@ fn episode_orders_have_independent_pages_starting_with_the_preferred_order() {
 
         let cursor = first.views[1].offset.to_string();
         let dvd = alignment::page(reader, &root, &target, Some(&cursor))?;
-        assert_eq!(dvd.rows.len(), 40);
+        assert_eq!(dvd.rows.len(), 200);
         assert!(dvd.rows.iter().all(|row| row.context["order"] == "dvd"));
         let tail = alignment::page(reader, &root, &target, dvd.next.as_deref())?;
         assert_eq!(tail.rows.len(), 1);
-        assert_eq!(tail.rows[0].coordinates["episode"], "41");
+        assert_eq!(tail.rows[0].coordinates["episode"], "201");
         assert!(tail.next.is_none());
         Ok(())
     })

@@ -270,12 +270,8 @@ export interface MappingPart {
 }
 
 export interface MappingEntry {
-  detail: string;
-  image: string | null;
-  link: string | null;
+  entry: Entry;
   parts: MappingPart[];
-  reference: string;
-  title: string;
 }
 
 /**
@@ -682,8 +678,11 @@ export type MappingPositionCoordinates = { [key: string]: string };
 export interface MappingPosition {
   context: MappingPositionContext;
   coordinates: MappingPositionCoordinates;
-  detail: string;
+  date: string | null;
   label: string;
+  minutes: number | null;
+  title: string | null;
+  within: string;
 }
 
 export type MappingPositionViewContext = { [key: string]: string };
@@ -931,6 +930,7 @@ export type ListPartlyMappedParams = {
 
 export type PickEntriesParams = {
   q: string;
+  source?: string;
 };
 
 export type GetSubmissionParams = {

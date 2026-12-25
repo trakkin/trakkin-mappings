@@ -54,7 +54,7 @@ test("selected parts become one side of a new mapping", async ({ page }) => {
     await page.getByRole("checkbox", { name: `Select ${name}`, exact: true }).click();
   await expect(page.getByText("2 selected")).toBeVisible();
   await page.getByRole("link", { name: "New mapping" }).last().click();
-  const left = page.getByRole("dialog", { name: "New mapping" }).getByRole("region", { name: "Left side" });
-  await expect(left).toContainText("Harbor Lights");
-  await expect(left.getByRole("button", { name: "episode 9\u201310, order official, season 3" })).toBeVisible();
+  const editor = page.getByRole("dialog", { name: "New mapping" });
+  await expect(editor.getByRole("region", { name: "Left side" })).toContainText("Harbor Lights");
+  await expect(editor.getByRole("button", { pressed: true })).toHaveText(["9", "10"]);
 });
