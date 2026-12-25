@@ -240,14 +240,14 @@ fn long_show_pages_fit_the_web_read_budget() {
     )
     .unwrap();
     store.begin().unwrap();
-    let count = |season| if season == 1 { 205 } else { 10 };
+    let count = |season| if season == 1 { 1005 } else { 10 };
     let seasons: Vec<_> = (1..=60)
         .map(|season| json!({"id":season,"season_number":season,"episode_count":count(season)}))
         .collect();
     let mut fixtures = vec![("tv:1".into(), json!({"id":1,"seasons":seasons}), json!({}))];
     for season in 1..=60 {
         let episodes: Vec<_> = (1..=count(season)).map(|episode| json!({
-            "id":season * 1000 + episode,"season_number":season,"episode_number":episode,"name":format!("Episode {episode}")
+            "id":season * 10000 + episode,"season_number":season,"episode_number":episode,"name":format!("Episode {episode}")
         })).collect();
         fixtures.push((
             format!("season:{season}"),
@@ -266,27 +266,27 @@ fn long_show_pages_fit_the_web_read_budget() {
     let target = "episode".parse().unwrap();
     let first =
         with_observations(url, |reader| alignment::page(reader, &root, &target, None)).unwrap();
-    assert_eq!(first.rows.len(), 200);
+    assert_eq!(first.rows.len(), 1000);
     assert_eq!(
         first.rows[0].reference.as_ref().unwrap().as_str(),
-        "org.themoviedb://episode/1001"
+        "org.themoviedb://episode/10001"
     );
     assert_eq!(
-        first.rows[199].reference.as_ref().unwrap().as_str(),
-        "org.themoviedb://episode/1200"
+        first.rows[999].reference.as_ref().unwrap().as_str(),
+        "org.themoviedb://episode/11000"
     );
     let second = with_observations(url, |reader| {
         alignment::page(reader, &root, &target, first.next.as_deref())
     })
     .unwrap();
-    assert_eq!(second.rows.len(), 200);
+    assert_eq!(second.rows.len(), 595);
     assert_eq!(
         second.rows[0].reference.as_ref().unwrap().as_str(),
-        "org.themoviedb://episode/1201"
+        "org.themoviedb://episode/11001"
     );
     assert_eq!(
         second.rows[0].listing.as_ref().unwrap().titles,
-        ["Episode 201"]
+        ["Episode 1001"]
     );
     assert_eq!(first.revision, second.revision);
 }

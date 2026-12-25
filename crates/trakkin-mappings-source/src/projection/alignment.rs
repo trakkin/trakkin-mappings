@@ -9,7 +9,7 @@ use super::{
 };
 use crate::storage::ObservationReader;
 
-const PAGE_SIZE: usize = 200;
+const PAGE_SIZE: usize = 1000;
 
 #[derive(Debug)]
 pub struct AlignmentPage {
