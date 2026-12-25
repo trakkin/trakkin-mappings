@@ -126,6 +126,27 @@ fn mappings_follow_the_sources_and_stay_when_nothing_changes() {
 }
 
 #[test]
+fn a_preview_shows_what_the_next_run_does() {
+    trakkin_mappings_source::registry::install(RUNNER.sources);
+    let database = Database::start();
+    let url = database.url.as_str();
+    let fixture = Repository::init();
+    initialize_collection(&fixture);
+    publish_season(url, 1..=12, 1..=12);
+    commit(url, &fixture, &[]);
+    let cli = RUNNER.cli(url);
+    let corpus = fixture.root().to_str().unwrap();
+    cli(&["corpus", "index", "--corpus", corpus]);
+
+    publish_season(url, 0..=11, 1..=12);
+    let judged = format!("{}/discovery/audit.toml", RUNNER.directory);
+    let preview = cli(&["discovery", "preview", "--audit", &judged]);
+    assert!(preview["added"].as_u64() > Some(0), "{preview}");
+    let (next, _) = commit(url, &fixture, &[]);
+    assert_eq!(preview["patch_digest"], json!(next.patch_digest));
+}
+
+#[test]
 fn contributions_stay_and_everything_else_fits_around_them() {
     trakkin_mappings_source::registry::install(RUNNER.sources);
     let database = Database::start();

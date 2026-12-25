@@ -76,4 +76,10 @@ fn discovery_maps_works_volumes_and_chapters() {
     let rerun = commit();
     assert_eq!(rerun["kept"], 3, "{rerun}");
     assert!(rerun["commit"].is_null());
+
+    cli(&["corpus", "index", "--corpus", directory]);
+    let judged = format!("{}/discovery/audit.toml", RUNNER.directory);
+    let preview = cli(&["discovery", "preview", "--audit", &judged]);
+    assert_eq!(preview["kept"], 3, "{preview}");
+    assert_eq!(preview["sample"]["found"].as_array().unwrap().len(), 3);
 }

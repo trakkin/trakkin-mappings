@@ -1,6 +1,7 @@
 use std::{
-    mem,
+    fs, mem,
     num::NonZeroUsize,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -10,7 +11,9 @@ use clap::{Args, Subcommand};
 use indicatif::{ProgressBar, ProgressStyle};
 use sqlx::PgPool;
 use trakkin_mappings_corpus::{Snapshot, cache_directory};
-use trakkin_mappings_discovery::{Options, Progress, Report, Sink, history, run, verify};
+use trakkin_mappings_discovery::{
+    Audit, Options, Progress, Report, Sink, history, preview, run, verify,
+};
 use trakkin_mappings_index::Index;
 use trakkin_mappings_language::Digest;
 use trakkin_mappings_maintenance::Job;
@@ -55,6 +58,24 @@ enum Action {
     },
     #[command(about = "Check indexed mappings against the current catalogs without saving changes")]
     Verify,
+    #[command(
+        about = "Show what a run would change and how it does against judged mappings, without saving"
+    )]
+    Preview {
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "TOML file with mappings that people judged"
+        )]
+        audit: Option<PathBuf>,
+        #[arg(
+            long,
+            default_value_t = 20,
+            value_name = "COUNT",
+            help = "Number of random mappings to show for review"
+        )]
+        sample: usize,
+    },
     #[command(about = "Show proposal versions and the runs that introduced and retired them")]
     ProposalHistory {
         id: Digest,
@@ -84,6 +105,26 @@ impl Command {
             Action::Verify => {
                 let snapshot = runtime.block_on(async { indexed(&connect(&url).await?).await })?;
                 write_json(&verify(&url, &snapshot, self.connections)?)
+            }
+            Action::Preview { audit, sample } => {
+                let audit = audit.map(fs::read_to_string).transpose()?;
+                let audit = Audit::parse(&audit.unwrap_or_default())?;
+                let preview = runtime.block_on(async {
+                    let pool = connect(&url).await?;
+                    let snapshot = indexed(&pool).await?;
+                    let progress = Reporter::start();
+                    preview(
+                        &pool,
+                        &url,
+                        snapshot,
+                        &audit,
+                        sample,
+                        self.connections,
+                        progress,
+                    )
+                    .await
+                })?;
+                write_json(&preview)
             }
             Action::ProposalHistory { id, limit } => write_json(&runtime.block_on(async {
                 let pool = PgPool::connect(&url).await?;
