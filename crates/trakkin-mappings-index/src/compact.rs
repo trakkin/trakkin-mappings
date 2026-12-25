@@ -101,11 +101,11 @@ impl Index {
         } else {
             self.publish_compact(corpus, &revision).await?;
         }
-        let retired = self.retire().await?;
         let status = self.status().await?.ok_or(Error::Unbound)?;
         if status.visible != before {
             self.count_coverage().await?;
         }
+        let retired = self.retire().await?;
         Ok((status, retired))
     }
 
