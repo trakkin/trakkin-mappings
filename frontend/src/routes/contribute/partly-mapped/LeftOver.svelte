@@ -1,8 +1,9 @@
 <script lang="ts">
 import { Panel } from "@trakkin/svelte";
+import { joined } from "@trakkin/svelte/format";
 import { leftOver, sourceOf, type Node } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
-import { formatDate, joined } from "#/lib/format.ts";
+import { formatDate } from "#/lib/format.ts";
 import { mayCompose } from "#/lib/state/compose.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 

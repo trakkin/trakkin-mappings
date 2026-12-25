@@ -1,4 +1,5 @@
 import type { MappingEditorSource, MappingEntry, MappingPosition } from "@trakkin/mapping-editor";
+import { joined } from "@trakkin/svelte/format";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import {
   editMapping,
@@ -9,7 +10,7 @@ import {
   type MappingPosition as Position,
 } from "#/lib/api/generated/client.ts";
 import { sourceOf } from "#/lib/components/catalog/outline.ts";
-import { formatDate, joined } from "#/lib/format.ts";
+import { formatDate } from "#/lib/format.ts";
 import { sourceIcon, sourceItems, sourceName } from "#/lib/state/sources.ts";
 
 async function request<T>(response: Promise<T>) {

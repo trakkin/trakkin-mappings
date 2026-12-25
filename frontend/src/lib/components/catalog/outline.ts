@@ -1,5 +1,6 @@
+import { joined } from "@trakkin/svelte/format";
 import type { Entry, EntryDetails, Part, PartConnection, Place, View } from "#/lib/api/generated/client.ts";
-import { formatDate, joined } from "#/lib/format.ts";
+import { formatDate } from "#/lib/format.ts";
 
 type Link = Omit<PartConnection, "first" | "count">;
 

@@ -1,8 +1,8 @@
 <script lang="ts">
 import Play from "@lucide/svelte/icons/play";
 import { Button, Chip, Panel } from "@trakkin/svelte";
+import { formatTimestamp } from "@trakkin/svelte/format";
 import type { Timing } from "#/lib/api/generated/client.ts";
-import { formatTime } from "#/lib/format.ts";
 import { jobTypes } from "#/routes/admin/jobs.ts";
 
 type Props = {
@@ -48,8 +48,8 @@ const { label, description, icon: Icon } = $derived(jobTypes[timing.job]);
       {blocked}
     {:else}
       {#if source}<p class="text-text-secondary">{source}</p>{/if}
-      <p>{timing.last_success ? `Last success ${formatTime(timing.last_success)}` : "No successful runs"}</p>
-      {#if timing.next_run}<p>Next run {formatTime(timing.next_run)}</p>{/if}
+      <p>{timing.last_success ? `Last success ${formatTimestamp(timing.last_success)}` : "No successful runs"}</p>
+      {#if timing.next_run}<p>Next run {formatTimestamp(timing.next_run)}</p>{/if}
     {/if}
   </div>
   <Button

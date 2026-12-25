@@ -12,6 +12,7 @@ import Plus from "@lucide/svelte/icons/plus";
 import Settings from "@lucide/svelte/icons/settings";
 import icon from "@trakkin/brand/alternate/icon.svg";
 import { Button, IconButton, WorkspaceShell } from "@trakkin/svelte";
+import { joined } from "@trakkin/svelte/format";
 import type { Snippet } from "svelte";
 import type { Session } from "#/lib/api/generated/client.ts";
 import { signInHref } from "#/lib/components/account/sign-in.ts";
@@ -106,7 +107,7 @@ afterNavigate(({ from, shallow, to, type }) => {
 
 <WorkspaceShell
   brand={{ icon, name: "Trakkin", section: "Mappings", href: root, detail: session.runner, loading: !!navigating.to }}
-  formatTitle={(title) => [session.runner, title, "Trakkin Mappings"].filter(Boolean).join(" \u00b7 ")}
+  formatTitle={(title) => joined(session.runner, title, "Trakkin Mappings")}
   {navigation}
   {current}
   onnavigate={(href) => void goto(href)}

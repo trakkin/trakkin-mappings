@@ -36,13 +36,13 @@ export type CatalogRow = {
 import FileIcon from "@lucide/svelte/icons/file";
 import FolderOpen from "@lucide/svelte/icons/folder-open";
 import { Checkbox, IconButton } from "@trakkin/svelte";
+import { joined } from "@trakkin/svelte/format";
 import type { Snippet } from "svelte";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
 import { entryName } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
 import ListHeader from "#/lib/components/layout/ListHeader.svelte";
 import ListRow from "#/lib/components/layout/ListRow.svelte";
-import { joined } from "#/lib/format.ts";
 import { withItem } from "#/lib/state/selection.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 

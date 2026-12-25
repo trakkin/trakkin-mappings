@@ -3,11 +3,11 @@ import { page } from "$app/state";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import GitPullRequest from "@lucide/svelte/icons/git-pull-request";
 import { Chip, EmptyState } from "@trakkin/svelte";
+import { countLabel, formatTimestamp } from "@trakkin/svelte/format";
 import type { Submission } from "#/lib/api/generated/client.ts";
 import ListHeader from "#/lib/components/layout/ListHeader.svelte";
 import ListRow from "#/lib/components/layout/ListRow.svelte";
 import PagedList from "#/lib/components/layout/PagedList.svelte";
-import { countLabel, formatTime } from "#/lib/format.ts";
 import { withParams } from "#/lib/state/location.ts";
 import { submissionStatus, submissionTitle, type OpenedSubmission } from "#/routes/changes/submission.ts";
 import SubmissionInspector from "#/routes/changes/SubmissionInspector.svelte";
@@ -94,7 +94,7 @@ const index = $derived(rows.findIndex(({ submission }) => submission.id === open
             role="cell"
             class="text-text-secondary tabular-nums @max-xl:hidden"
           >
-            {formatTime(submission.submitted_at)}
+            {formatTimestamp(submission.submitted_at)}
           </span>
           <span
             role="cell"

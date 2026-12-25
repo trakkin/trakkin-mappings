@@ -2,8 +2,8 @@
 import { resolve } from "$app/paths";
 import History from "@lucide/svelte/icons/history";
 import { Button, Chip, Dialog, MetadataGrid, Pagination, SectionHeading, Select, Table } from "@trakkin/svelte";
+import { formatTimestamp } from "@trakkin/svelte/format";
 import type { Job, Run } from "#/lib/api/generated/client.ts";
-import { formatTime } from "#/lib/format.ts";
 import { jobTitle, jobTypeItems, origins, statuses } from "#/routes/admin/jobs.ts";
 
 type Props = {
@@ -84,7 +84,7 @@ let open = $state(false);
               {label}
             </Chip>
           </td>
-          <td class="text-text-muted @max-2xl:hidden">{run.finished_at && formatTime(run.finished_at)}</td>
+          <td class="text-text-muted @max-2xl:hidden">{run.finished_at && formatTimestamp(run.finished_at)}</td>
           <td class="truncate text-text-secondary @max-2xl:hidden">{run.progress ?? "\u2014"}</td>
         </tr>
       {/each}
@@ -118,9 +118,9 @@ let open = $state(false);
         <MetadataGrid
           items={[
             ["Status", statuses[status].label],
-            ["Queued", formatTime(queued_at)],
-            ["Started", started_at ? formatTime(started_at) : "\u2014"],
-            ["Finished", finished_at ? formatTime(finished_at) : "\u2014"],
+            ["Queued", formatTimestamp(queued_at)],
+            ["Started", started_at ? formatTimestamp(started_at) : "\u2014"],
+            ["Finished", finished_at ? formatTimestamp(finished_at) : "\u2014"],
           ]}
         />
         {#if progress}<pre class="code-block text-label">{progress}</pre>{/if}

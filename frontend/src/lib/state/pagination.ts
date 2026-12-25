@@ -1,6 +1,6 @@
 import type { ReadonlyURL } from "$app/state";
+import { countLabel } from "@trakkin/svelte/format";
 import { preference } from "@trakkin/svelte/preferences";
-import { countLabel } from "#/lib/format.ts";
 
 type Table = keyof typeof rows;
 

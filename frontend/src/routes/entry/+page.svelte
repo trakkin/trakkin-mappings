@@ -16,6 +16,7 @@ import {
   Select,
   Trail,
 } from "@trakkin/svelte";
+import { joined } from "@trakkin/svelte/format";
 import CatalogTable, { type CatalogRow } from "#/lib/components/catalog/CatalogTable.svelte";
 import EntryInspector from "#/lib/components/catalog/EntryInspector.svelte";
 import {
@@ -32,7 +33,6 @@ import {
 import PagedList from "#/lib/components/layout/PagedList.svelte";
 import SelectionBar from "#/lib/components/layout/SelectionBar.svelte";
 import MappingInspector from "#/lib/components/mappings/MappingInspector.svelte";
-import { joined } from "#/lib/format.ts";
 import { composeLink, mayCompose } from "#/lib/state/compose.ts";
 import { latestSearch } from "#/lib/state/explore.ts";
 import { withParams } from "#/lib/state/location.ts";

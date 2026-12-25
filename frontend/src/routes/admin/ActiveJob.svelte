@@ -1,7 +1,7 @@
 <script lang="ts">
 import { AlertDialog, Button, Chip, Panel, Spinner } from "@trakkin/svelte";
+import { formatTimestamp } from "@trakkin/svelte/format";
 import type { Run } from "#/lib/api/generated/client.ts";
-import { formatTime } from "#/lib/format.ts";
 import { jobTitle, origins, statuses } from "#/routes/admin/jobs.ts";
 
 type Props = { run: Run; pending: boolean; oncancel: () => Promise<void> };
@@ -30,7 +30,7 @@ let confirming = $state(false);
     <div class="min-w-0 grow">
       <h3 class="font-semibold wrap-anywhere">{jobTitle(run)}</h3>
       <p class="text-meta text-text-muted">
-        #{run.id} &middot; {origins[run.origin]} &middot; {formatTime(run.started_at ?? run.queued_at)}
+        #{run.id} &middot; {origins[run.origin]} &middot; {formatTimestamp(run.started_at ?? run.queued_at)}
       </p>
     </div>
     {#if cancellable}

@@ -1,6 +1,6 @@
+import { joined } from "@trakkin/svelte/format";
 import type { Entry, MappedEntry, Pair } from "#/lib/api/generated/client.ts";
 import { written } from "#/lib/components/catalog/outline.ts";
-import { joined } from "#/lib/format.ts";
 
 export type Side = { entry: Entry; detail?: string };
 

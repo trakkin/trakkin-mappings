@@ -6,6 +6,7 @@ import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
 import Pencil from "@lucide/svelte/icons/pencil";
 import { AlertDialog, Button, Chip, Notice, Panel, SectionHeading } from "@trakkin/svelte";
+import { formatTimestamp } from "@trakkin/svelte/format";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import {
   manageSubmission,
@@ -19,7 +20,6 @@ import ChangedRecords from "#/lib/components/mappings/ChangedRecords.svelte";
 import { describe } from "#/lib/components/mappings/pair.ts";
 import PairRow from "#/lib/components/mappings/PairRow.svelte";
 import Positions from "#/lib/components/mappings/Positions.svelte";
-import { formatTime } from "#/lib/format.ts";
 import { isActive, submissionStatus, submissionTitle } from "#/routes/changes/submission.ts";
 
 type Props = {
@@ -128,7 +128,7 @@ async function manage(action: SubmissionAction) {
   <div class="flex items-center gap-3">
     <Chip tone={shown.tone}>{shown.label}</Chip>
     <p class="min-w-0 text-label wrap-anywhere text-text-secondary">
-      Submitted by {login} to {repository} on {formatTime(submitted_at)}
+      Submitted by {login} to {repository} on {formatTimestamp(submitted_at)}
     </p>
   </div>
   <section class="space-y-2">

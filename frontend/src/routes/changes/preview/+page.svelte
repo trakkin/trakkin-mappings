@@ -14,10 +14,10 @@ import {
   Notice,
   PageToolbar,
 } from "@trakkin/svelte";
+import { countLabel } from "@trakkin/svelte/format";
 import { preference } from "@trakkin/svelte/preferences";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { submitDraft } from "#/lib/api/generated/client.ts";
-import { countLabel } from "#/lib/format.ts";
 import Patch from "#/routes/changes/preview/Patch.svelte";
 import type { PageProps as Props } from "./$types";
 

@@ -4,9 +4,9 @@ import { resolve } from "$app/paths";
 import { navigating } from "$app/state";
 import Users from "@lucide/svelte/icons/users";
 import { Pagination, SectionHeading, Table, TextInput } from "@trakkin/svelte";
+import { formatTimestamp } from "@trakkin/svelte/format";
 import type { Listed } from "#/lib/api/generated/client.ts";
 import Avatar from "#/lib/components/account/Avatar.svelte";
-import { formatTime } from "#/lib/format.ts";
 
 type Props = { accounts: Listed[]; hasNext: boolean; pageIndex: number; search: string };
 
@@ -98,8 +98,8 @@ function show(pageIndex: number, searching = false) {
           {#if role !== account.role}<span class="text-text-muted">({account.role} on GitHub)</span>{/if}
         </td>
         <td class="tabular-nums">{account.sessions}</td>
-        <td class="text-text-muted">{formatTime(account.signed_in_at)}</td>
-        <td class="text-text-muted">{formatTime(account.role_checked_at)}</td>
+        <td class="text-text-muted">{formatTimestamp(account.signed_in_at)}</td>
+        <td class="text-text-muted">{formatTimestamp(account.role_checked_at)}</td>
       </tr>
     {:else}
       <tr>

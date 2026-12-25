@@ -2,11 +2,11 @@
 import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
 import FileIcon from "@lucide/svelte/icons/file";
 import { CopyButton } from "@trakkin/svelte";
+import { joined } from "@trakkin/svelte/format";
 import type { Entry } from "#/lib/api/generated/client.ts";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
 import { entryName, sourceOf } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
-import { joined } from "#/lib/format.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
 type Part = { number: string; name: string; about: string; within: string };

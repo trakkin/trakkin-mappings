@@ -1,12 +1,12 @@
 <script lang="ts">
 import { page } from "$app/state";
+import { joined } from "@trakkin/svelte/format";
 import type { EntryDetails } from "#/lib/api/generated/client.ts";
 import Connections from "#/lib/components/catalog/Connections.svelte";
 import EntryActions from "#/lib/components/catalog/EntryActions.svelte";
 import EntryHeader from "#/lib/components/catalog/EntryHeader.svelte";
 import { groupLines, leaves, period, select, type Node } from "#/lib/components/catalog/outline.ts";
 import Inspector from "#/lib/components/layout/Inspector.svelte";
-import { joined } from "#/lib/format.ts";
 import { mayCompose } from "#/lib/state/compose.ts";
 import { withParams } from "#/lib/state/location.ts";
 

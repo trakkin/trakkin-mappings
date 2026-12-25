@@ -1,7 +1,8 @@
 <script lang="ts">
+import { joined } from "@trakkin/svelte/format";
 import type { Aligned, Position } from "#/lib/api/generated/client.ts";
 import { written } from "#/lib/components/catalog/outline.ts";
-import { formatDate, joined } from "#/lib/format.ts";
+import { formatDate } from "#/lib/format.ts";
 
 type Props = { positions: Aligned[] };
 
