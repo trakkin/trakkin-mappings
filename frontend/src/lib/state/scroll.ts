@@ -1,15 +1,15 @@
 import type { NavigationTarget } from "$app/navigation";
 import type { RouteId } from "$app/types";
 import { preference } from "@trakkin/svelte/preferences";
+import { searchParams } from "#/lib/state/pagination.ts";
 
-const search = ["q", "filter", "source", "unmapped", "cursor"];
 // The parameters that choose what a list shows. Others only open something beside it.
-export const lists: Partial<Record<RouteId, string[]>> = {
-  "/(explore)": search,
+export const lists: Partial<Record<RouteId, readonly string[]>> = {
+  "/(explore)": searchParams,
   "/entry": ["reference", "view", "path", "flat", "page"],
-  "/contribute/(suggestions)": search,
-  "/contribute/partly-mapped": search,
-  "/contribute/not-mapped": search,
+  "/contribute/(suggestions)": searchParams,
+  "/contribute/partly-mapped": searchParams,
+  "/contribute/not-mapped": searchParams,
   "/changes/(draft)": ["page"],
   "/changes/preview": ["file"],
   "/changes/submitted": ["cursor"],

@@ -14,6 +14,7 @@ import PagedList from "#/lib/components/layout/PagedList.svelte";
 import PairHeader from "#/lib/components/mappings/PairHeader.svelte";
 import PairTable from "#/lib/components/mappings/PairTable.svelte";
 import Search from "#/lib/components/search/Search.svelte";
+import { joined } from "#/lib/format.ts";
 import { mayCompose, openComposer } from "#/lib/state/compose.ts";
 import { withParams } from "#/lib/state/location.ts";
 import LeftOver from "#/routes/contribute/partly-mapped/LeftOver.svelte";
@@ -56,7 +57,7 @@ $effect(() => {
 });
 
 function describe({ entry, count, total, places }: PartlyMappedEntry) {
-  return [{ entry, detail: `${count} of ${total} left \u00b7 ${written(places)}` }];
+  return [{ entry, detail: joined(`${count} of ${total} left`, written(places)) }];
 }
 
 function write({ entry, views, view }: EntryDetails, nodes: Node[]) {

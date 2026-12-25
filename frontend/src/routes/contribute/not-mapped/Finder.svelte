@@ -6,8 +6,10 @@ import { untrack } from "svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { listEntries, type CatalogEntry, type Entry } from "#/lib/api/generated/client.ts";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
-import { sourceOf } from "#/lib/components/catalog/outline.ts";
+import { entryName, sourceOf } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
+import { sideDetail } from "#/lib/components/mappings/pair.ts";
+import { filterBy } from "#/lib/components/search/filters.ts";
 import { composeLink } from "#/lib/state/compose.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
@@ -24,9 +26,7 @@ $effect(() => {
   const query = {
     q: term.trim(),
     limit: 6,
-    ...(target
-      ? { source: target }
-      : { filter: JSON.stringify({ match: "all", filters: [{ field: "source", op: "ne", values: [own] }] }) }),
+    ...(target ? { source: target } : { filter: filterBy("source", "ne", own) }),
   };
   failure = "";
   if (!query.q) {
@@ -84,7 +84,7 @@ $effect(() => {
   {:else}
     <ul class="-mx-2">
       {#each found as other (other.reference)}
-        {const name = $derived(other.title || other.reference)}
+        {const name = $derived(entryName(other))}
         <li class="flex h-13 items-center gap-3 rounded-control px-2 hover:bg-white/4">
           <Artwork entry={other} />
           <span class="min-w-0 flex-1">
@@ -99,7 +99,7 @@ $effect(() => {
                 source={sourceOf(other.reference)}
                 size="sm"
               />
-              {[other.kind, other.year].filter(Boolean).join(" \u00b7 ")}
+              {sideDetail({ entry: other })}
             </span>
           </span>
           <Button

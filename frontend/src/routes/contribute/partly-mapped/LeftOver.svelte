@@ -2,7 +2,7 @@
 import { Panel } from "@trakkin/svelte";
 import { leftOver, sourceOf, type Node } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
-import { formatDate } from "#/lib/format.ts";
+import { formatDate, joined } from "#/lib/format.ts";
 import { mayCompose } from "#/lib/state/compose.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
@@ -72,8 +72,8 @@ function toggle(side: number, node: Node, range: boolean) {
           <button
             type="button"
             aria-pressed={on}
-            aria-label={[within, node.label, name].filter(Boolean).join(" \u00b7 ")}
-            title={[name, name !== date && date].filter(Boolean).join(" \u00b7 ")}
+            aria-label={joined(within, node.label, name)}
+            title={joined(name, name !== date && date)}
             disabled={!mayCompose()}
             class={[
               "flex h-8 w-full items-center gap-2.5 px-3 text-left enabled:cursor-pointer",

@@ -17,12 +17,14 @@ const entry = (reference: string) => ({ reference, title: reference }) as Entry;
 const place = (first: string, last: string | null, within = "", unit = ""): Place => ({ within, unit, first, last });
 
 function part(dimension: string, value: string, parent: number | null = null, more: Partial<Part> = {}): Part {
-  const label = `${dimension.charAt(0).toUpperCase()}${dimension.slice(1)} ${value}`;
+  const kind = dimension.charAt(0).toUpperCase() + dimension.slice(1);
   return {
     dimension,
+    kind,
     value,
     parent,
-    label,
+    label: `${kind} ${value}`,
+    named: false,
     unit: "",
     target: dimension,
     regular: true,
@@ -33,7 +35,7 @@ function part(dimension: string, value: string, parent: number | null = null, mo
 }
 
 function connect(first: number, count: number, to: string, places: Place[], more: Partial<PartConnection> = {}) {
-  return { first, count, to, places, via: null, mappings: [`${to} ${first}`], title: null, date: null, ...more };
+  return { first, count, to, places, via: null, mappings: [`${to} ${first}`], title: null, ...more };
 }
 
 function details(parts: Part[], part_connections: PartConnection[], connections: EntryDetails["connections"] = []) {
@@ -50,7 +52,7 @@ const show = details(
     part("season", "2", null, season),
     part("episode", "1", 4),
     part("episode", "2", 4),
-    part("season", "0", null, { ...season, label: "Specials" }),
+    part("season", "0", null, { ...season, label: "Specials", named: true }),
     part("episode", "1", 7, { title: "Recap", regular: false }),
   ],
   [
@@ -121,7 +123,7 @@ test("parts at uneven depths keep their own names", () => {
       part("chapter", "1", 1, { unit: "Chapter" }),
       part("chapter", "2", 1, { unit: "Chapter" }),
       part("chapter", "3", 0, { unit: "Chapter" }),
-      part("note", "end", null, { unit: "Note", label: "Afterword" }),
+      part("note", "end", null, { unit: "Note", label: "Afterword", named: true }),
     ],
     [connect(3, 3, "right://1", [place("1", "3")])],
   );

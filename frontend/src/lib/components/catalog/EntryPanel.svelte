@@ -7,20 +7,19 @@ import Connections from "#/lib/components/catalog/Connections.svelte";
 import EntryHeader from "#/lib/components/catalog/EntryHeader.svelte";
 import { entryGroups, outline } from "#/lib/components/catalog/outline.ts";
 
-type Props = { details: EntryDetails; href: (to: string) => string; children?: Snippet };
+type Props = { details: EntryDetails; children?: Snippet };
 
-let { details, href, children }: Props = $props();
+let { details, children }: Props = $props();
 </script>
 
 <EntryHeader
   entry={details.entry}
   status={details.status}
 />
-{#if details.state !== "Present"}<Chip tone="warning">{details.state}</Chip>{/if}
+{#if details.problem}<Chip tone="warning">{details.problem}</Chip>{/if}
 <Connections
   groups={entryGroups(details, outline(details))}
   entries={details.entries}
-  {href}
 />
 {@render children?.()}
 {#if details.metadata.length}

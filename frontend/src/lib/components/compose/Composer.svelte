@@ -113,13 +113,5 @@ async function save(record: string | null) {
     }
   }
 >
-  <AlertDialog.Content>
-    {#snippet header()}
-      <AlertDialog.Title class="text-heading font-semibold">Mapping unavailable</AlertDialog.Title>
-    {/snippet}
-    <AlertDialog.Description class="text-label text-text-secondary">{unavailable}</AlertDialog.Description>
-    {#snippet footer()}
-      <AlertDialog.Cancel>Close</AlertDialog.Cancel>
-    {/snippet}
-  </AlertDialog.Content>
+  <AlertDialog.Message title="Mapping unavailable">{unavailable}</AlertDialog.Message>
 </AlertDialog.Root>

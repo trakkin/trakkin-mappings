@@ -1,10 +1,11 @@
 import type { Entry, MappedEntry, Pair } from "#/lib/api/generated/client.ts";
 import { written } from "#/lib/components/catalog/outline.ts";
+import { joined } from "#/lib/format.ts";
 
 export type Side = { entry: Entry; detail?: string };
 
 export function sideDetail({ entry, detail }: Side) {
-  return detail || [entry.kind, entry.year].filter(Boolean).join(" \u00b7 ");
+  return detail || joined(entry.kind, entry.year);
 }
 
 /** Writes the positions on both sides, unless the mapping has none at all. */

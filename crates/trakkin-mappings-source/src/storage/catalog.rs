@@ -64,20 +64,14 @@ pub struct NativeRelation {
 #[derive(Clone, Debug, Serialize)]
 pub struct NativeEntry {
     pub reference: NativeRef,
-    pub state: &'static str,
     pub document: Option<NativeDocument>,
+    /// Why the source's current data can't be shown.
+    pub problem: Option<&'static str>,
     #[serde(skip)]
     pub metadata: Vec<(String, String)>,
 }
 
 impl NativeDocument {
-    pub fn title(&self) -> &str {
-        self.display_title
-            .as_deref()
-            .or_else(|| self.titles.first().map(String::as_str))
-            .unwrap_or_else(|| self.reference.opaque())
-    }
-
     pub fn type_label(&self) -> Option<&'static str> {
         let source = definition(self.reference.namespace())?;
         Some(source.projection.type_label(self.kind.as_deref()?))
@@ -148,7 +142,7 @@ impl Catalog {
         let mut names = Vec::new();
         for &reference in references {
             let key = observation_key(reference).ok();
-            let state = if key.is_some() {
+            let problem = if key.is_some() {
                 "Source unavailable"
             } else if domains(reference.namespace()).is_some() {
                 "Unsupported native ID"
@@ -162,8 +156,8 @@ impl Catalog {
                 reference.clone(),
                 NativeEntry {
                     reference: reference.clone(),
-                    state,
                     document: None,
+                    problem: Some(problem),
                     metadata: Vec::new(),
                 },
             );
@@ -208,27 +202,27 @@ impl Catalog {
                 let position = (row.try_get::<i64, _>("ordinality")? - 1) as usize;
                 let reference = references[position];
                 let entry = entries.get_mut(reference).expect("initialized reference");
-                entry.state = match row.try_get::<Option<bool>, _>("deleted")? {
-                    None if keys[position].is_none() => entry.state,
-                    None => "Unacquired",
-                    Some(true) => "Deleted upstream",
+                entry.problem = match row.try_get::<Option<bool>, _>("deleted")? {
+                    None if keys[position].is_none() => entry.problem,
+                    None => Some("Unacquired"),
+                    Some(true) => Some("Deleted upstream"),
                     Some(false) => match row.try_get::<Option<&[u8]>, _>("document")? {
                         Some(bytes) => {
                             let document = decoder.decode(bytes)?;
-                            let state = if document.state == State::Present {
+                            let problem = if document.state == State::Present {
                                 let fields: Option<sqlx::types::Json<BTreeMap<String, String>>> =
                                     row.try_get("fields")?;
                                 if let Some(fields) = fields {
                                     entry.metadata = fields.0.into_iter().collect();
                                 }
-                                "Present"
+                                None
                             } else {
-                                "Invalid source observation"
+                                Some("Invalid source observation")
                             };
                             entry.document = Some(document);
-                            state
+                            problem
                         }
-                        None => "Awaiting metadata projection",
+                        None => Some("Awaiting metadata projection"),
                     },
                 };
             }

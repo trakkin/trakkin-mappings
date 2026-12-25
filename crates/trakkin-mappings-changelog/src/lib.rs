@@ -25,11 +25,17 @@ pub enum Change {
     Removed,
 }
 
+#[derive(Serialize, ToSchema)]
+#[schema(as = Changelog)]
 pub struct Page {
     pub days: Vec<Day>,
+    #[schema(required = true, value_type = Option<String>, format = Date)]
     pub later: Option<NaiveDate>,
+    #[schema(required = true, value_type = Option<String>, format = Date)]
     pub earlier: Option<NaiveDate>,
+    #[schema(required = true, value_type = Option<String>, format = Date)]
     pub first: Option<NaiveDate>,
+    #[schema(required = true, value_type = Option<String>, format = Date)]
     pub last: Option<NaiveDate>,
 }
 

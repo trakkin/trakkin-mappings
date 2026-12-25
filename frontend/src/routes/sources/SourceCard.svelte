@@ -5,6 +5,7 @@ import Database from "@lucide/svelte/icons/database";
 import ExternalLink from "@lucide/svelte/icons/external-link";
 import { MediaArtwork, Panel } from "@trakkin/svelte";
 import type { SourceSummary } from "#/lib/api/generated/client.ts";
+import { filterBy } from "#/lib/components/search/filters.ts";
 
 type Props = { source: SourceSummary; indexed: boolean };
 
@@ -14,7 +15,7 @@ const name = $derived(source.attribution?.name ?? source.namespace);
 const entries = $derived({ source: source.namespace });
 const mapped = $derived({
   ...entries,
-  filter: JSON.stringify({ match: "all", filters: [{ field: "mapped", op: "nn", values: [] }] }),
+  filter: filterBy("mapped", "nn"),
 });
 </script>
 

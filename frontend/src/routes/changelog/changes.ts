@@ -1,8 +1,10 @@
 import type { Change, ChangedMapping, Day } from "#/lib/api/generated/client.ts";
 
-export type View = { change: Change | "entries"; sources?: string; offset: number };
+export type MappingsView = { change: Change; sources?: string; offset: number };
 
-export type Request = View & { change: Change; limit: number };
+export type View = MappingsView | { change: "entries"; offset: number };
+
+export type Request = MappingsView & { limit: number };
 
 export type Loaded = { request: Request; mappings: ChangedMapping[]; failure?: string };
 

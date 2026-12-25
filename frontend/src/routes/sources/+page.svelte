@@ -4,6 +4,7 @@ import Database from "@lucide/svelte/icons/database";
 import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
 import Layers from "@lucide/svelte/icons/layers";
 import { Chip, EmptyState, PageFrame, SectionHeading } from "@trakkin/svelte";
+import { countLabel } from "#/lib/format.ts";
 import Coverage from "#/routes/sources/Coverage.svelte";
 import SourceCard from "#/routes/sources/SourceCard.svelte";
 import type { PageProps as Props } from "./$types";
@@ -35,8 +36,7 @@ const entries = $derived(sources.reduce((total, source) => total + source.entrie
               class="text-text-muted"
               aria-hidden="true"
             />
-            {entries.toLocaleString()}
-            {entries === 1 ? "entry" : "entries"}
+            {countLabel(entries, "entry", "entries")}
           </a>
           {#if mappings !== null}
             <span class="inline-flex items-center gap-1.5">
@@ -45,8 +45,7 @@ const entries = $derived(sources.reduce((total, source) => total + source.entrie
                 class="text-text-muted"
                 aria-hidden="true"
               />
-              {mappings.toLocaleString()}
-              {mappings === 1 ? "mapping" : "mappings"}
+              {countLabel(mappings, "mapping")}
             </span>
           {/if}
         </div>

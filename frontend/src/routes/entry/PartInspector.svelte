@@ -1,14 +1,13 @@
 <script lang="ts">
 import { page } from "$app/state";
-import FolderOpen from "@lucide/svelte/icons/folder-open";
-import Plus from "@lucide/svelte/icons/plus";
-import { Button } from "@trakkin/svelte";
 import type { EntryDetails } from "#/lib/api/generated/client.ts";
 import Connections from "#/lib/components/catalog/Connections.svelte";
+import EntryActions from "#/lib/components/catalog/EntryActions.svelte";
 import EntryHeader from "#/lib/components/catalog/EntryHeader.svelte";
-import { groupLines, kindOf, leaves, period, select, type Node } from "#/lib/components/catalog/outline.ts";
+import { groupLines, leaves, period, select, type Node } from "#/lib/components/catalog/outline.ts";
 import Inspector from "#/lib/components/layout/Inspector.svelte";
-import { composeLink, mayCompose } from "#/lib/state/compose.ts";
+import { joined } from "#/lib/format.ts";
+import { mayCompose } from "#/lib/state/compose.ts";
 import { withParams } from "#/lib/state/location.ts";
 
 type Props = {
@@ -36,27 +35,14 @@ const open = $derived(
 </script>
 
 {#snippet actions()}
-  {#if open}
-    <Button
-      icon={FolderOpen}
-      href={open}
-    >
-      Open
-    </Button>
-  {/if}
-  {#if compose}
-    <Button
-      {...composeLink(compose)}
-      icon={Plus}
-      variant="primary"
-    >
-      New mapping
-    </Button>
-  {/if}
+  <EntryActions
+    {open}
+    {compose}
+  />
 {/snippet}
 
 <Inspector
-  title={kindOf(part)}
+  title={part.kind}
   {back}
   {rows}
   {index}
@@ -69,14 +55,11 @@ const open = $derived(
       number: part.value.length < 6 ? part.value : "",
       name: part.name,
       within: [root.name, ...above.slice(0, -1)].join(" \u203a "),
-      about: [part.name !== part.label && part.label, items && `${items} items`, period(part)]
-        .filter(Boolean)
-        .join(" \u00b7 "),
+      about: joined(part.name !== part.label && part.label, items && `${items} items`, period(part)),
     }}
   />
   <Connections
     groups={groupLines(part)}
     {entries}
-    href={(to) => withParams(page.url, { mapping: to })}
   />
 </Inspector>

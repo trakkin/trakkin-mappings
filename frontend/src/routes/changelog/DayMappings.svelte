@@ -1,31 +1,32 @@
 <script lang="ts">
+import { relationLabel } from "@trakkin/mapping-editor";
 import { Notice, Pagination, Select } from "@trakkin/svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
-import { listChangedMappings, type Change, type Day } from "#/lib/api/generated/client.ts";
+import { listChangedMappings, type Day } from "#/lib/api/generated/client.ts";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
-import { written } from "#/lib/components/catalog/outline.ts";
+import { entryName, written } from "#/lib/components/catalog/outline.ts";
 import { sideDetail } from "#/lib/components/mappings/pair.ts";
+import { resultRange } from "#/lib/state/pagination.ts";
 import { sourceName } from "#/lib/state/sources.ts";
-import { countMappings, type Loaded, type Request, type View } from "#/routes/changelog/changes.ts";
+import { countMappings, type Loaded, type MappingsView, type Request } from "#/routes/changelog/changes.ts";
 
 type Props = {
   day: Day;
   /** The day as its heading shows it. */
   name: string;
-  change: Change;
-  view: View;
+  view: MappingsView;
   columns: number;
   size: number;
   selected?: number;
   loaded?: Loaded;
   link: (request: Request, item: number) => string;
-  onview: (view: View) => void;
+  onview: (view: MappingsView) => void;
   onload: (loaded: Loaded) => void;
 };
 
-let { day, name, change, view, columns, size, selected, loaded, link, onview, onload }: Props = $props();
+let { day, name, view, columns, size, selected, loaded, link, onview, onload }: Props = $props();
 
-const { sources } = $derived(view);
+const { change, sources } = $derived(view);
 const offset = $derived(size ? Math.floor(view.offset / size) * size : 0);
 const total = $derived(countMappings(day, change, sources));
 const paged = $derived(countMappings(day, change) > size);
@@ -90,16 +91,20 @@ $effect(() => {
               {href}
               data-sveltekit-reset="false"
               aria-current={item === selected ? "true" : undefined}
-              title={entry.title || entry.reference}
+              title={entryName(entry)}
               class={[
                 "block scroll-mt-16 scroll-mb-8 truncate text-label font-medium outline-none after:absolute after:inset-0 after:rounded-control focus-visible:after:ring-2 focus-visible:after:ring-accent",
                 removed ? "text-text-muted" : "text-text-primary",
               ]}
             >
-              {entry.title || entry.reference}
+              {entryName(entry)}
             </a>
             <p class="truncate text-meta text-text-muted">
-              {places.length ? written(places) : pair.operator === "<=>" ? sideDetail({ entry }) : pair.relation}
+              {places.length
+                ? written(places)
+                : pair.operator === "<=>"
+                  ? sideDetail({ entry })
+                  : relationLabel(pair.operator)}
             </p>
           </div>
         </li>
@@ -109,7 +114,7 @@ $effect(() => {
   {#if paged}
     <div class="mt-1.5 flex items-center gap-x-3 text-meta text-text-muted">
       <span class="whitespace-nowrap tabular-nums">
-        {(offset + 1).toLocaleString()}&ndash;{Math.min(offset + size, total).toLocaleString()} of {total.toLocaleString()}
+        {resultRange({ offset, next: offset + size < total }, Math.min(size, total - offset), total)}
       </span>
       {#if pairs.length > 1}
         <Select

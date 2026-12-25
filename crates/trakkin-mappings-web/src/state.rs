@@ -1,11 +1,15 @@
 use std::sync::Arc;
 
+use anyhow::Result;
 use sqlx::PgPool;
 use trakkin_mappings_changelog::{Changelog, History};
 use trakkin_mappings_corpus::{Agreement, Commit, Location};
 use trakkin_mappings_discovery::proposals;
 use trakkin_mappings_index::Index;
-use trakkin_mappings_source::storage::catalog::Catalog;
+use trakkin_mappings_source::{
+    registry::blocking,
+    storage::{ObservationReader, catalog::Catalog, with_observations},
+};
 use trakkin_web::PublicUrl;
 
 use crate::{
@@ -83,5 +87,13 @@ impl App {
 
     pub(crate) async fn require_revision(&self) -> WebResult<Commit> {
         Ok(self.require_indexed().await?.revision)
+    }
+
+    pub(crate) async fn observe<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let url = self.database_url.clone();
+        blocking(move || with_observations(&url, read)).await?
     }
 }

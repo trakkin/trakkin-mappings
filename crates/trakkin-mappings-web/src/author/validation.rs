@@ -5,7 +5,7 @@ use trakkin_mappings_corpus::Commit;
 use trakkin_mappings_language::{
     Digest, EvaluationBudget, Location, Polarity, Severity, StatementForm, apply_form, evaluate,
 };
-use trakkin_mappings_source::{projection::check, storage::with_observations};
+use trakkin_mappings_source::projection::check;
 
 use super::{
     drafts::DraftItem,
@@ -117,18 +117,14 @@ pub(crate) async fn validate(
     let text = record.format_without_annotation(trakkin_mappings_corpus::DISCOVERED);
     let mut opposite =
         evaluate(&record, &mut EvaluationBudget::default()).map_err(WebError::bad)?;
-    let db_url = app.database_url.clone();
     let key = record.assertion_id();
-    let mut warnings = trakkin_mappings_source::registry::blocking(move || {
-        with_observations(&db_url, |reader| {
-            Ok(check(&record, reader)
-                .into_iter()
-                .map(|finding| format!("{}: {}", finding.reference, finding.message))
-                .collect::<Vec<_>>())
-        })
-    })
-    .await?
-    .unwrap_or_else(|_| {
+    let findings = app.observe(move |reader| {
+        Ok(check(&record, reader)
+            .into_iter()
+            .map(|finding| format!("{}: {}", finding.reference, finding.message))
+            .collect::<Vec<_>>())
+    });
+    let mut warnings = findings.await.unwrap_or_else(|_| {
         vec!["Trakkin couldn't check this mapping against the latest source data.".into()]
     });
     opposite.operator.polarity = match opposite.operator.polarity {

@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Aligned, Position } from "#/lib/api/generated/client.ts";
 import { written } from "#/lib/components/catalog/outline.ts";
-import { formatDate } from "#/lib/format.ts";
+import { formatDate, joined } from "#/lib/format.ts";
 
 type Props = { positions: Aligned[] };
 
@@ -36,7 +36,7 @@ function describe({ title, date }: Position) {
                 </span>
                 <span
                   class="truncate"
-                  title={[within, describe(position)].filter(Boolean).join(" \u00b7 ")}
+                  title={joined(within, describe(position))}
                 >
                   {describe(position)}
                 </span>

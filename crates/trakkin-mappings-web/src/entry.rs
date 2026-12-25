@@ -9,15 +9,13 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{Coordinates, NativeRef};
-use trakkin_mappings_source::{
-    projection::{Outline, coordinate_label},
-    storage::with_observations,
+use trakkin_mappings_source::projection::{
+    Outline, capitalized, coordinate_label, coordinate_name,
 };
 
 use crate::{
-    author::ComposeQuery,
     placement::{EntryConnection, PartConnection, Placement},
-    places::{targets, unit},
+    places::{SEPARATOR, targets, unit},
     presentation::Entry,
     response::{WebError, WebResult, index_error},
     state::{App, WebState},
@@ -29,14 +27,16 @@ pub(crate) struct EntryQuery {
     #[param(value_type = String)]
     reference: NativeRef,
     view: Option<String>,
-    /// Adds the titles and dates of the positions at this source.
+    /// Adds the titles of the positions at this source.
     compare: Option<String>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct EntryDetails {
     entry: Entry,
-    state: &'static str,
+    /// Why the source's current data can't be shown.
+    #[schema(required = true)]
+    problem: Option<&'static str>,
     #[schema(required = true)]
     status: Option<String>,
     metadata: Vec<(String, String)>,
@@ -49,8 +49,6 @@ pub(crate) struct EntryDetails {
     /// Connections of the entry itself, and of parts that only another view has.
     connections: Vec<EntryConnection>,
     entries: BTreeMap<String, Entry>,
-    #[schema(required = true)]
-    compose: Option<ComposeQuery>,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize, utoipa::ToSchema)]
@@ -69,9 +67,12 @@ struct Part {
     #[schema(required = true)]
     target: Option<String>,
     dimension: String,
+    kind: String,
     unit: String,
     value: String,
     label: String,
+    /// Whether the label is a name instead of a kind and value.
+    named: bool,
     /// Whether mappings are expected to cover this position.
     regular: bool,
     #[schema(required = true)]
@@ -146,13 +147,16 @@ pub(crate) async fn entry(
             let dimensions = outline.dimensions(part);
             let target = targets.iter().find(|(_, fields)| *fields == dimensions);
             let part = &outline.parts[part];
+            let dimension = part.dimension.as_str();
             Part {
                 parent: part.parent.map(|parent| positions[&parent]),
                 target: target.map(|(name, _)| (*name).to_owned()),
-                dimension: part.dimension.to_string(),
-                unit: unit(document, part.dimension.as_str()),
-                label: coordinate_label(reference, part.dimension.as_str(), &part.value),
+                dimension: dimension.to_owned(),
+                kind: capitalized(dimension),
+                unit: unit(document, dimension),
                 value: part.value.clone(),
+                label: coordinate_label(reference, dimension, &part.value),
+                named: coordinate_name(reference, dimension, &part.value).is_some(),
                 regular: part.regular,
                 title: part.details.titles.first().cloned(),
                 date: part.details.date.clone(),
@@ -164,12 +168,8 @@ pub(crate) async fn entry(
     let (part_connections, connections) = placement.connections(&order, query.compare.is_some());
     Ok(Json(EntryDetails {
         entry: Entry::new(reference, document),
-        state: found.state,
+        problem: found.problem,
         status: document.and_then(|document| document.status.clone()),
-        compose: document.map(|_| ComposeQuery {
-            left: Some(reference.to_string()),
-            ..ComposeQuery::default()
-        }),
         metadata: found.metadata,
         views,
         view,
@@ -193,29 +193,19 @@ async fn outlines(
     view: Option<String>,
     compared: Vec<NativeRef>,
 ) -> WebResult<(Outline, BTreeMap<NativeRef, Outline>)> {
-    let url = app.database_url.clone();
     let reference = reference.clone();
-    trakkin_mappings_source::registry::blocking(move || {
-        with_observations(&url, |reader| {
-            let mut outline = Outline::read(reader, &reference, None)?;
-            let chosen = outline
-                .views
-                .iter()
-                .find(|known| Some(view_key(known)) == view && **known != outline.view);
-            if let Some(chosen) = chosen.cloned() {
-                outline = Outline::read(reader, &reference, Some(&chosen))?;
-            }
-            let compared = compared
-                .into_iter()
-                .filter_map(|reference| {
-                    let outline = Outline::read(reader, &reference, None).ok()?;
-                    Some((reference, outline))
-                })
-                .collect();
-            Ok((outline, compared))
-        })
+    app.observe(move |reader| {
+        let outline = Outline::read(reader, &reference, |known| Some(view_key(known)) == view)?;
+        let compared = compared
+            .into_iter()
+            .filter_map(|reference| {
+                let outline = Outline::read(reader, &reference, |_| false).ok()?;
+                Some((reference, outline))
+            })
+            .collect();
+        Ok((outline, compared))
     })
-    .await?
+    .await
     .map_err(|error| {
         eprintln!("Parts unavailable: {error:#}");
         WebError::unavailable("This entry is being refreshed. Try again in a moment.")
@@ -231,7 +221,7 @@ impl View {
                 .iter()
                 .map(|(name, value)| coordinate_label(reference, name.as_str(), value))
                 .collect::<Vec<_>>()
-                .join(" \u{00b7} "),
+                .join(SEPARATOR),
         }
     }
 }
@@ -381,23 +371,16 @@ mod tests {
     }
 
     #[test]
-    fn comparing_adds_the_titles_and_dates_of_the_other_source() {
+    fn comparing_adds_the_titles_of_the_other_source() {
         serve(publish, Some(MAPPINGS), async |app| {
             let show = open(&app, "example.left://item/1", Some("example.right")).await;
             let compared = show["part_connections"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|connection| (connection["title"].as_str(), connection["date"].as_str()))
+                .map(|connection| connection["title"].as_str())
                 .collect::<Vec<_>>();
-            assert_eq!(
-                compared,
-                [
-                    (Some("Dawn"), Some("2025-01-01")),
-                    (Some("Dusk"), Some("2025-01-08")),
-                    (None, None),
-                ]
-            );
+            assert_eq!(compared, [Some("Dawn"), Some("Dusk"), None]);
         });
     }
 }

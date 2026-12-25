@@ -1,15 +1,11 @@
 <script lang="ts">
-import { page } from "$app/state";
-import FolderOpen from "@lucide/svelte/icons/folder-open";
-import Plus from "@lucide/svelte/icons/plus";
-import { Button } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
+import EntryActions from "#/lib/components/catalog/EntryActions.svelte";
 import EntryPanel from "#/lib/components/catalog/EntryPanel.svelte";
 import { entryHref, type OpenedEntry } from "#/lib/components/catalog/open.ts";
 import Inspector from "#/lib/components/layout/Inspector.svelte";
 import MappingInspector from "#/lib/components/mappings/MappingInspector.svelte";
-import { composeLink, mayCompose } from "#/lib/state/compose.ts";
-import { withParams } from "#/lib/state/location.ts";
+import { mayCompose } from "#/lib/state/compose.ts";
 
 type Props = {
   title: string;
@@ -23,29 +19,16 @@ type Props = {
 let { title, opened, back, rows, children }: Props = $props();
 
 const { details, mapping } = $derived(opened);
-const index = $derived(rows?.findIndex(({ key }) => key === details.entry.reference) ?? -1);
+const index = $derived(rows?.findIndex(({ key }) => key === details.entry.reference));
 const open = $derived(rows && details.parts.length ? entryHref(details.entry.reference) : undefined);
-const compose = $derived(mayCompose() ? details.compose : null);
+const compose = $derived(mayCompose() && !details.problem ? { left: details.entry.reference } : null);
 </script>
 
 {#snippet actions()}
-  {#if open}
-    <Button
-      icon={FolderOpen}
-      href={open}
-    >
-      Open
-    </Button>
-  {/if}
-  {#if compose}
-    <Button
-      {...composeLink(compose)}
-      icon={Plus}
-      variant="primary"
-    >
-      New mapping
-    </Button>
-  {/if}
+  <EntryActions
+    {open}
+    {compose}
+  />
 {/snippet}
 
 {#if mapping}
@@ -59,14 +42,13 @@ const compose = $derived(mayCompose() ? details.compose : null);
     <Inspector
       {title}
       {back}
-      rows={rows ?? []}
+      {rows}
       {index}
       edit={compose}
       actions={open || compose ? actions : undefined}
     >
       <EntryPanel
         {details}
-        href={(to) => withParams(page.url, { mapping: to })}
         {children}
       />
     </Inspector>

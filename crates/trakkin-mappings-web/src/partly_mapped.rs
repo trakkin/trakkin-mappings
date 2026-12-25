@@ -23,9 +23,10 @@ use trakkin_mappings_source::{
 
 use crate::{
     auth,
+    dismissals::{self, hide_dismissed},
     entry::view_key,
     placement::Placement,
-    places::{Entries, Place, SEPARATOR, Stretch},
+    places::{Entries, Place, SEPARATOR, Stretch, document},
     presentation::Entry,
     response::WebResult,
     search::SearchQuery,
@@ -150,28 +151,20 @@ pub(crate) async fn partly_mapped(
         search_hints,
         ..PartlyMappedPage::default()
     };
-    let search = match search {
-        Ok(search) => search,
-        Err(message) => {
-            page.error = Some(message);
-            return Ok(Json(page));
-        }
-    };
     let open = |sql: &mut QueryBuilder<Postgres>| {
         if let Some(user) = &user {
-            sql.push(" AND NOT EXISTS (SELECT 1 FROM mappings_web.dismissal d WHERE d.account = ")
-                .push_bind(user.id)
-                .push(" AND d.version = pair.version)");
+            hide_dismissed(sql, user.id, "pair.version");
         }
     };
     let start = query.cursor()?.unwrap_or(0);
-    let pairs = async {
+    let pairs = query.run("partly-mapped", async {
+        let search = search?;
         let pairs = app
             .index
             .partly_mapped::<Details>(&search, open, start, query.size());
-        Ok(pairs.await?)
-    };
-    match query.run("partly-mapped", pairs).await? {
+        Ok(pairs.await.map_err(Into::into))
+    });
+    match pairs.await? {
         Ok(found) => {
             let references = found
                 .pairs
@@ -220,14 +213,7 @@ pub(crate) async fn dismiss(
 ) -> WebResult<StatusCode> {
     let account = auth::required(&app, &headers).await?;
     auth::check_csrf(&account, &form.csrf)?;
-    sqlx::query(
-        "INSERT INTO mappings_web.dismissal (account, version) VALUES ($1, $2)
-         ON CONFLICT DO NOTHING",
-    )
-    .bind(account.id)
-    .bind(form.version.to_string())
-    .execute(&app.pool)
-    .await?;
+    dismissals::dismiss(&app.pool, account.id, [&form.version]).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -240,7 +226,8 @@ fn compare(
     let compared = BTreeMap::new();
     let mut side = |reference, other| {
         let known = &connections[reference];
-        let outline = Outline::read(reader, reference, usual_view(known, other).as_ref()).ok()?;
+        let usual = usual_view(known, other);
+        let outline = Outline::read(reader, reference, |view| usual.as_ref() == Some(view)).ok()?;
         if outline.incomplete {
             return None;
         }
@@ -251,7 +238,7 @@ fn compare(
         placement.outline.sort();
         let side = Side {
             reference,
-            document: entries.get(reference)?.document.as_ref(),
+            document: document(entries, reference),
             placement,
         };
         let left_over = side.left_over(other.namespace());

@@ -20,10 +20,6 @@ const statuses: Record<PullStatus, { label: string; tone: ChipTone }> = {
   merged: { label: "Merged", tone: "success" },
 };
 
-export function countChanges(count: number) {
-  return `${count.toLocaleString()} ${count === 1 ? "change" : "changes"}`;
-}
-
 export function submissionStatus({ status, delivered }: Submission) {
   return statuses[isActive(status) && !delivered ? "opening" : status];
 }

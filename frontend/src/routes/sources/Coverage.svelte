@@ -4,6 +4,7 @@ import TableProperties from "@lucide/svelte/icons/table-properties";
 import { SectionHeading, Table } from "@trakkin/svelte";
 import type { SourceSummary, TypeSummary } from "#/lib/api/generated/client.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
+import { filterBy } from "#/lib/components/search/filters.ts";
 import { mayCompose } from "#/lib/state/compose.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
@@ -20,7 +21,7 @@ function percent(count: number, total: number) {
 }
 
 function missing(source: string, { label }: TypeSummary, unmapped: string) {
-  const filter = JSON.stringify({ match: "all", filters: [{ field: "type", op: "eq", values: [label] }] });
+  const filter = filterBy("type", "eq", label);
   return resolve("contribute/not-mapped") + "?" + new URLSearchParams({ source, unmapped, filter });
 }
 </script>

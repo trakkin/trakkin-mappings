@@ -1,19 +1,22 @@
 <script lang="ts">
+import { page } from "$app/state";
 import ArrowRight from "@lucide/svelte/icons/arrow-right";
 import ChevronUp from "@lucide/svelte/icons/chevron-up";
 import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
 import { Chip, SectionHeading } from "@trakkin/svelte";
 import type { Entry } from "#/lib/api/generated/client.ts";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
-import { sourceOf, type Group } from "#/lib/components/catalog/outline.ts";
+import { entryName, sourceOf, type Group } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
+import { withParams } from "#/lib/state/location.ts";
+import { withItem } from "#/lib/state/selection.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
-type Props = { groups: Group[]; entries: Record<string, Entry>; href: (to: string) => string };
+type Props = { groups: Group[]; entries: Record<string, Entry> };
 
 const limit = 5;
 
-let { groups, entries, href }: Props = $props();
+let { groups, entries }: Props = $props();
 
 let expanded = $state<string[]>([]);
 </script>
@@ -40,10 +43,10 @@ let expanded = $state<string[]>([]);
     </SectionHeading>
     <ul class="-mx-2">
       {#each long && !open ? lines.slice(0, limit) : lines as { to, via, here, there, title } (to)}
-        {const name = $derived(entries[to].title || to)}
+        {const name = $derived(entryName(entries[to]))}
         <li>
           <a
-            href={href(to)}
+            href={withParams(page.url, { mapping: to })}
             data-sveltekit-reset="false"
             class="flex h-13 items-center gap-3 rounded-control px-2 hover:bg-white/4"
           >
@@ -87,7 +90,7 @@ let expanded = $state<string[]>([]);
             type="button"
             aria-expanded={open}
             class="flex h-13 w-full cursor-pointer items-center gap-3 rounded-control px-2 text-left text-label text-text-secondary hover:bg-white/4 hover:text-text-primary"
-            onclick={() => (expanded = open ? expanded.filter((other) => other !== source) : [...expanded, source])}
+            onclick={() => (expanded = withItem(expanded, source, !open))}
           >
             <span class="relative grid shrink-0 place-items-center">
               <Artwork

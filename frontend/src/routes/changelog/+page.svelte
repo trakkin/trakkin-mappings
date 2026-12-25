@@ -10,7 +10,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { Change } from "#/lib/api/generated/client.ts";
 import Inspector from "#/lib/components/layout/Inspector.svelte";
 import ChangeDetails from "#/routes/changelog/ChangeDetails.svelte";
-import { countMappings, type Loaded, type View } from "#/routes/changelog/changes.ts";
+import { countMappings, type Loaded, type MappingsView, type View } from "#/routes/changelog/changes.ts";
 import DaySection from "#/routes/changelog/DaySection.svelte";
 import type { PageProps as Props } from "./$types";
 
@@ -60,7 +60,7 @@ function dateLink(date: string | null) {
   return resolve("changelog") + (date && date !== data.last ? `?${new URLSearchParams({ date })}` : "");
 }
 
-function changeLink(day: string, { change, sources }: Pick<View, "change" | "sources">, item: number) {
+function changeLink(day: string, { change, sources }: Pick<MappingsView, "change" | "sources">, item: number) {
   const query = { ...(date && { date }), day, change, ...(sources && { sources }), item: String(item) };
   return resolve("changelog") + "?" + new URLSearchParams(query);
 }

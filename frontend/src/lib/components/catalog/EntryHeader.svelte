@@ -4,8 +4,9 @@ import FileIcon from "@lucide/svelte/icons/file";
 import { CopyButton } from "@trakkin/svelte";
 import type { Entry } from "#/lib/api/generated/client.ts";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
-import { sourceOf } from "#/lib/components/catalog/outline.ts";
+import { entryName, sourceOf } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
+import { joined } from "#/lib/format.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
 type Part = { number: string; name: string; about: string; within: string };
@@ -14,7 +15,7 @@ type Props = { entry: Entry; status?: string | null; part?: Part };
 let { entry, status, part }: Props = $props();
 
 const source = $derived(sourceOf(entry.reference));
-const about = $derived([sourceName(source), entry.kind, entry.year, status].filter(Boolean).join(" \u00b7 "));
+const about = $derived(joined(sourceName(source), entry.kind, entry.year, status));
 </script>
 
 <header class="flex items-start gap-4 pb-2">
@@ -45,14 +46,14 @@ const about = $derived([sourceName(source), entry.kind, entry.year, status].filt
             rel="noopener noreferrer"
             class="hover:text-accent"
           >
-            {entry.title || entry.reference}<ArrowUpRight
+            {entryName(entry)}<ArrowUpRight
               size={14}
               class="ml-1 inline text-text-muted"
               aria-hidden="true"
             />
           </a>
         {:else}
-          {entry.title || entry.reference}
+          {entryName(entry)}
         {/if}
       </h3>
       {#if entry.other_title}<p class="text-label text-text-secondary">{entry.other_title}</p>{/if}

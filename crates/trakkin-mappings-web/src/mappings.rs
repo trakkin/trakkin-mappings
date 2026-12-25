@@ -9,14 +9,13 @@ use trakkin_mappings_language::{
     Alignment, Coordinates, Digest, EvaluationBudget, Interval, Meaning, NativeRef, Record,
     evaluate,
 };
-use trakkin_mappings_source::{projection::Outline, storage::with_observations};
+use trakkin_mappings_source::projection::Outline;
 
 use crate::{
-    author::ComposeQuery,
-    places::{Entries, Place, Stretch, Values},
+    places::{Entries, Place, Stretch, Values, document, roots},
     presentation::Pair,
-    record::parse_record,
-    response::{WebError, WebResult},
+    record::{parse_digests, parse_record},
+    response::WebResult,
     state::{App, WebState},
 };
 
@@ -34,7 +33,6 @@ pub(crate) struct Mapping {
     #[schema(value_type = String)]
     id: Digest,
     comparison: Comparison,
-    edit: ComposeQuery,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -85,13 +83,7 @@ pub(crate) async fn mappings(
     State(app): State<WebState>,
     Query(query): Query<MappingsQuery>,
 ) -> WebResult<Json<Vec<Mapping>>> {
-    let ids = query
-        .ids
-        .split(',')
-        .take(MOST_MAPPINGS)
-        .map(str::parse)
-        .collect::<Result<Vec<Digest>, _>>()
-        .map_err(WebError::bad)?;
+    let ids = parse_digests(&query.ids, MOST_MAPPINGS)?;
     let mut records = app.index.record_sources(&ids).await?;
     let (ids, records): (Vec<_>, Vec<_>) = ids
         .into_iter()
@@ -102,14 +94,7 @@ pub(crate) async fn mappings(
     Ok(Json(
         ids.into_iter()
             .zip(comparisons)
-            .map(|(id, comparison)| Mapping {
-                edit: ComposeQuery {
-                    edit: Some(id.clone()),
-                    ..ComposeQuery::default()
-                },
-                id,
-                comparison,
-            })
+            .map(|(id, comparison)| Mapping { id, comparison })
             .collect(),
     ))
 }
@@ -141,12 +126,7 @@ impl Known {
             .iter()
             .map(|text| parse_record(text))
             .collect::<WebResult<Vec<_>>>()?;
-        let references = records
-            .iter()
-            .flat_map(|record| record.statement().selections())
-            .map(|selection| &selection.root)
-            .collect::<Vec<_>>();
-        let entries = app.catalog.lookup(&references).await?;
+        let entries = app.catalog.lookup(&roots(&records)).await?;
         let meanings = records
             .iter()
             .map(|record| evaluate(record, &mut EvaluationBudget::default()).ok())
@@ -173,30 +153,22 @@ impl Outlines {
             .flatten()
             .flat_map(|meaning| meaning.left.iter().chain(&meaning.right))
             .filter_map(Stretch::new)
-            .filter(|stretch| {
-                entries
-                    .get(stretch.reference)
-                    .is_some_and(|entry| entry.document.is_some())
-            })
+            .filter(|stretch| document(entries, stretch.reference).is_some())
             .map(|stretch| (stretch.reference.clone(), stretch.view))
             .collect::<BTreeSet<_>>();
         if needed.is_empty() {
             return Ok(Self::default());
         }
-        let url = app.database_url.clone();
-        let outlines = trakkin_mappings_source::registry::blocking(move || {
-            with_observations(&url, |reader| {
-                Ok(needed
-                    .into_iter()
-                    .filter_map(|(reference, view)| {
-                        let outline = Outline::read(reader, &reference, Some(&view)).ok()?;
-                        Some(((reference, view), outline))
-                    })
-                    .collect())
-            })
-        })
-        .await??;
-        Ok(Self(outlines))
+        let outlines = app.observe(|reader| {
+            Ok(needed
+                .into_iter()
+                .filter_map(|(reference, view)| {
+                    let outline = Outline::read(reader, &reference, |known| *known == view).ok()?;
+                    Some(((reference, view), outline))
+                })
+                .collect())
+        });
+        Ok(Self(outlines.await?))
     }
 
     fn align(&self, meaning: &Meaning, entries: &Entries) -> Vec<Aligned> {

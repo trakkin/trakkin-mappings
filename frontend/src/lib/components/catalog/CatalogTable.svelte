@@ -38,9 +38,12 @@ import FolderOpen from "@lucide/svelte/icons/folder-open";
 import { Checkbox, IconButton } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
+import { entryName } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
 import ListHeader from "#/lib/components/layout/ListHeader.svelte";
 import ListRow from "#/lib/components/layout/ListRow.svelte";
+import { joined } from "#/lib/format.ts";
+import { withItem } from "#/lib/state/selection.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
 type Props = {
@@ -80,10 +83,6 @@ function template(wide: boolean) {
     comparing ? comparison : tiles,
     "2.25rem",
   ].join(" ");
-}
-
-function check(key: string, value: boolean) {
-  checked = value ? [...(checked ?? []), key] : checked?.filter((other) => other !== key);
 }
 </script>
 
@@ -151,7 +150,7 @@ function check(key: string, value: boolean) {
                 <Checkbox
                   aria-label={`Select ${name}`}
                   checked={chosen}
-                  onCheckedChange={(value) => check(key, value === true)}
+                  onCheckedChange={(value) => (checked = withItem(checked, key, value === true))}
                 />
               </label>
             {/if}
@@ -164,7 +163,7 @@ function check(key: string, value: boolean) {
           {/if}
           {#if entry}
             <span class="mt-0.5 block truncate text-meta text-text-muted @xl:hidden">
-              {[source && sourceName(source), kind, date].filter(Boolean).join(" \u00b7 ")}
+              {joined(source && sourceName(source), kind, date)}
             </span>
           {/if}
         </span>
@@ -256,9 +255,7 @@ function check(key: string, value: boolean) {
 </div>
 
 {#snippet comparison({ entries, there, title, covered, continues: [above, below] }: Match, parent: boolean)}
-  {const name = $derived(
-    entries.length > 1 ? `${entries.length} entries` : title || entries[0].title || entries[0].reference,
-  )}
+  {const name = $derived(entries.length > 1 ? `${entries.length} entries` : title || entryName(entries[0]))}
   {const again = $derived(!parent && above)}
   <span class={["relative flex h-full shrink-0 items-center", several ? "w-14" : "w-6"]}>
     {#if again}

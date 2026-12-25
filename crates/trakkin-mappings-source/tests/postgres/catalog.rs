@@ -362,7 +362,7 @@ fn outlines_nest_parts_and_make_room_for_positions_the_source_lacks() {
     )]);
     let reference = "example.left://item/1".parse().unwrap();
     let mut outline = with_observations(database.url.as_str(), |reader| {
-        Outline::read(reader, &reference, None)
+        Outline::read(reader, &reference, |_| false)
     })
     .unwrap();
     assert!(!outline.incomplete);

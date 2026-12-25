@@ -5,28 +5,38 @@ import { page } from "$app/state";
 import Info from "@lucide/svelte/icons/info";
 import ListTree from "@lucide/svelte/icons/list-tree";
 import Plus from "@lucide/svelte/icons/plus";
-import X from "@lucide/svelte/icons/x";
-import { Button, EmptyState, FilterSwitch, IconButton, Notice, PageFrame, PageToolbar, Select } from "@trakkin/svelte";
+import {
+  Button,
+  EmptyState,
+  FilterSwitch,
+  IconButton,
+  Notice,
+  PageFrame,
+  PageToolbar,
+  Select,
+  Trail,
+} from "@trakkin/svelte";
 import CatalogTable, { type CatalogRow } from "#/lib/components/catalog/CatalogTable.svelte";
 import EntryInspector from "#/lib/components/catalog/EntryInspector.svelte";
 import {
   covered,
-  kindOf,
   leaves,
   leavesWithin,
   matches,
+  outline,
   period,
   select,
   sourcesWithin,
   type Node,
 } from "#/lib/components/catalog/outline.ts";
 import PagedList from "#/lib/components/layout/PagedList.svelte";
+import SelectionBar from "#/lib/components/layout/SelectionBar.svelte";
 import MappingInspector from "#/lib/components/mappings/MappingInspector.svelte";
+import { joined } from "#/lib/format.ts";
 import { composeLink, mayCompose } from "#/lib/state/compose.ts";
 import { latestSearch } from "#/lib/state/explore.ts";
 import { withParams } from "#/lib/state/location.ts";
-import { pageLimit } from "#/lib/state/pagination.ts";
-import CatalogTrail from "#/routes/entry/CatalogTrail.svelte";
+import { currentPage, pageLimit } from "#/lib/state/pagination.ts";
 import CompareMenu from "#/routes/entry/CompareMenu.svelte";
 import { itself, locate } from "#/routes/entry/location.ts";
 import PartInspector from "#/routes/entry/PartInspector.svelte";
@@ -40,7 +50,8 @@ const view = $derived(views.find(({ key }) => key === details.view));
 const params = $derived(page.url.searchParams);
 const compare = $derived(params.get("compare") ?? "");
 const flat = $derived(params.has("flat"));
-const { root, steps, current, selected, part, above } = $derived(locate(details, page.url));
+const root = $derived(outline(details));
+const { steps, current, selected, part, above } = $derived(locate(root, page.url));
 const mapped = $derived(sourcesWithin(root));
 
 const parts = $derived(flat ? leavesWithin(current) : current.children.map((node) => ({ node, above: [] })));
@@ -52,7 +63,7 @@ const links = $derived(
 );
 const limit = $derived(pageLimit(page.url, "entry"));
 const index = $derived(links.findIndex(({ key }) => key === selected));
-const pageIndex = $derived(index < 0 ? Number(params.get("page")) : Math.floor(index / limit));
+const pageIndex = $derived(currentPage(page.url, limit, parts.length, index));
 const back = $derived(
   withParams(page.url, { selected: null, mapping: null, page: pageIndex ? String(pageIndex) : null }),
 );
@@ -65,7 +76,7 @@ const rows = $derived(
       open: node.children.length ? step([...steps.slice(1), node]) : undefined,
       number: node.value.length < 6 ? node.value : undefined,
       name: node.name,
-      kind: flat ? above.join(" \u00b7 ") : kindOf(node),
+      kind: flat ? joined(...above) : node.kind,
       contains: node.children.length ? leaves(node).length : undefined,
       date: period(node),
       mapped: mapped.flatMap((source) => {
@@ -77,7 +88,7 @@ const rows = $derived(
   }),
 );
 const columns = $derived({
-  ...(flat ? { kind: "Inside" } : new Set(current.children.map(kindOf)).size > 1 && { kind: "Type" }),
+  ...(flat ? { kind: "Inside" } : new Set(current.children.map(({ kind }) => kind)).size > 1 && { kind: "Type" }),
   ...(parts.some(({ node }) => node.children.length) && { contains: "Contains" }),
   ...(parts.some(({ node }) => period(node)) && { date: "Date" }),
 });
@@ -120,14 +131,7 @@ function open(changes: Record<string, string | null>) {
 </script>
 
 {#snippet batch()}
-  <div class="control-group">
-    <IconButton
-      icon={X}
-      variant="ghost"
-      size="sm"
-      label="Clear selection"
-      onclick={() => (checked = [])}
-    />
+  <SelectionBar onclear={() => (checked = [])}>
     <span class="tabular-nums">{checked.length} selected</span>
     <Button
       {...composeLink({ left: select(entry.reference, view, chosen) })}
@@ -137,7 +141,7 @@ function open(changes: Record<string, string | null>) {
     >
       New mapping
     </Button>
-  </div>
+  </SelectionBar>
 {/snippet}
 
 {#snippet comparison()}
@@ -154,7 +158,11 @@ function open(changes: Record<string, string | null>) {
 >
   <PageToolbar label="Catalog navigation">
     <div class="flex min-h-8 min-w-0 flex-wrap items-center gap-2">
-      <CatalogTrail {crumbs} />
+      <Trail
+        class="min-w-40"
+        label="Catalog hierarchy"
+        {crumbs}
+      />
       {#if views.length > 1}
         <Select
           ariaLabel="Order"

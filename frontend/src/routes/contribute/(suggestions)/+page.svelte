@@ -5,13 +5,13 @@ import { page } from "$app/state";
 import Lightbulb from "@lucide/svelte/icons/lightbulb";
 import Pencil from "@lucide/svelte/icons/pencil";
 import Unlink from "@lucide/svelte/icons/unlink";
-import X from "@lucide/svelte/icons/x";
 import { Button, EmptyState, IconButton, Notice } from "@trakkin/svelte";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { decideSuggestions, type SuggestionAction } from "#/lib/api/generated/client.ts";
 import SignInPrompt from "#/lib/components/account/SignInPrompt.svelte";
 import Inspector from "#/lib/components/layout/Inspector.svelte";
 import PagedList from "#/lib/components/layout/PagedList.svelte";
+import SelectionBar from "#/lib/components/layout/SelectionBar.svelte";
 import PairTable from "#/lib/components/mappings/PairTable.svelte";
 import Search from "#/lib/components/search/Search.svelte";
 import { composeLink, mayCompose } from "#/lib/state/compose.ts";
@@ -90,15 +90,10 @@ async function decide(action: SuggestionAction, proposals: string[], next: strin
 </script>
 
 {#snippet batchActions()}
-  <div class="control-group">
-    <IconButton
-      icon={X}
-      variant="ghost"
-      size="sm"
-      label="Clear selection"
-      disabled={pending}
-      onclick={() => (checked = {})}
-    />
+  <SelectionBar
+    disabled={pending}
+    onclear={() => (checked = {})}
+  >
     <span class={["tabular-nums", batch.length > capacity && "text-warning"]}>
       {batch.length} selected{#if batch.length > capacity}, but your draft only has room for {capacity}{/if}
     </span>
@@ -111,7 +106,7 @@ async function decide(action: SuggestionAction, proposals: string[], next: strin
     >
       Accept
     </Button>
-  </div>
+  </SelectionBar>
 {/snippet}
 
 <Search
@@ -169,12 +164,12 @@ async function decide(action: SuggestionAction, proposals: string[], next: strin
           label="Edit mapping"
           title="Edit mapping (e)"
           aria-keyshortcuts="e"
-          {...composeLink(only.edit)}
+          {...composeLink({ suggestion: only.proposal })}
         />
         <IconButton
           icon={Unlink}
           label="Mark as not equivalent"
-          {...composeLink(only.deny)}
+          {...composeLink({ suggestion: only.proposal, negative: true })}
         />
       </div>
     {/if}
@@ -201,7 +196,7 @@ async function decide(action: SuggestionAction, proposals: string[], next: strin
       {back}
       {rows}
       {index}
-      edit={mayCompose() ? only?.edit : null}
+      edit={mayCompose() && only ? { suggestion: only.proposal } : null}
       actions={mayCompose() ? decision : undefined}
     >
       <SuggestionPanel

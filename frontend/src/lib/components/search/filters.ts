@@ -49,6 +49,11 @@ export function restore(
   }
 }
 
+/** Writes a search with one filter. */
+export function filterBy(field: string, op: string, ...values: string[]) {
+  return JSON.stringify({ match: "all", filters: [{ field, op, values }] });
+}
+
 export function encode(filters: Filter[], mode: Mode, limits: Limits) {
   if (!filters.length) return "";
   const raw = JSON.stringify({

@@ -77,10 +77,11 @@ impl SearchQuery {
         Ok((Schema::new(fields), search))
     }
 
+    /// Runs a search, which fails with a message for the reader if it can't be answered.
     pub async fn run<T>(
         &self,
         view: &str,
-        search: impl Future<Output = Result<T>>,
+        search: impl Future<Output = Result<Result<T>, String>>,
     ) -> WebResult<Result<T, String>> {
         let start = Instant::now();
         let result = search.await;
@@ -95,11 +96,11 @@ impl SearchQuery {
             );
         }
         match result {
-            Ok(found) => Ok(Ok(found)),
-            Err(error) if timed_out(&error) => Ok(Err(
+            Ok(Err(error)) if timed_out(&error) => Ok(Err(
                 "This search took too long. Add a filter or another word.".into(),
             )),
-            Err(error) => Err(error.into()),
+            Ok(found) => Ok(Ok(found?)),
+            Err(message) => Ok(Err(message)),
         }
     }
 }

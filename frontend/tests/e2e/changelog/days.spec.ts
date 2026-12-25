@@ -49,7 +49,7 @@ test("a large day is read page by page and by source", async ({ page, isMobile }
   await day.getByLabel("Sources").click();
   await page.getByRole("option", { name: "Media Server" }).click();
   await expect(day.getByRole("listitem")).toHaveCount(1);
-  await expect(day).toContainText("1\u20131 of 1");
+  await expect(day).toContainText("1 of 1");
 });
 
 test("a source that has not finished is named on its day", async ({ page }) => {

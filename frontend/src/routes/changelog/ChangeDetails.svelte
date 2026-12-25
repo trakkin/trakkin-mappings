@@ -18,7 +18,6 @@ const largest = $derived(Math.max(...mapping.coverage.map(({ linked }) => linked
 <PairHeader
   {...describe(mapping.pair)}
   operator={mapping.pair.operator}
-  relation={mapping.pair.relation}
   {change}
 />
 {#if mapping.coverage.length > 1}

@@ -1,25 +1,25 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
 import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-import { MappingOperator } from "@trakkin/mapping-editor";
+import { MappingOperator, relationLabel } from "@trakkin/mapping-editor";
 import { Panel } from "@trakkin/svelte";
 import type { Change } from "#/lib/api/generated/client.ts";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
-import { sourceOf } from "#/lib/components/catalog/outline.ts";
+import { entryName, sourceOf } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
 import ChangeChip from "#/lib/components/mappings/ChangeChip.svelte";
 import { sideDetail, type Side } from "#/lib/components/mappings/pair.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
-type Props = { left: Side[]; right: Side[]; operator: string; relation?: string; change?: Change };
+type Props = { left: Side[]; right: Side[]; operator: string; change?: Change };
 
-let { left, right, operator, relation, change }: Props = $props();
+let { left, right, operator, change }: Props = $props();
 </script>
 
 <Panel class="@container overflow-hidden">
   {#if change}
     <div class="flex items-center justify-between gap-2 border-b border-border-subtle bg-white/2 px-3 py-2">
-      <strong class="text-label font-semibold">{relation}</strong>
+      <strong class="text-label font-semibold">{relationLabel(operator)}</strong>
       <ChangeChip {change} />
     </div>
   {/if}
@@ -64,10 +64,10 @@ let { left, right, operator, relation, change }: Props = $props();
               <p class="line-clamp-2 text-label font-medium wrap-anywhere">
                 <a
                   href={resolve("") + "?" + new URLSearchParams({ selected: entry.reference })}
-                  title={entry.title || entry.reference}
+                  title={entryName(entry)}
                   class="hover:text-accent"
                 >
-                  {entry.title || entry.reference}
+                  {entryName(entry)}
                 </a>
               </p>
               <p class="text-meta wrap-anywhere text-accent">{sideDetail(side)}</p>

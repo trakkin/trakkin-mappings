@@ -1,15 +1,3 @@
 @import "tailwindcss" source("..");
 @import "@trakkin/svelte/styles.css";
 @import "@trakkin/mapping-editor/styles.css";
-
-@utility decision-bar {
-  @apply bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-border-subtle bg-surface-workspace py-(--toolbar-padding);
-
-  @media (height >= 30rem) {
-    position: sticky;
-  }
-}
-
-@utility media-indent {
-  padding-inline-start: calc(var(--thumbnail-width) + --spacing(2));
-}

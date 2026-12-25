@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageSize, pagination, resultRange, searchScope } from "#/lib/state/pagination.ts";
+import { currentPage, pageSize, pagination, resultRange, searchScope } from "#/lib/state/pagination.ts";
 
 const url = (path: string) => new URL(path, "https://example.org/print/");
 
@@ -43,6 +43,13 @@ test("the search scope follows filters across pages, selections and resizes", ()
   assert.equal(searchScope(url("contribute?source=left&q=sky&cursor=b&selected=a&limit=5")), scope);
   assert.notEqual(searchScope(url("contribute?source=right&q=sky")), scope);
   assert.notEqual(searchScope(url("contribute?source=left&q=sky&filter=one")), scope);
+});
+
+test("a numbered list opens at the selected row, and never past its end", () => {
+  assert.equal(currentPage(url("changes?page=1"), 8, 100, 40), 5);
+  assert.equal(currentPage(url("changes?page=1"), 8, 100, -1), 1);
+  assert.equal(currentPage(url("changes?page=9"), 8, 17, -1), 2);
+  assert.equal(currentPage(url("changes?page=9"), 8, 0, -1), 0);
 });
 
 test("the last numbered page is bounded by the total", () => {

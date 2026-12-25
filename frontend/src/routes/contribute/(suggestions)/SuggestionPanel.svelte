@@ -11,6 +11,7 @@ import Facts from "#/lib/components/mappings/Facts.svelte";
 import PairHeader from "#/lib/components/mappings/PairHeader.svelte";
 import Positions from "#/lib/components/mappings/Positions.svelte";
 import { composeLink } from "#/lib/state/compose.ts";
+import { withItem } from "#/lib/state/selection.ts";
 
 type Props = { pair: SuggestedPair; suggestion: Suggestion; accepted: string[] };
 
@@ -21,10 +22,6 @@ const several = $derived(mappings.length > 1);
 
 function places(sides: MappedEntry[]) {
   return sides.map(({ places }) => written(places)).join(", ");
-}
-
-function toggle(proposal: string, on: boolean) {
-  accepted = on ? [...accepted, proposal] : accepted.filter((other) => other !== proposal);
 }
 </script>
 
@@ -66,7 +63,7 @@ function toggle(proposal: string, on: boolean) {
       {several ? "Suggested mappings" : "Suggested mapping"}
       {#if several}<Chip size="xs">{mappings.length}</Chip>{/if}
     </SectionHeading>
-    {#each mappings as { proposal, comparison, edit, deny, current } (proposal)}
+    {#each mappings as { proposal, comparison, current } (proposal)}
       {const here = $derived(places(comparison.left))}
       <Panel class="overflow-hidden text-label">
         <div class="flex items-center gap-2.5 bg-white/2 px-3 py-2">
@@ -75,7 +72,7 @@ function toggle(proposal: string, on: boolean) {
               aria-label={`Accept ${here}`}
               checked={accepted.includes(proposal)}
               disabled={!current}
-              onCheckedChange={(on) => toggle(proposal, on === true)}
+              onCheckedChange={(on) => (accepted = withItem(accepted, proposal, on === true))}
             />
           {/if}
           <p class="min-w-0 flex-1 wrap-anywhere">
@@ -89,14 +86,14 @@ function toggle(proposal: string, on: boolean) {
               size="sm"
               variant="ghost"
               label="Edit mapping"
-              {...composeLink(edit)}
+              {...composeLink({ suggestion: proposal })}
             />
             <IconButton
               icon={Unlink}
               size="sm"
               variant="ghost"
               label="Mark as not equivalent"
-              {...composeLink(deny)}
+              {...composeLink({ suggestion: proposal, negative: true })}
             />
           {/if}
         </div>

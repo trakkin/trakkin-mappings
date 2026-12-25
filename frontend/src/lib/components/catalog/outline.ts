@@ -1,24 +1,10 @@
-import type { EntryDetails, Place, View } from "#/lib/api/generated/client.ts";
-import { formatDate } from "#/lib/format.ts";
+import type { Entry, EntryDetails, Part, PartConnection, Place, View } from "#/lib/api/generated/client.ts";
+import { formatDate, joined } from "#/lib/format.ts";
 
-type Link = {
-  to: string;
-  via: string | null;
-  mappings: string[];
-  places: Place[];
-  title: string | null;
-  date: string | null;
-};
+type Link = Omit<PartConnection, "first" | "count">;
 
-export type Node = {
-  label: string;
+export type Node = Omit<Part, "parent" | "title"> & {
   name: string;
-  dimension: string;
-  value: string;
-  unit: string;
-  target: string | null;
-  regular: boolean;
-  date: string | null;
   path: [string, string][];
   children: Node[];
   links: Map<string, Link[]>;
@@ -31,10 +17,13 @@ export type Line = Pick<Link, "to" | "via" | "mappings" | "title"> & { here: str
 export type Group = { source: string; lines: Line[]; covered?: Covered };
 
 const itself = "The entry itself";
-const separator = " \u00b7 ";
 
 export function sourceOf(reference: string) {
   return reference.slice(0, reference.indexOf("://"));
+}
+
+export function entryName({ title, reference }: Entry) {
+  return title || reference;
 }
 
 export function outline({ entry, parts, part_connections }: EntryDetails): Node {
@@ -48,8 +37,10 @@ export function outline({ entry, parts, part_connections }: EntryDetails): Node 
     }
   }
   const root: Node = {
-    label: entry.title || entry.reference,
-    name: entry.title || entry.reference,
+    label: entryName(entry),
+    named: true,
+    name: entryName(entry),
+    kind: "",
     dimension: "",
     value: "",
     unit: "",
@@ -97,11 +88,6 @@ export function follow(node: Node, path: string): Node[] {
   return next ? [next, ...follow(next, path.slice(next.label.length + 1))] : [];
 }
 
-export function kindOf({ dimension }: Node) {
-  const name = dimension.replaceAll("_", " ");
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
-
 export function period(node: Node) {
   if (!node.children.length) return node.date ? formatDate(node.date) : "";
   const years = leaves(node)
@@ -128,7 +114,7 @@ export function matches(node: Node, source: string, above: string[] = []): Line[
       via: found[0].link.via,
       mappings: [...new Set(found.flatMap(({ link }) => link.mappings))],
       title: found.length === 1 ? found[0].link.title : null,
-      here: positions(node, new Set(found.map(({ leaf }) => leaf)), above).join(", ") || above.join(separator),
+      here: positions(node, new Set(found.map(({ leaf }) => leaf)), above).join(", ") || joined(...above),
       there: written([...new Set(found.map(({ link }) => link.places))].flat()),
     }),
   );
@@ -166,7 +152,7 @@ export function entryGroups({ connections }: EntryDetails, root: Node): Group[] 
 export function written(places: Place[]) {
   if (!places.length) return itself;
   return Array.from(
-    Map.groupBy(places, ({ within, unit }) => within + separator + unit),
+    Map.groupBy(places, ({ within, unit }) => JSON.stringify([within, unit])),
     (group) => {
       const [{ within, unit }] = group[1];
       const spans: { first: string; last: string | null }[] = [];
@@ -176,7 +162,7 @@ export function written(places: Place[]) {
         else if (previous?.first !== first) spans.push({ first, last });
       }
       const shown = spans.map(({ first, last }) => (last === null ? `${first}+` : range(first, last))).join(", ");
-      return [within, unit ? `${unit} ${shown}` : shown].filter(Boolean).join(separator);
+      return joined(within, unit ? `${unit} ${shown}` : shown);
     },
   ).join(", ");
 }
@@ -189,13 +175,9 @@ function range(first: string, last: string) {
 export function leftOver(root: Node, source: string) {
   const open = leavesWithin(root).filter(({ node }) => node.regular && !node.links.has(source));
   return Array.from(
-    Map.groupBy(open, ({ above }) => above.join(separator)),
+    Map.groupBy(open, ({ above }) => joined(...above)),
     ([within, found]) => ({ within, nodes: found.map(({ node }) => node) }),
   );
-}
-
-function isNamed({ label, value }: Node) {
-  return !label.endsWith(` ${value}`);
 }
 
 function positions(node: Node, chosen: Set<Node>, above: string[]): string[] {
@@ -203,12 +185,12 @@ function positions(node: Node, chosen: Set<Node>, above: string[]): string[] {
   let runs: Node[][] = [];
   let previous: Node | undefined;
   const finish = () => {
-    if (runs.length) found.push([...above, runs.map(span).join(", ")].join(separator));
+    if (runs.length) found.push(joined(...above, runs.map(span).join(", ")));
     runs = [];
   };
   for (const child of node.children) {
     if (leaves(child).every((leaf) => chosen.has(leaf))) {
-      if (previous && !isNamed(previous) && !isNamed(child) && previous.dimension === child.dimension)
+      if (previous && !previous.named && !child.named && previous.dimension === child.dimension)
         runs.at(-1)!.push(child);
       else runs.push([child]);
       previous = child;
@@ -225,7 +207,7 @@ function positions(node: Node, chosen: Set<Node>, above: string[]): string[] {
 
 function span(run: Node[]) {
   const [first, last] = [run[0], run.at(-1)!];
-  return isNamed(first) ? first.label : [first.unit, range(first.value, last.value)].filter(Boolean).join(" ");
+  return first.named ? first.label : [first.unit, range(first.value, last.value)].filter(Boolean).join(" ");
 }
 
 /** Writes parts as one side of a mapping statement. */

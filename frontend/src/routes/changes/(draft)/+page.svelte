@@ -11,15 +11,16 @@ import Inspector from "#/lib/components/layout/Inspector.svelte";
 import PagedList from "#/lib/components/layout/PagedList.svelte";
 import { describe } from "#/lib/components/mappings/pair.ts";
 import PairTable from "#/lib/components/mappings/PairTable.svelte";
+import { countLabel } from "#/lib/format.ts";
 import { composeLink } from "#/lib/state/compose.ts";
 import { withParams } from "#/lib/state/location.ts";
+import { currentPage, pageLimit } from "#/lib/state/pagination.ts";
 import ChangePanel from "#/routes/changes/ChangePanel.svelte";
-import { countChanges } from "#/routes/changes/submission.ts";
 import type { PageProps as Props } from "./$types";
 
 let { data }: Props = $props();
 
-const { draft, limit, opened } = $derived(data);
+const { draft, opened } = $derived(data);
 const selected = $derived(opened?.key ?? "");
 const all = $derived(
   draft.changes.map(({ key, change, pair, findings }) => ({
@@ -31,11 +32,8 @@ const all = $derived(
   })),
 );
 const index = $derived(all.findIndex(({ key }) => key === selected));
-const pageIndex = $derived(
-  index < 0
-    ? Math.min(Number(page.url.searchParams.get("page")), Math.floor(Math.max(0, all.length - 1) / limit))
-    : Math.floor(index / limit),
-);
+const limit = $derived(pageLimit(page.url, "draft"));
+const pageIndex = $derived(currentPage(page.url, limit, all.length, index));
 const rows = $derived(all.slice(pageIndex * limit, (pageIndex + 1) * limit));
 const back = $derived(withParams(page.url, { selected: null, page: pageIndex ? String(pageIndex) : null }));
 let clearing = $state(false);
@@ -67,7 +65,7 @@ async function discard(key: string | undefined, next: string) {
   <PageToolbar label="Draft">
     <div class="flex flex-wrap items-center gap-2">
       <p class="min-w-0 grow text-label text-text-secondary">
-        {countChanges(all.length)}
+        {countLabel(all.length, "change")}
         {#if draft.updates}for pull request #{draft.updates}{/if}
       </p>
       <Button
@@ -168,7 +166,7 @@ async function discard(key: string | undefined, next: string) {
     {#if draft.updates}
       Pull request #{draft.updates} stays as it was last submitted.
     {:else}
-      This removes {countChanges(all.length)} from your draft.
+      This removes {countLabel(all.length, "change")} from your draft.
     {/if}
   </AlertDialog.Confirm>
 </AlertDialog.Root>

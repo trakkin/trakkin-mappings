@@ -5,7 +5,9 @@ use std::{
 
 use num_traits::{FromPrimitive, ToPrimitive};
 use serde::{Deserialize, Serialize};
-use trakkin_mappings_language::{Coordinates, Domain, Fragment, Identifier, Interval, NativeRef};
+use trakkin_mappings_language::{
+    Coordinates, Domain, Fragment, Identifier, Interval, NativeRef, Record,
+};
 use trakkin_mappings_source::{
     projection::{
         DimensionRole, Outline, Path, capitalized, coordinate_label, coordinate_name, selector,
@@ -204,9 +206,7 @@ impl<'a> Stretch<'a> {
         };
         let view = self.view.iter().filter(|_| self.rank > 0).map(label);
         let within = self.within.iter().map(|(name, value)| label((name, value)));
-        let document = entries
-            .get(self.reference)
-            .and_then(|entry| entry.document.as_ref());
+        let document = document(entries, self.reference);
         let (first, last) = match values {
             Values::One(value) => (value.clone(), Some(value.clone())),
             Values::Numbers(first, last) => (first.to_string(), last.map(|last| last.to_string())),
@@ -231,6 +231,22 @@ impl Values {
             Self::Numbers(first, last) => last.map(|last| *first..=last),
         }
     }
+}
+
+/// The entries that mappings connect.
+pub(crate) fn roots<'a>(records: impl IntoIterator<Item = &'a Record>) -> Vec<&'a NativeRef> {
+    records
+        .into_iter()
+        .flat_map(|record| record.statement().selections())
+        .map(|selection| &selection.root)
+        .collect()
+}
+
+pub(crate) fn document<'a>(
+    entries: &'a Entries,
+    reference: &NativeRef,
+) -> Option<&'a NativeDocument> {
+    entries.get(reference)?.document.as_ref()
 }
 
 /// The word before a position, unless the entry has only one kind of them.

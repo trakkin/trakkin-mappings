@@ -22,7 +22,6 @@ const { change, comparison, before, after, findings } = $derived(details);
   <PairHeader
     {...describe(comparison)}
     operator={comparison.operator}
-    relation={comparison.relation}
     {change}
   />
   {#if comparison.positions.length}

@@ -6,11 +6,11 @@ use axum::{
 };
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use trakkin_mappings_changelog::{Change, Day, History, Mapping, Selection};
+use trakkin_mappings_changelog::{Change, History, Mapping, Page, Selection};
 use trakkin_mappings_language::{EvaluationBudget, Meaning, NativeRef, Record, evaluate};
 
 use crate::{
-    places::{Entries, Place, Stretch},
+    places::{Entries, Place, Stretch, roots},
     presentation::{Entry, Pair},
     response::{WebError, WebResult},
     search::page_size,
@@ -36,19 +36,6 @@ pub(crate) struct MappingsQuery {
     #[param(required = false)]
     offset: usize,
     limit: Option<u32>,
-}
-
-#[derive(Serialize, utoipa::ToSchema)]
-pub(crate) struct Changelog {
-    days: Vec<Day>,
-    #[schema(required = true, value_type = Option<String>, format = Date)]
-    later: Option<NaiveDate>,
-    #[schema(required = true, value_type = Option<String>, format = Date)]
-    earlier: Option<NaiveDate>,
-    #[schema(required = true, value_type = Option<String>, format = Date)]
-    first: Option<NaiveDate>,
-    #[schema(required = true, value_type = Option<String>, format = Date)]
-    last: Option<NaiveDate>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -82,22 +69,15 @@ struct Linked<'a> {
     summary = "List the days on which mappings or source entries changed",
     params(DaysQuery),
     responses(
-        (status = 200, description = "List the days on which mappings or source entries changed", body = Changelog),
+        (status = 200, description = "List the days on which mappings or source entries changed", body = Page),
         (status = "default", description = "Request failed", body = crate::response::Problem)
     )
 )]
 pub(crate) async fn changelog(
     State(app): State<WebState>,
     Query(query): Query<DaysQuery>,
-) -> WebResult<Json<Changelog>> {
-    let page = app.changelog.page(query.date, DAYS_PER_PAGE).await?;
-    Ok(Json(Changelog {
-        days: page.days,
-        later: page.later,
-        earlier: page.earlier,
-        first: page.first,
-        last: page.last,
-    }))
+) -> WebResult<Json<Page>> {
+    Ok(Json(app.changelog.page(query.date, DAYS_PER_PAGE).await?))
 }
 
 #[utoipa::path(
@@ -138,13 +118,10 @@ pub(crate) async fn mappings(
             eprintln!("Changelog unavailable: {error:#}");
             WebError::unavailable("Trakkin couldn't read the mapping history.")
         })?;
-    let references = mappings
+    let records = mappings
         .iter()
-        .flat_map(|mapping| mapping.before().chain(mapping.after()))
-        .flat_map(|record| record.statement().selections())
-        .map(|selection| &selection.root)
-        .collect::<Vec<_>>();
-    let entries = app.catalog.lookup(&references).await?;
+        .flat_map(|mapping| mapping.before().chain(mapping.after()));
+    let entries = app.catalog.lookup(&roots(records)).await?;
     Ok(Json(
         mappings
             .iter()
@@ -387,7 +364,7 @@ mod tests {
                 let added = changed(day, Change::Added).await;
                 assert_eq!(added.as_array().unwrap().len(), 1);
                 assert_eq!(added[0]["entry"]["title"], "Sky");
-                assert_eq!(added[0]["pair"]["relation"], "Equivalent");
+                assert_eq!(added[0]["pair"]["operator"], "<=>");
                 assert_eq!(places(&added[0]), ["Season 1: 1 to 12"]);
 
                 repository.write(

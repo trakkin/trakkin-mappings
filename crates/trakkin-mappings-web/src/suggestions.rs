@@ -18,12 +18,12 @@ use trakkin_mappings_source::{
 };
 
 use crate::{
-    auth,
-    author::{self, ComposeQuery},
+    auth, author,
+    dismissals::{dismiss, hide_dismissed},
     mappings::{Comparison, compare},
-    places::Entries,
+    places::{Entries, document},
     presentation::Entry,
-    record::parse_record,
+    record::{parse_digests, parse_record},
     response::{WebError, WebResult},
     search::SearchQuery,
     state::{App, WebState},
@@ -82,12 +82,8 @@ struct SuggestedMapping {
     #[schema(value_type = String)]
     proposal: Digest,
     comparison: Comparison,
-    #[schema(required = true)]
-    confidence: Option<i64>,
     eligible: bool,
     current: bool,
-    edit: ComposeQuery,
-    deny: ComposeQuery,
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -129,13 +125,6 @@ pub(crate) async fn suggestions(
         search_hints,
         ..Suggestions::default()
     };
-    let search = match search {
-        Ok(search) => search,
-        Err(message) => {
-            page.error = Some(message);
-            return Ok(Json(page));
-        }
-    };
     let Some(revision) = app.visible_revision().await? else {
         page.error = Some("This server hasn't indexed the mapping repository yet.".into());
         return Ok(Json(page));
@@ -149,9 +138,7 @@ pub(crate) async fn suggestions(
     }
     let pending = |sql: &mut QueryBuilder<Postgres>| {
         if let Some(user) = &user {
-            sql.push(" AND NOT EXISTS (SELECT 1 FROM mappings_web.dismissal d WHERE d.account = ")
-                .push_bind(user.id)
-                .push(" AND d.version = proposal.version)");
+            hide_dismissed(sql, user.id, "proposal.version");
         }
         if !accepted.is_empty() {
             sql.push(" AND proposal.version <> ALL(")
@@ -159,16 +146,18 @@ pub(crate) async fn suggestions(
                 .push(")");
         }
     };
-    let queue = Queue {
-        search,
-        visibility: Some(&pending),
-        review_only,
-    };
     let start = query.cursor()?.unwrap_or(0);
-    let pairs = app
-        .proposals
-        .pairs(revision.as_str(), &queue, start, query.size());
-    match query.run("suggestions", pairs).await? {
+    let pairs = query.run("suggestions", async {
+        let queue = Queue {
+            search: search?,
+            visibility: Some(&pending),
+            review_only,
+        };
+        let proposals = &app.proposals;
+        let pairs = proposals.pairs(revision.as_str(), &queue, start, query.size());
+        Ok(pairs.await)
+    });
+    match pairs.await? {
         Ok(Some(found)) => {
             let references = found
                 .pairs
@@ -204,13 +193,7 @@ pub(crate) async fn suggestion(
     State(app): State<WebState>,
     Query(query): Query<SuggestionQuery>,
 ) -> WebResult<Json<Suggestion>> {
-    let versions = query
-        .proposals
-        .split(',')
-        .take(author::DRAFT_LIMIT)
-        .map(str::parse)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(WebError::bad)?;
+    let versions = parse_digests(&query.proposals, author::DRAFT_LIMIT)?;
     let found = load(&app, &versions).await?;
     let Some(Proposal {
         root, counterpart, ..
@@ -219,11 +202,7 @@ pub(crate) async fn suggestion(
         return Err(WebError::bad("Choose a suggestion."));
     };
     let entries = app.catalog.lookup(&[root, counterpart]).await?;
-    let [left, right] = [root, counterpart].map(|reference| {
-        entries
-            .get(reference)
-            .and_then(|entry| entry.document.as_ref())
-    });
+    let [left, right] = [root, counterpart].map(|reference| document(&entries, reference));
     let facts = facts(left, right);
     let statements = found
         .iter()
@@ -237,18 +216,8 @@ pub(crate) async fn suggestion(
             .into_iter()
             .zip(comparisons)
             .map(|(proposal, comparison)| SuggestedMapping {
-                edit: ComposeQuery {
-                    suggestion: Some(proposal.version.clone()),
-                    ..ComposeQuery::default()
-                },
-                deny: ComposeQuery {
-                    suggestion: Some(proposal.version.clone()),
-                    negative: Some(true),
-                    ..ComposeQuery::default()
-                },
                 proposal: proposal.version,
                 comparison,
-                confidence: proposal.confidence,
                 eligible: proposal.tier == Tier::Commit,
                 current: proposal.current,
             })
@@ -289,20 +258,8 @@ pub(crate) async fn decide(
     }
     match form.action {
         SuggestionAction::Dismiss => {
-            sqlx::query(
-                "INSERT INTO mappings_web.dismissal (account, version)
-                 SELECT $1 AS account, version FROM unnest($2::text[]) AS version
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(account.id)
-            .bind(
-                proposals
-                    .iter()
-                    .map(|proposal| proposal.version.to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .execute(&app.pool)
-            .await?;
+            let versions = proposals.iter().map(|proposal| &proposal.version);
+            dismiss(&app.pool, account.id, versions).await?;
         }
         SuggestionAction::Accept => {
             let (version, mut edits) = author::draft(&app, account.id).await?;

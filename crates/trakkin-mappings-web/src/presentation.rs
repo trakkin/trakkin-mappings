@@ -1,14 +1,12 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
-use trakkin_mappings_language::{
-    Expression, Interval, Meaning, NativeRef, Operator, Polarity, Relation, Statement,
-};
+use trakkin_mappings_language::{Expression, Interval, Meaning, NativeRef, Statement};
 use trakkin_mappings_source::{
     projection::matching_title, registry::registered, storage::catalog::NativeDocument,
 };
 
-use crate::places::{Entries, Place};
+use crate::places::{Entries, Place, document};
 
 #[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct SourceLabel {
@@ -37,7 +35,6 @@ pub(crate) struct Entry {
 pub(crate) struct Pair {
     pub left: Vec<MappedEntry>,
     pub operator: &'static str,
-    pub relation: &'static str,
     pub right: Vec<MappedEntry>,
 }
 
@@ -102,12 +99,7 @@ impl Entry {
     }
 
     pub fn resolve(reference: &NativeRef, entries: &Entries) -> Self {
-        Self::new(
-            reference,
-            entries
-                .get(reference)
-                .and_then(|entry| entry.document.as_ref()),
-        )
+        Self::new(reference, document(entries, reference))
     }
 }
 
@@ -134,18 +126,8 @@ impl Pair {
         Self {
             left: side(&statement.left, meaning.map(|meaning| &meaning.left)),
             operator: statement.operator.as_str(),
-            relation: relation(statement.operator),
             right: side(&statement.right, meaning.map(|meaning| &meaning.right)),
         }
-    }
-}
-
-fn relation(operator: Operator) -> &'static str {
-    match (operator.relation, operator.polarity) {
-        (Relation::Eq, Polarity::Assert) => "Equivalent",
-        (Relation::Implies, Polarity::Assert) => "Implies",
-        (Relation::Eq, Polarity::Reject) => "Not equivalent",
-        (Relation::Implies, Polarity::Reject) => "Doesn't imply",
     }
 }
 

@@ -9,7 +9,7 @@ import {
   type MappingPosition as Position,
 } from "#/lib/api/generated/client.ts";
 import { sourceOf } from "#/lib/components/catalog/outline.ts";
-import { formatDate } from "#/lib/format.ts";
+import { formatDate, joined } from "#/lib/format.ts";
 import { sourceIcon, sourceItems, sourceName } from "#/lib/state/sources.ts";
 
 async function request<T>(response: Promise<T>) {
@@ -46,7 +46,7 @@ function editorEntry({ entry, parts }: Listed): MappingEntry {
   return {
     reference: entry.reference,
     title: entry.title,
-    detail: about(entry.kind, entry.year),
+    detail: joined(entry.kind, entry.year),
     source: { name: sourceName(source), icon: sourceIcon(source) ?? null },
     image: entry.image,
     link: entry.source_url,
@@ -58,10 +58,6 @@ function editorPosition({ title, date, minutes, ...position }: Position): Mappin
   return {
     ...position,
     detail: title ?? "",
-    note: about(date && formatDate(date), minutes && `${minutes} min`),
+    note: joined(date && formatDate(date), minutes && `${minutes} min`),
   };
-}
-
-function about(...parts: unknown[]) {
-  return parts.filter(Boolean).join(" \u00b7 ");
 }

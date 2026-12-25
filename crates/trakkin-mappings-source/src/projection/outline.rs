@@ -34,10 +34,11 @@ pub struct Part {
 }
 
 impl Outline {
+    /// Reads the parts in the chosen view, or in the preferred one if none is chosen.
     pub fn read(
         reader: &mut ObservationReader<'_>,
         reference: &NativeRef,
-        view: Option<&Coordinates>,
+        chosen: impl Fn(&Coordinates) -> bool,
     ) -> Result<Self> {
         let (source, native_kind, id) = native_parts(reference)?;
         let record = reader
@@ -87,11 +88,8 @@ impl Outline {
         }
         ranks.sort();
         outline.views = ranks.into_iter().map(|(_, view)| view).collect();
-        outline.view = view
-            .filter(|view| outline.views.contains(view))
-            .or(outline.views.first())
-            .cloned()
-            .unwrap_or_default();
+        let view = outline.views.iter().find(|view| chosen(view));
+        outline.view = view.or(outline.views.first()).cloned().unwrap_or_default();
         for (context, path, regular, details) in found {
             if context.is_empty() || context == outline.view {
                 let part = outline.insert(&path);

@@ -3,6 +3,7 @@ mod auth;
 mod author;
 mod catalog;
 mod changelog;
+mod dismissals;
 mod entry;
 #[cfg(feature = "bundled")]
 mod frontend;

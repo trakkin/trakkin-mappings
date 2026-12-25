@@ -1,9 +1,15 @@
 import type { ReadonlyURL } from "$app/state";
 import { preference } from "@trakkin/svelte/preferences";
+import { countLabel } from "#/lib/format.ts";
 
 type Table = keyof typeof rows;
 
 type Position = { pageIndex: number; offset: number | null; previous: string };
+
+/** The parameters that choose what a searchable list shows. */
+export const searchParams = ["q", "filter", "source", "unmapped", "cursor"] as const;
+
+type SearchParams = { [name in (typeof searchParams)[number]]?: string };
 
 type Pages = {
   pageIndex: number;
@@ -43,19 +49,19 @@ export function pageLimit(url: ReadonlyURL, table: Table) {
   return pageSize(window.innerHeight - controls[compact], row);
 }
 
-export function listQuery(url: ReadonlyURL) {
-  const read = (name: string) => url.searchParams.get(name) ?? undefined;
-  return {
-    q: read("q"),
-    filter: read("filter"),
-    source: read("source"),
-    unmapped: read("unmapped"),
-    cursor: read("cursor"),
-  };
+export function listQuery(url: ReadonlyURL): SearchParams {
+  return Object.fromEntries(searchParams.map((name) => [name, url.searchParams.get(name) ?? undefined]));
 }
 
 export function searchScope(url: ReadonlyURL) {
   return JSON.stringify({ ...listQuery(url), cursor: undefined });
+}
+
+/** The page with the selected row of a list, or the page in the address if no row is selected. */
+export function currentPage(url: ReadonlyURL, limit: number, total: number, selected: number) {
+  if (selected >= 0) return Math.floor(selected / limit);
+  const last = Math.floor(Math.max(0, total - 1) / limit);
+  return Math.min(Number(url.searchParams.get("page")), last);
 }
 
 function numberedPages(url: URL, limit: number, total: number): Pages {
@@ -110,8 +116,12 @@ export function pagination(url: URL, limit: number, count: number, next?: string
   };
 }
 
-export function resultRange({ offset, next }: Pages, count: number, total?: number | null) {
-  if (!count || offset === null) return `${count} ${count === 1 ? "result" : "results"}`;
+export function resultRange(
+  { offset, next }: { offset: number | null; next?: unknown },
+  count: number,
+  total?: number | null,
+) {
+  if (!count || offset === null) return countLabel(count, "result");
   const end = offset + count;
   const range = count === 1 ? end.toLocaleString() : `${(offset + 1).toLocaleString()}\u2013${end.toLocaleString()}`;
   if (!next) return `${range} of ${end.toLocaleString()}`;

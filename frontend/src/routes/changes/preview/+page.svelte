@@ -17,8 +17,8 @@ import {
 import { preference } from "@trakkin/svelte/preferences";
 import { getErrorMessage } from "#/lib/api/client.ts";
 import { submitDraft } from "#/lib/api/generated/client.ts";
+import { countLabel } from "#/lib/format.ts";
 import Patch from "#/routes/changes/preview/Patch.svelte";
-import { countChanges } from "#/routes/changes/submission.ts";
 import type { PageProps as Props } from "./$types";
 
 let { data }: Props = $props();
@@ -91,7 +91,7 @@ async function submit(direct: boolean) {
         href={draft}
       />
       <p class="min-w-0 grow text-label wrap-anywhere text-text-secondary">
-        {countChanges(preview.changes)} to {preview.repository}
+        {countLabel(preview.changes, "change")} to {preview.repository}
         <span class="ml-1 text-success tabular-nums">+{preview.diff.stats.additions}</span>
         <span class="text-danger tabular-nums">&minus;{preview.diff.stats.deletions}</span>
       </p>
@@ -112,7 +112,9 @@ async function submit(direct: boolean) {
       {split}
     />
   </div>
-  <footer class="decision-bar page-gutter shrink-0">
+  <footer
+    class="page-gutter flex shrink-0 flex-wrap items-center gap-2 border-t border-border-subtle py-(--toolbar-padding)"
+  >
     <div class="min-w-0 flex-1 basis-80 space-y-1.5 text-label">
       {#if preview.agreement}
         <div class="flex items-center gap-2">
@@ -163,7 +165,7 @@ async function submit(direct: boolean) {
       error={rejected}
       onconfirm={() => submit(true)}
     >
-      This adds {countChanges(preview.changes)} to <strong>{preview.base_branch}</strong> in
+      This adds {countLabel(preview.changes, "change")} to <strong>{preview.base_branch}</strong> in
       <strong>{preview.repository}</strong> without a pull request.
     </AlertDialog.Confirm>
   </AlertDialog.Root>

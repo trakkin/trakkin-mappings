@@ -23,10 +23,12 @@ export type PairTableRow = {
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 import { Checkbox, Chip } from "@trakkin/svelte";
+import { entryName } from "#/lib/components/catalog/outline.ts";
 import ListHeader from "#/lib/components/layout/ListHeader.svelte";
 import ListRow from "#/lib/components/layout/ListRow.svelte";
 import ChangeChip from "#/lib/components/mappings/ChangeChip.svelte";
 import PairRow from "#/lib/components/mappings/PairRow.svelte";
+import { withItem } from "#/lib/state/selection.ts";
 
 type Props = {
   label: string;
@@ -46,11 +48,7 @@ const onPage = $derived(choices.filter((key) => checked?.includes(key)).length);
 const available = $derived(Math.min(choices.length, onPage + Math.max(room, 0)));
 
 function name(side: Side[]) {
-  return side.map(({ entry }) => entry.title || entry.reference).join(", ");
-}
-
-function check(key: string, value: boolean) {
-  checked = value ? [...(checked ?? []), key] : checked?.filter((other) => other !== key);
+  return side.map(({ entry }) => entryName(entry)).join(", ");
 }
 
 function checkAll(value: boolean) {
@@ -117,7 +115,7 @@ function checkAll(value: boolean) {
             aria-label={`Select ${name(left)}`}
             checked={chosen}
             disabled={!chosen && (room < 1 || !choices.includes(key))}
-            onCheckedChange={(value) => check(key, value === true)}
+            onCheckedChange={(value) => (checked = withItem(checked, key, value === true))}
           />
         </span>
       {/if}

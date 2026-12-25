@@ -80,14 +80,11 @@ pub(crate) async fn entries(
     Query(query): Query<SearchQuery>,
 ) -> WebResult<Json<Catalog>> {
     let (search_hints, search) = query.prepare(&app, Vec::new()).await?;
-    let found = match search {
-        Ok(search) => {
-            let page = app.catalog.search(&search, query.cursor()?, query.size());
-            query.run("entries", page).await?
-        }
-        Err(message) => Err(message),
-    };
-    let (page, error) = match found {
+    let after = query.cursor()?;
+    let page = query.run("entries", async {
+        Ok(app.catalog.search(&search?, after, query.size()).await)
+    });
+    let (page, error) = match page.await? {
         Ok(page) => (page, None),
         Err(message) => (Default::default(), Some(message)),
     };

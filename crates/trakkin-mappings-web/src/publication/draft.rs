@@ -64,7 +64,6 @@ pub(crate) struct DraftPreview {
     #[schema(required = true)]
     agreement: Option<Agreement>,
     base_branch: String,
-    revision: String,
     token: String,
     diff: PatchDiff,
 }
@@ -197,7 +196,6 @@ pub(crate) async fn preview(
             url: agreement.url,
         }),
         base_branch: preview.base_branch,
-        revision: preview.revision.to_string(),
         token: preview.digest.to_string(),
         diff: diff.await?,
     }))

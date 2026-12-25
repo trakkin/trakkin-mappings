@@ -6,7 +6,7 @@ use std::{
 use serde::Serialize;
 use trakkin_mappings_index::{Connection, Span};
 use trakkin_mappings_language::{Digest, Fragment, NativeRef};
-use trakkin_mappings_source::projection::{Outline, UnitDetails};
+use trakkin_mappings_source::projection::Outline;
 
 use crate::places::{Entries, Place, Stretch, Values};
 
@@ -27,8 +27,6 @@ pub(crate) struct PartConnection {
     places: Vec<Place>,
     #[schema(required = true)]
     title: Option<String>,
-    #[schema(required = true)]
-    date: Option<String>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -50,7 +48,7 @@ struct Candidate<'a> {
     rank: usize,
     here: Vec<Place>,
     there: Vec<Place>,
-    details: Option<UnitDetails>,
+    title: Option<String>,
 }
 
 pub(crate) struct Placement<'a> {
@@ -118,16 +116,16 @@ impl<'a> Placement<'a> {
             let reached = there
                 .as_ref()
                 .and_then(|there| there.reached(values, fragment));
-            let details = there
+            let title = there
                 .as_ref()
                 .zip(reached.as_ref())
                 .and_then(|(there, at)| {
                     let outline = compared.get(there.reference)?;
                     let part = outline.find(&there.path(&at.first()))?;
-                    Some(outline.parts[part].details.clone())
+                    outline.parts[part].details.titles.first().cloned()
                 });
             Candidate {
-                details,
+                title,
                 ..candidate(reached)
             }
         });
@@ -248,7 +246,7 @@ impl<'a> Candidate<'a> {
             rank,
             here: Vec::new(),
             there,
-            details: None,
+            title: None,
         }
     }
 
@@ -266,7 +264,6 @@ impl<'a> Candidate<'a> {
 
 impl PartConnection {
     fn new(first: usize, candidate: &Candidate<'_>) -> Self {
-        let details = candidate.details.as_ref();
         Self {
             first,
             count: 1,
@@ -274,8 +271,7 @@ impl PartConnection {
             via: candidate.via.cloned(),
             mappings: candidate.mappings.iter().copied().cloned().collect(),
             places: candidate.there.clone(),
-            title: details.and_then(|details| details.titles.first().cloned()),
-            date: details.and_then(|details| details.date.clone()),
+            title: candidate.title.clone(),
         }
     }
 }

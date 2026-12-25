@@ -1,19 +1,8 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import type { ComposeQuery, GetComposerParams } from "#/lib/api/generated/client.ts";
+import type { GetComposerParams } from "#/lib/api/generated/client.ts";
 
 const keys = ["create", "edit", "draft", "left", "right", "suggestion", "negative"] as const;
-
-function parameters(query: ComposeQuery): GetComposerParams {
-  return {
-    edit: query.edit ?? undefined,
-    draft: query.draft ?? undefined,
-    left: query.left ?? undefined,
-    right: query.right ?? undefined,
-    suggestion: query.suggestion ?? undefined,
-    negative: query.negative ?? undefined,
-  };
-}
 
 function composeUrl(query: GetComposerParams | null) {
   const url = new URL(page.url.href);
@@ -28,18 +17,18 @@ export function composing(): GetComposerParams | null {
   if (page.state.compose) return page.state.compose;
   const { searchParams } = page.url;
   if (!keys.some((key) => searchParams.has(key))) return null;
-  return parameters({
-    edit: searchParams.get("edit"),
-    draft: searchParams.get("draft"),
-    left: searchParams.get("left"),
-    right: searchParams.get("right"),
-    suggestion: searchParams.get("suggestion"),
-    negative: searchParams.get("negative") === "true" || null,
-  });
+  const read = (key: (typeof keys)[number]) => searchParams.get(key) ?? undefined;
+  return {
+    edit: read("edit"),
+    draft: read("draft"),
+    left: read("left"),
+    right: read("right"),
+    suggestion: read("suggestion"),
+    negative: read("negative") === "true" || undefined,
+  };
 }
 
-export function openComposer(query: ComposeQuery) {
-  const compose = parameters(query);
+export function openComposer(compose: GetComposerParams) {
   void goto(composeUrl(compose), { shallow: true, state: { compose } });
 }
 
@@ -53,8 +42,8 @@ export function finishComposing() {
   return goto(composeUrl(null), { replace: true, reset: false, refreshAll: true, state: { saved: true } });
 }
 
-export function composeLink(query: ComposeQuery) {
-  const url = composeUrl(parameters(query));
+export function composeLink(query: GetComposerParams) {
+  const url = composeUrl(query);
   return {
     href: url.pathname + url.search,
     onclick: (event: MouseEvent) => {

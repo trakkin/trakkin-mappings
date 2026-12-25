@@ -14,7 +14,7 @@ type Props = { entry: Entry; to: Entry; mapping: OpenedMapping };
 let { entry, to, mapping }: Props = $props();
 
 const { line, mappings } = $derived(mapping);
-const edit = $derived(mayCompose() && mappings.length === 1 ? mappings[0].edit : null);
+const edit = $derived(mayCompose() && mappings.length === 1 ? { edit: mappings[0].id } : null);
 </script>
 
 {#snippet actions()}
@@ -32,8 +32,6 @@ const edit = $derived(mayCompose() && mappings.length === 1 ? mappings[0].edit :
 <Inspector
   title="Mapping"
   back={withParams(page.url, { mapping: null })}
-  rows={[]}
-  index={-1}
   {edit}
   actions={edit ? actions : undefined}
 >
@@ -42,6 +40,5 @@ const edit = $derived(mayCompose() && mappings.length === 1 ? mappings[0].edit :
     {line}
     {to}
     {mappings}
-    editable={mayCompose()}
   />
 </Inspector>

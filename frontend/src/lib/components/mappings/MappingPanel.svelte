@@ -1,19 +1,18 @@
 <script lang="ts">
 import FileCode from "@lucide/svelte/icons/file-code";
 import Pencil from "@lucide/svelte/icons/pencil";
-import { Button, Chip, SectionHeading } from "@trakkin/svelte";
+import { Button, Chip, CopyButton, SectionHeading } from "@trakkin/svelte";
 import type { Comparison, Entry, Fact, Mapping } from "#/lib/api/generated/client.ts";
 import { sourceOf, type Line } from "#/lib/components/catalog/outline.ts";
 import Facts from "#/lib/components/mappings/Facts.svelte";
-import MappingRecord from "#/lib/components/mappings/MappingRecord.svelte";
 import PairHeader from "#/lib/components/mappings/PairHeader.svelte";
 import { formatDate } from "#/lib/format.ts";
-import { composeLink } from "#/lib/state/compose.ts";
+import { composeLink, mayCompose } from "#/lib/state/compose.ts";
 import { sourceName } from "#/lib/state/sources.ts";
 
-type Props = { entry: Entry; line: Line; to: Entry; mappings: Mapping[]; editable: boolean };
+type Props = { entry: Entry; line: Line; to: Entry; mappings: Mapping[] };
 
-let { entry, line, to, mappings, editable }: Props = $props();
+let { entry, line, to, mappings }: Props = $props();
 
 const only = $derived(mappings.length === 1 ? mappings[0].comparison : undefined);
 const operator = $derived(only?.operator ?? "<=>");
@@ -56,26 +55,38 @@ function compare({ left, positions }: Comparison): Fact[] {
   />
 {/if}
 {#if only}
-  <MappingRecord
-    title="Mapping record"
-    text={only.record}
-  />
+  <section class="space-y-2">
+    <div class="control-group">
+      <SectionHeading
+        class="grow"
+        level={3}
+        icon={FileCode}
+      >
+        Mapping record
+      </SectionHeading>
+      <CopyButton
+        value={only.record}
+        label="Copy record"
+      />
+    </div>
+    <pre class="code-block text-label">{only.record}</pre>
+  </section>
 {:else if mappings.length}
   <section class="space-y-2">
     <SectionHeading
       level={3}
       icon={FileCode}
     >
-      Mapping records <Chip size="xs">{mappings.length}</Chip>
+      Mapping records <Chip size="xs">{line.mappings.length}</Chip>
     </SectionHeading>
-    {#each mappings as { id, comparison, edit } (id)}
+    {#each mappings as { id, comparison } (id)}
       <div class="flex items-start gap-2">
         <pre class="code-block min-w-0 flex-1 text-meta">{comparison.record}</pre>
-        {#if editable}
+        {#if mayCompose()}
           <Button
             size="sm"
             icon={Pencil}
-            {...composeLink(edit)}
+            {...composeLink({ edit: id })}
           >
             Edit
           </Button>

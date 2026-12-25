@@ -2,7 +2,7 @@
 import { MappingOperator } from "@trakkin/mapping-editor";
 import { Chip } from "@trakkin/svelte";
 import Artwork from "#/lib/components/catalog/Artwork.svelte";
-import { sourceOf } from "#/lib/components/catalog/outline.ts";
+import { entryName, sourceOf } from "#/lib/components/catalog/outline.ts";
 import SourceTile from "#/lib/components/catalog/SourceTile.svelte";
 import { sideDetail, type Side } from "#/lib/components/mappings/pair.ts";
 
@@ -13,7 +13,7 @@ let { left, right, operator, note }: Props = $props();
 
 {#snippet side([shown, ...others]: Side[], position: string)}
   {const { entry } = $derived(shown)}
-  {const title = $derived(entry.title || entry.reference)}
+  {const title = $derived(entryName(entry))}
   {const detail = $derived(sideDetail(shown))}
   <div class={["flex min-w-0 items-center gap-3", position]}>
     <Artwork

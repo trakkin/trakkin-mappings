@@ -151,7 +151,6 @@ function toggle() {
         <DayMappings
           {day}
           {name}
-          change={view.change}
           {view}
           {columns}
           {size}

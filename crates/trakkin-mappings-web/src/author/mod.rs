@@ -24,7 +24,6 @@ use trakkin_mappings_source::{
     storage::{
         filters::{Filters, search_term},
         search::Search,
-        with_observations,
     },
 };
 
@@ -60,30 +59,21 @@ pub struct PositionsQuery {
     cursor: Option<String>,
 }
 
-#[derive(Default, Deserialize, Serialize, utoipa::IntoParams, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct ComposeQuery {
-    #[serde(skip_serializing_if = "Option::is_none")]
+pub struct ComposeQuery {
     #[param(value_type = Option<String>)]
-    #[schema(value_type = Option<String>)]
-    pub(crate) edit: Option<Digest>,
+    edit: Option<Digest>,
     /// The key of a change in your draft.
-    #[serde(skip_serializing_if = "Option::is_none")]
     #[param(value_type = Option<String>)]
-    #[schema(value_type = Option<String>)]
-    pub(crate) draft: Option<Digest>,
+    draft: Option<Digest>,
     /// The side to start with, as in a mapping statement.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) left: Option<String>,
+    left: Option<String>,
     /// The other side to start with.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) right: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    right: Option<String>,
     #[param(value_type = Option<String>)]
-    #[schema(value_type = Option<String>)]
-    pub(crate) suggestion: Option<Digest>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) negative: Option<bool>,
+    suggestion: Option<Digest>,
+    negative: Option<bool>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -132,7 +122,7 @@ pub async fn picker(
             .lookup(&[&reference])
             .await?
             .into_values()
-            .filter(|entry| entry.state == "Present")
+            .filter(|entry| entry.problem.is_none())
             .filter_map(|entry| entry.document)
             .collect()
     } else {
@@ -178,16 +168,14 @@ pub async fn positions(
             "No source listing is available for this selection.",
         ));
     }
-    let url = app.database_url.clone();
     let reference = query.reference.clone();
     let offset = cursor.map(|(_, offset)| offset.to_owned());
-    let page = trakkin_mappings_source::registry::blocking(move || {
-        with_observations(&url, |reader| {
-            alignment::page(reader, &reference, &query.target, offset.as_deref())
-        })
-    })
-    .await?
-    .map_err(|_| WebError::unavailable("Structural evidence is incomplete or being refreshed."))?;
+    let page = app.observe(move |reader| {
+        alignment::page(reader, &reference, &query.target, offset.as_deref())
+    });
+    let page = page.await.map_err(|_| {
+        WebError::unavailable("Structural evidence is incomplete or being refreshed.")
+    })?;
     if cursor.is_some_and(|(revision, _)| revision != page.revision) {
         return Err(WebError::conflict(
             "The source listing changed. Reload the first page.",

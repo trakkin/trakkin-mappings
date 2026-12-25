@@ -171,7 +171,6 @@ export interface MappedEntry {
 export interface Pair {
   left: MappedEntry[];
   operator: string;
-  relation: string;
   right: MappedEntry[];
 }
 
@@ -232,15 +231,6 @@ export interface Changelog {
   first: string | null;
   last: string | null;
   later: string | null;
-}
-
-export interface ComposeQuery {
-  draft?: string | null;
-  edit?: string | null;
-  left?: string | null;
-  negative?: boolean | null;
-  right?: string | null;
-  suggestion?: string | null;
 }
 
 export interface EditContext {
@@ -431,7 +421,6 @@ export interface DraftPreview {
   changes: number;
   diff: PatchDiff;
   repository: string;
-  revision: string;
   token: string;
   updates: number | null;
   version: number;
@@ -469,7 +458,6 @@ export type EntryDetailsEntries = { [key: string]: Entry };
  */
 export interface PartConnection {
   count: number;
-  date: string | null;
   first: number;
   mappings: string[];
   places: Place[];
@@ -481,7 +469,9 @@ export interface PartConnection {
 export interface Part {
   date: string | null;
   dimension: string;
+  kind: string;
   label: string;
+  named: boolean;
   parent: number | null;
   regular: boolean;
   target: string | null;
@@ -499,7 +489,6 @@ export interface View {
 }
 
 export interface EntryDetails {
-  compose: ComposeQuery | null;
   connections: EntryConnection[];
   entries: EntryDetailsEntries;
   entry: Entry;
@@ -507,7 +496,7 @@ export interface EntryDetails {
   metadata: [string, string][];
   part_connections: PartConnection[];
   parts: Part[];
-  state: string;
+  problem: string | null;
   status: string | null;
   view: string;
   views: View[];
@@ -642,7 +631,6 @@ export interface Manage {
 
 export interface Mapping {
   comparison: Comparison;
-  edit: ComposeQuery;
   id: string;
 }
 
@@ -809,10 +797,7 @@ export interface Submit {
 
 export interface SuggestedMapping {
   comparison: Comparison;
-  confidence: number | null;
   current: boolean;
-  deny: ComposeQuery;
-  edit: ComposeQuery;
   eligible: boolean;
   proposal: string;
 }

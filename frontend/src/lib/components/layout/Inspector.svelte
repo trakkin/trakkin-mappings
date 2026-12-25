@@ -2,19 +2,20 @@
 import { afterNavigate, goto } from "$app/navigation";
 import ChevronLeft from "@lucide/svelte/icons/chevron-left";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
-import { IconButton, Inspector } from "@trakkin/svelte";
+import { IconButton, Inspector, isShortcut } from "@trakkin/svelte";
 import type { Snippet } from "svelte";
-import type { ComposeQuery } from "#/lib/api/generated/client.ts";
+import type { GetComposerParams } from "#/lib/api/generated/client.ts";
 import { composing, openComposer } from "#/lib/state/compose.ts";
 
 type Props = {
   title: string;
   back: string;
-  rows: { href: string }[];
-  index: number;
+  /** The list that the shown item is in. */
+  rows?: { href: string }[];
+  index?: number;
   previous?: string | null;
   next?: string | null;
-  edit?: ComposeQuery | null;
+  edit?: GetComposerParams | null;
   children: Snippet;
   actions?: Snippet;
 };
@@ -22,8 +23,8 @@ type Props = {
 let {
   title,
   back,
-  rows,
-  index,
+  rows = [],
+  index = -1,
   previous = rows[index - 1]?.href,
   next = index >= 0 ? rows[index + 1]?.href : undefined,
   edit,
@@ -51,18 +52,7 @@ function close() {
 }
 
 function key(e: KeyboardEvent) {
-  if (
-    composing() ||
-    e.isComposing ||
-    e.shiftKey ||
-    e.defaultPrevented ||
-    e.ctrlKey ||
-    e.metaKey ||
-    e.altKey ||
-    (e.target instanceof HTMLElement &&
-      (e.target.isContentEditable || e.target.closest("input, textarea, select, [role=combobox], [role=menu]")))
-  )
-    return;
+  if (composing() || e.shiftKey || !isShortcut(e)) return;
   if (e.key === "e" && edit) {
     e.preventDefault();
     openComposer(edit);
@@ -117,7 +107,7 @@ function key(e: KeyboardEvent) {
   {title}
   bind:ref={panel}
   onclose={close}
-  actions={navigation}
+  actions={index >= 0 || previous || next ? navigation : undefined}
   footer={actions}
 >
   {@render children()}

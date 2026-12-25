@@ -7,9 +7,9 @@ import type { Submission } from "#/lib/api/generated/client.ts";
 import ListHeader from "#/lib/components/layout/ListHeader.svelte";
 import ListRow from "#/lib/components/layout/ListRow.svelte";
 import PagedList from "#/lib/components/layout/PagedList.svelte";
-import { formatTime } from "#/lib/format.ts";
+import { countLabel, formatTime } from "#/lib/format.ts";
 import { withParams } from "#/lib/state/location.ts";
-import { countChanges, submissionStatus, submissionTitle, type OpenedSubmission } from "#/routes/changes/submission.ts";
+import { submissionStatus, submissionTitle, type OpenedSubmission } from "#/routes/changes/submission.ts";
 import SubmissionInspector from "#/routes/changes/SubmissionInspector.svelte";
 
 type Props = {
@@ -80,7 +80,9 @@ const index = $derived(rows.findIndex(({ submission }) => submission.id === open
             class="min-w-0"
           >
             <span class="block truncate font-medium">{title}</span>
-            <span class="mt-0.5 block truncate text-meta text-text-muted">{countChanges(submission.changes)}</span>
+            <span class="mt-0.5 block truncate text-meta text-text-muted">
+              {countLabel(submission.changes, "change")}
+            </span>
           </span>
           <span
             role="cell"
