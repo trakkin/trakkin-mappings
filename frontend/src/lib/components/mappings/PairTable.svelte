@@ -36,16 +36,15 @@ type Props = {
   selected: string;
   reasons?: string;
   checked?: string[];
-  /** How many more rows can be checked. */
-  room?: number;
+  remaining?: number;
 };
 
-let { label, rows, selected, reasons, checked = $bindable(), room = Infinity }: Props = $props();
+let { label, rows, selected, reasons, checked = $bindable(), remaining = Infinity }: Props = $props();
 
 const changes = $derived(rows.some(({ change }) => change));
 const choices = $derived(rows.filter(({ selectable = true }) => selectable).map(({ key }) => key));
 const onPage = $derived(choices.filter((key) => checked?.includes(key)).length);
-const available = $derived(Math.min(choices.length, onPage + Math.max(room, 0)));
+const available = $derived(Math.min(choices.length, onPage + Math.max(remaining, 0)));
 
 function name(side: Side[]) {
   return side.map(({ entry }) => entryName(entry)).join(", ");
@@ -114,7 +113,7 @@ function checkAll(value: boolean) {
           <Checkbox
             aria-label={`Select ${name(left)}`}
             checked={chosen}
-            disabled={!chosen && (room < 1 || !choices.includes(key))}
+            disabled={!chosen && (remaining < 1 || !choices.includes(key))}
             onCheckedChange={(value) => (checked = withItem(checked, key, value === true))}
           />
         </span>

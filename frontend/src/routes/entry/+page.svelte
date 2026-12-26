@@ -38,7 +38,7 @@ import { latestSearch } from "#/lib/state/explore.ts";
 import { withParams } from "#/lib/state/location.ts";
 import { currentPage, pageLimit } from "#/lib/state/pagination.ts";
 import CompareMenu from "#/routes/entry/CompareMenu.svelte";
-import { itself, locate } from "#/routes/entry/location.ts";
+import { entrySelection, locate } from "#/routes/entry/location.ts";
 import PartInspector from "#/routes/entry/PartInspector.svelte";
 import type { PageProps as Props } from "./$types";
 
@@ -183,7 +183,7 @@ function open(changes: Record<string, string | null>) {
       <IconButton
         icon={Info}
         label="Details"
-        href={withParams(page.url, { selected: itself, mapping: null })}
+        href={withParams(page.url, { selected: entrySelection, mapping: null })}
         data-sveltekit-reset="false"
       />
     </div>
@@ -226,7 +226,7 @@ function open(changes: Record<string, string | null>) {
   </PagedList>
 </PageFrame>
 
-{#if selected === itself}
+{#if selected === entrySelection}
   <EntryInspector
     title="Catalog entry"
     opened={{ details, mapping }}

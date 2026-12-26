@@ -6,7 +6,6 @@ type Props = {
   source: string;
   size?: "sm" | "md";
   covered?: Covered;
-  /** Whether the name is written next to it. */
   labelled?: boolean;
 };
 

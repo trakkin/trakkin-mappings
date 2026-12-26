@@ -138,7 +138,7 @@ async function decide(action: SuggestionAction, proposals: string[], next: strin
         reasons="Why"
         {rows}
         {selected}
-        room={capacity - batch.length}
+        remaining={capacity - batch.length}
         bind:checked={
           () => (data.account?.can_administer ? Object.keys(checked) : undefined), (keys) => check(keys ?? [])
         }

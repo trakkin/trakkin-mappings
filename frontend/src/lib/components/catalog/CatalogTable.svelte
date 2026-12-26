@@ -10,7 +10,6 @@ type Match = {
   there: string;
   title: string | null;
   covered: Covered;
-  /** Whether the rows around this one lead to the same entry. */
   continues: [above: boolean, below: boolean];
 };
 

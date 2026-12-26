@@ -37,7 +37,6 @@ export function closeComposer() {
   else void goto(composeUrl(null), { replace: true, reset: false });
 }
 
-/** Closes the composer and shows the page with the saved change. */
 export function finishComposing() {
   return goto(composeUrl(null), { replace: true, reset: false, refreshAll: true, state: { saved: true } });
 }

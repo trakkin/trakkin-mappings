@@ -10,7 +10,6 @@ import { composing, openComposer } from "#/lib/state/compose.ts";
 type Props = {
   title: string;
   back: string;
-  /** The list that the shown item is in. */
   rows?: { href: string }[];
   index?: number;
   previous?: string | null;

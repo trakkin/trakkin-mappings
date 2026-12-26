@@ -12,7 +12,6 @@ import { countMappings, type Loaded, type MappingsView, type Request } from "#/r
 
 type Props = {
   day: Day;
-  /** The day as its heading shows it. */
   name: string;
   view: MappingsView;
   columns: number;

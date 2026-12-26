@@ -8,7 +8,6 @@ export function sideDetail({ entry, detail }: Side) {
   return detail || joined(entry.kind, entry.year);
 }
 
-/** Writes the positions on both sides, unless the mapping has none at all. */
 export function describe({ left, right }: Pair) {
   const positioned = [...left, ...right].some(({ places }) => places.length);
   const side = (entries: MappedEntry[]): Side[] =>
