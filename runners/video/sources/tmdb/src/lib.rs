@@ -175,10 +175,88 @@ impl Tmdb {
             .with_context(|| format!("Read TMDB export {filename}"))
     }
 
-    fn fetch_record(&self, request: &FetchRequest) -> Result<Option<Value>> {
-        let key = request.key.as_str();
-        let address = request.descriptor["address"].as_str().unwrap_or(key);
-        let record = fetch_address(&self.http, &self.token, &self.endpoint, address)?;
+    fn fetch_address(&self, key: &str) -> Result<Option<Value>> {
+        let (kind, record_id) = key.split_once(':').context("Invalid TMDB key")?;
+        if kind == "episode_group" {
+            ensure!(
+                !record_id.is_empty() && record_id.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+                "Invalid TMDB episode group ID"
+            );
+            let Some(mut record) = self.http.json_optional(
+                "GET /tv/episode_group/{id}",
+                self.http
+                    .client
+                    .get(format!("{}/tv/episode_group/{record_id}", self.endpoint))
+                    .bearer_auth(&self.token),
+            )?
+            else {
+                return Ok(None);
+            };
+            ensure!(
+                record["id"].as_str() == Some(record_id),
+                "TMDB returned a different episode group"
+            );
+            array(&record, "groups")?;
+            prune_payload(&mut record);
+            return Ok(Some(record));
+        }
+        let parts = record_id
+            .split('/')
+            .map(str::parse::<u64>)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let path = match (kind, parts.as_slice()) {
+            ("movie" | "tv", [record_id]) if *record_id > 0 => format!("{kind}/{record_id}"),
+            ("season", [show, season]) if *show > 0 => format!("tv/{show}/season/{season}"),
+            ("episode", [show, season, episode]) if *show > 0 => {
+                format!("tv/{show}/season/{season}/episode/{episode}")
+            }
+            _ => anyhow::bail!("Invalid TMDB record key"),
+        };
+        let append = if matches!(kind, "movie" | "tv") {
+            "external_ids,alternative_titles,translations"
+        } else {
+            "external_ids"
+        };
+        let route = match kind {
+            "movie" => "GET /movie/{id}",
+            "tv" => "GET /tv/{id}",
+            "season" => "GET /tv/{id}/season/{number}",
+            _ => "GET /tv/{id}/season/{number}/episode/{number}",
+        };
+        let Some(mut record) = self.http.json_optional(
+            route,
+            self.http
+                .client
+                .get(format!("{}/{path}", self.endpoint))
+                .bearer_auth(&self.token)
+                .query(&[("append_to_response", append)]),
+        )?
+        else {
+            return Ok(None);
+        };
+        let native_id = id(&record, "id")
+            .with_context(|| format!("Invalid TMDB record ID at {key} (id={})", record["id"]))?;
+        match parts.as_slice() {
+            [expected] => ensure!(native_id == *expected, "TMDB returned a different record"),
+            [_, season] if record["season_number"].as_u64() != Some(*season) => {
+                return Err(IdentityMismatch("TMDB returned a different season").into());
+            }
+            [_, season, episode]
+                if record["season_number"].as_u64() != Some(*season)
+                    || record["episode_number"].as_u64() != Some(*episode) =>
+            {
+                return Err(IdentityMismatch("TMDB returned a different episode").into());
+            }
+            [_, _] | [_, _, _] => {}
+            _ => unreachable!(),
+        }
+        prune_payload(&mut record);
+        Ok(Some(record))
+    }
+
+    fn fetch_record(&self, key: &str, address: Option<&str>) -> Result<Option<Value>> {
+        let address = address.unwrap_or(key);
+        let record = self.fetch_address(address)?;
         if address != key
             && let Some(record) = &record
         {
@@ -417,7 +495,9 @@ impl Source for Tmdb {
 
     fn fetch(&mut self, requests: &[FetchRequest]) -> Result<Vec<Option<ObservedRecord>>> {
         parallel_map(requests, 16, |request| {
-            Ok(self.fetch_record(request)?.map(Into::into))
+            Ok(self
+                .fetch_record(&request.key, request.descriptor["address"].as_str())?
+                .map(Into::into))
         })
     }
 }
@@ -437,87 +517,6 @@ impl std::fmt::Display for OutdatedListing {
 }
 
 impl std::error::Error for OutdatedListing {}
-
-fn identity_mismatch(error: &anyhow::Error) -> bool {
-    error.is::<IdentityMismatch>()
-}
-
-fn fetch_address(http: &Http, token: &str, endpoint: &str, key: &str) -> Result<Option<Value>> {
-    let (kind, record_id) = key.split_once(':').context("Invalid TMDB key")?;
-    if kind == "episode_group" {
-        ensure!(
-            !record_id.is_empty() && record_id.bytes().all(|byte| byte.is_ascii_alphanumeric()),
-            "Invalid TMDB episode group ID"
-        );
-        let Some(mut record) = http.json_optional(
-            "GET /tv/episode_group/{id}",
-            http.client
-                .get(format!("{endpoint}/tv/episode_group/{record_id}"))
-                .bearer_auth(token),
-        )?
-        else {
-            return Ok(None);
-        };
-        ensure!(
-            record["id"].as_str() == Some(record_id),
-            "TMDB returned a different episode group"
-        );
-        array(&record, "groups")?;
-        prune_payload(&mut record);
-        return Ok(Some(record));
-    }
-    let parts = record_id
-        .split('/')
-        .map(str::parse::<u64>)
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let path = match (kind, parts.as_slice()) {
-        ("movie" | "tv", [record_id]) if *record_id > 0 => format!("{kind}/{record_id}"),
-        ("season", [show, season]) if *show > 0 => format!("tv/{show}/season/{season}"),
-        ("episode", [show, season, episode]) if *show > 0 => {
-            format!("tv/{show}/season/{season}/episode/{episode}")
-        }
-        _ => anyhow::bail!("Invalid TMDB record key"),
-    };
-    let append = if matches!(kind, "movie" | "tv") {
-        "external_ids,alternative_titles,translations"
-    } else {
-        "external_ids"
-    };
-    let route = match kind {
-        "movie" => "GET /movie/{id}",
-        "tv" => "GET /tv/{id}",
-        "season" => "GET /tv/{id}/season/{number}",
-        _ => "GET /tv/{id}/season/{number}/episode/{number}",
-    };
-    let Some(mut record) = http.json_optional(
-        route,
-        http.client
-            .get(format!("{endpoint}/{path}"))
-            .bearer_auth(token)
-            .query(&[("append_to_response", append)]),
-    )?
-    else {
-        return Ok(None);
-    };
-    let native_id = id(&record, "id")
-        .with_context(|| format!("Invalid TMDB record ID at {key} (id={})", record["id"]))?;
-    match parts.as_slice() {
-        [expected] => ensure!(native_id == *expected, "TMDB returned a different record"),
-        [_, season] if record["season_number"].as_u64() != Some(*season) => {
-            return Err(IdentityMismatch("TMDB returned a different season").into());
-        }
-        [_, season, episode]
-            if record["season_number"].as_u64() != Some(*season)
-                || record["episode_number"].as_u64() != Some(*episode) =>
-        {
-            return Err(IdentityMismatch("TMDB returned a different episode").into());
-        }
-        [_, _] | [_, _, _] => {}
-        _ => unreachable!(),
-    }
-    prune_payload(&mut record);
-    Ok(Some(record))
-}
 
 fn prune_payload(payload: &mut Value) {
     match payload {

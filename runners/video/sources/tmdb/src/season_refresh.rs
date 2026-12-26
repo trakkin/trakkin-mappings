@@ -1,9 +1,16 @@
 use trakkin_mappings_source::AcquisitionRequest;
 
-use crate::*;
+use crate::{series_refresh::change_windows, *};
 
 pub(super) const EPISODE_LISTING: &str = "episode_listing_v1";
 pub(super) const SEASON_COUNTS: &str = "season_counts_v1";
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SeasonRoute {
+    pub id: u64,
+    pub number: u64,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -143,6 +150,11 @@ impl EpisodeListing {
     }
 }
 
+pub(super) fn matches_episode(record: &Value, show: u64, episode: u64) -> bool {
+    record["id"].as_u64() == Some(episode)
+        && (record["show_id"].is_null() || record["show_id"].as_u64() == Some(show))
+}
+
 pub(super) fn complete_external_ids(record: &Value) -> bool {
     let ids = &record["external_ids"];
     ids.get("tvdb_id").is_some() && ids.get("imdb_id").is_some() && ids["success"] != false
@@ -153,10 +165,42 @@ impl Tmdb {
         &self,
         request: &AcquisitionRequest,
         address: &str,
-        season_id: u64,
-        listing: EpisodeListing,
-        windows: &[(String, String)],
+        show: u64,
+        season: SeasonRoute,
+        episodes: &[Value],
     ) -> Result<SeasonPlan> {
+        let current: BTreeSet<_> = episodes
+            .iter()
+            .map(|episode| Ok(format!("episode:{}", id(episode, "id")?)))
+            .collect::<Result<_>>()?;
+        if request
+            .members
+            .as_ref()
+            .is_none_or(|members| members.iter().any(|member| !current.contains(member)))
+            || request
+                .task
+                .descriptor
+                .metadata
+                .get("expected_episode_count")
+                .is_some_and(|count| count.as_u64() != Some(episodes.len() as u64))
+        {
+            return Ok(SeasonPlan::ReconcileShow);
+        }
+        if !self.domains.contains("episode")
+            || request
+                .stored
+                .as_ref()
+                .is_none_or(|stored| !stored[EPISODE_LISTING].is_object())
+        {
+            return Ok(SeasonPlan::All);
+        }
+        let windows = change_windows(&request.task.descriptor);
+        if windows.is_empty() {
+            return Ok(SeasonPlan::All);
+        }
+        let Some(listing) = EpisodeListing::read(show, season.number, episodes)? else {
+            return Ok(SeasonPlan::All);
+        };
         let mut reusable = listing.reuse_candidates(request, address);
         reusable.retain(|id| {
             !request
@@ -166,9 +210,10 @@ impl Tmdb {
                 .affected
                 .contains(&format!("episode:{id}"))
         });
-        if windows.is_empty() || reusable.len() <= windows.len() {
+        if reusable.len() <= windows.len() {
             return Ok(SeasonPlan::All);
         }
+        let season_id = season.id;
         for (start, end) in windows {
             let response = self.http.json_optional(
                 "GET /tv/season/{id}/changes",

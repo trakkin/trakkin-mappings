@@ -8,8 +8,8 @@ use crate::{
     episode_batch::{EPISODES_PER_BATCH, EpisodeRoute},
     episode_groups::{GroupChanges, GroupInventory, confirms_group_owner},
     season_refresh::{
-        EPISODE_LISTING, EpisodeListing, SEASON_COUNTS, SeasonCounts, SeasonPlan,
-        complete_external_ids,
+        SEASON_COUNTS, SeasonCounts, SeasonPlan, SeasonRoute, complete_external_ids,
+        matches_episode,
     },
     series_refresh::{
         EpisodeChange, Refresh, change_windows, hierarchy_signature, plan_changes, refresh_plan,
@@ -52,13 +52,6 @@ enum TaskStage {
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         scheduled_seasons: BTreeSet<u64>,
     },
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct SeasonRoute {
-    id: u64,
-    number: u64,
 }
 
 impl TaskStage {
@@ -128,10 +121,35 @@ impl Tmdb {
                 seasons,
                 scheduled_seasons,
             } => self.acquire_changed_episode(request, show, &seasons, &scheduled_seasons),
-            _ if let Some(show) = task.key.strip_prefix("tv:") => {
+            TaskStage::Season {
+                show,
+                number,
+                id,
+                partial,
+            } => self.acquire_season(request, show, SeasonRoute { id, number }, partial),
+            TaskStage::Episode {
+                show,
+                season,
+                number,
+                season_id,
+                id,
+                partial,
+                listed_parent_matches,
+            } => self.acquire_episode(
+                request,
+                show,
+                SeasonRoute {
+                    id: season_id,
+                    number: season,
+                },
+                EpisodeRoute { id, number },
+                partial,
+                listed_parent_matches,
+            ),
+            TaskStage::Record if let Some(show) = task.key.strip_prefix("tv:") => {
                 self.acquire_show(request, show.parse()?)
             }
-            _ => self.acquire_record(request, stage),
+            TaskStage::Record => self.acquire_record(task),
         }
     }
 
@@ -374,229 +392,175 @@ impl Tmdb {
         Ok(acquired)
     }
 
-    fn acquire_record(&self, request: &AcquisitionRequest, stage: TaskStage) -> Result<Acquired> {
-        let task = &request.task;
-        let root = request.root.as_str();
-        let mut acquired = Acquired::default();
+    fn acquire_record(&self, task: &TaskRequest) -> Result<Acquired> {
         let metadata = &task.descriptor.metadata;
-        let saved_address = metadata.get("address").and_then(Value::as_str);
-        let (address, partial) = match stage {
-            TaskStage::Season {
-                show,
-                number,
-                partial,
-                ..
-            } => (format!("season:{show}/{number}"), partial),
-            TaskStage::Episode {
-                show,
-                season,
-                number,
-                partial,
-                ..
-            } => (format!("episode:{show}/{season}/{number}"), partial),
-            TaskStage::Record => (saved_address.unwrap_or(&task.key).to_owned(), false),
-            _ => anyhow::bail!("Invalid TMDB task kind"),
-        };
-        if let TaskStage::Episode {
-            season_id,
-            partial: true,
-            ..
-        } = stage
-            && request.stored.as_ref().is_some_and(|stored| {
-                stored["parent"]
-                    .as_str()
-                    .is_some_and(|parent| parent != root)
-                    || stored["season_id"]
-                        .as_u64()
-                        .is_some_and(|id| id != season_id)
-            })
+        let address = metadata.get("address").and_then(Value::as_str);
+        let value = self.fetch_record(&task.key, address)?;
+        let mut acquired = Acquired::default();
+        if task
+            .key
+            .split_once(':')
+            .is_some_and(|(kind, _)| self.domains.contains(kind))
         {
-            require_parent(&mut acquired, root, &task.key);
-            return Ok(acquired);
+            acquired.records.push(Snapshot {
+                key: task.key.clone(),
+                value,
+                descriptor: record_descriptor(
+                    task.descriptor.parent.clone(),
+                    address.map(str::to_owned),
+                    metadata.get("season_id").and_then(Value::as_u64),
+                ),
+            });
         }
-        let record = fetch_address(&self.http, &self.token, &self.endpoint, &address);
-        if partial
-            && match &record {
-                Ok(found) => found.is_none(),
-                Err(error) => crate::identity_mismatch(error),
-            }
-        {
-            require_parent(&mut acquired, root, &task.key);
-            return Ok(acquired);
+        Ok(acquired)
+    }
+
+    fn fetch_member(&self, address: &str, partial: bool) -> Result<Option<Value>> {
+        match self.fetch_address(address) {
+            Err(error) if partial && error.is::<IdentityMismatch>() => Ok(None),
+            result => result,
         }
-        let record = record?;
-        let mut key = task.key.clone();
-        if let TaskStage::Season {
-            show,
-            number: season,
-            id: expected,
-            ..
-        } = stage
-            && let Some(season_record) = record.as_ref()
-        {
-            if season_record["id"].as_u64() != Some(expected) {
+    }
+
+    fn acquire_season(
+        &self,
+        request: &AcquisitionRequest,
+        show: u64,
+        season: SeasonRoute,
+        partial: bool,
+    ) -> Result<Acquired> {
+        let task = &request.task;
+        let address = format!("season:{show}/{}", season.number);
+        let record = self.fetch_member(&address, partial)?;
+        let mut acquired = Acquired::default();
+        if let Some(record) = &record {
+            if record["id"].as_u64() != Some(season.id) {
                 if partial {
-                    require_parent(&mut acquired, root, &task.key);
-                    return Ok(acquired);
+                    return Ok(require_parent(request));
                 }
                 return Err(OutdatedListing(format!(
-                    "TMDB season {expected} is no longer at {address}"
+                    "TMDB season {} is no longer at {address}",
+                    season.id
                 ))
                 .into());
             }
-            let episodes = array(season_record, "episodes")?;
+            let episodes = array(record, "episodes")?;
+            let mut reused = BTreeSet::new();
             if partial {
-                let current: BTreeSet<_> = episodes
-                    .iter()
-                    .map(|episode| Ok(format!("episode:{}", id(episode, "id")?)))
-                    .collect::<Result<_>>()?;
-                if request
-                    .members
-                    .as_ref()
-                    .is_none_or(|members| members.iter().any(|member| !current.contains(member)))
-                    || metadata
-                        .get("expected_episode_count")
-                        .is_some_and(|count| count.as_u64() != Some(episodes.len() as u64))
-                {
-                    require_parent(&mut acquired, root, &task.key);
-                    return Ok(acquired);
+                match self.season_plan(request, &address, show, season, episodes)? {
+                    SeasonPlan::All => {}
+                    SeasonPlan::ReconcileShow => return Ok(require_parent(request)),
+                    SeasonPlan::Selective(keys) => reused = keys,
                 }
             }
-            let mut reused = BTreeSet::new();
             if self.domains.contains("episode") {
-                let windows = if partial {
-                    change_windows(&task.descriptor)
-                } else {
-                    Vec::new()
-                };
-                if !windows.is_empty()
-                    && request
-                        .stored
-                        .as_ref()
-                        .is_some_and(|stored| stored[EPISODE_LISTING].is_object())
-                    && let Some(listing) = EpisodeListing::read(show, season, episodes)?
-                {
-                    match self.season_plan(request, &address, expected, listing, &windows)? {
-                        SeasonPlan::All => {}
-                        SeasonPlan::ReconcileShow => {
-                            require_parent(&mut acquired, root, &task.key);
-                            return Ok(acquired);
-                        }
-                        SeasonPlan::Selective(keys) => reused = keys,
-                    }
-                }
-                acquired.tasks.extend(
-                    episode_tasks(
-                        root,
-                        show,
-                        season,
-                        expected,
-                        request.members.as_deref().filter(|_| partial),
-                        episodes,
-                        &reused,
-                    )
-                    .with_context(|| format!("Invalid TMDB episode listing in {address}"))?,
-                );
+                acquired.tasks = episode_tasks(
+                    &request.root,
+                    show,
+                    season,
+                    request.members.as_deref().filter(|_| partial),
+                    episodes,
+                    &reused,
+                )
+                .with_context(|| format!("Invalid TMDB episode listing in {address}"))?;
             }
             acquired.part = Some(json!(Part::Season {
-                id: expected,
+                id: season.id,
                 members: request.members.clone(),
                 reused,
             }));
-        } else if let TaskStage::Episode {
-            id: listed,
-            show,
-            season_id,
-            number,
-            listed_parent_matches,
-            ..
-        } = stage
-        {
-            key = format!("episode:{listed}");
-            if partial
-                && record.as_ref().is_some_and(|record| {
-                    record["id"].as_u64() != Some(listed)
-                        || (!record["show_id"].is_null()
-                            && record["show_id"].as_u64() != Some(show))
-                })
-            {
-                require_parent(&mut acquired, root, &task.key);
-                return Ok(acquired);
-            }
-            if !listed_parent_matches
-                && record.as_ref().and_then(|record| record["id"].as_u64()) != Some(listed)
-            {
-                if partial {
-                    require_parent(&mut acquired, root, &task.key);
-                    return Ok(acquired);
-                }
-                return Err(OutdatedListing(format!(
-                    "TMDB episode {listed} at {address} belongs to another season or show"
-                ))
-                .into());
-            }
-            if let Some(record) = &record {
-                if task
-                    .descriptor
-                    .requirements
-                    .intents
-                    .contains(&AcquisitionIntent::ExternalIdentifiers)
-                {
-                    ensure!(
-                        complete_external_ids(record),
-                        "Incomplete TMDB episode external IDs at {address}"
-                    );
-                }
-                key = format!("episode:{}", id(record, "id")?);
-            }
-            acquired.part = Some(json!(Part::Episode {
-                season_id,
-                number,
-                key: key.clone(),
-            }));
-        } else if address != task.key
-            && let Some(record) = &record
-        {
-            let expected: u64 = task
-                .key
-                .split_once(':')
-                .context("Invalid TMDB key")?
-                .1
-                .parse()?;
-            ensure!(
-                id(record, "id")? == expected,
-                "TMDB address {address} for {} now belongs to another entity",
-                task.key
-            );
+        } else if partial {
+            return Ok(require_parent(request));
         }
-        if key
-            .split_once(':')
-            .is_some_and(|(kind, _)| self.domains.contains(kind))
-            || matches!(stage, TaskStage::Season { .. })
+        acquired.records.push(Snapshot {
+            key: task.key.clone(),
+            value: record,
+            descriptor: record_descriptor(
+                task.descriptor.parent.clone(),
+                Some(address),
+                task.descriptor
+                    .metadata
+                    .get("season_id")
+                    .and_then(Value::as_u64),
+            ),
+        });
+        Ok(acquired)
+    }
+
+    fn acquire_episode(
+        &self,
+        request: &AcquisitionRequest,
+        show: u64,
+        season: SeasonRoute,
+        episode: EpisodeRoute,
+        partial: bool,
+        listed_parent_matches: bool,
+    ) -> Result<Acquired> {
+        let task = &request.task;
+        if partial
+            && request.stored.as_ref().is_some_and(|stored| {
+                stored["parent"]
+                    .as_str()
+                    .is_some_and(|parent| parent != request.root)
+                    || stored["season_id"]
+                        .as_u64()
+                        .is_some_and(|id| id != season.id)
+            })
         {
-            let mut descriptor = TaskDescriptor {
-                parent: task.descriptor.parent.clone(),
-                ..TaskDescriptor::default()
-            };
-            if let Some(season_id) = match stage {
-                TaskStage::Episode { season_id, .. } => Some(season_id),
-                _ => metadata.get("season_id").and_then(Value::as_u64),
-            } {
-                descriptor
-                    .metadata
-                    .insert("season_id".into(), Value::from(season_id));
-            }
-            if matches!(stage, TaskStage::Season { .. } | TaskStage::Episode { .. })
-                || saved_address.is_some()
+            return Ok(require_parent(request));
+        }
+        let address = format!("episode:{show}/{}/{}", season.number, episode.number);
+        let record = self.fetch_member(&address, partial)?;
+        if partial
+            && record
+                .as_ref()
+                .is_none_or(|record| !matches_episode(record, show, episode.id))
+        {
+            return Ok(require_parent(request));
+        }
+        if !listed_parent_matches
+            && record.as_ref().and_then(|record| record["id"].as_u64()) != Some(episode.id)
+        {
+            return Err(OutdatedListing(format!(
+                "TMDB episode {} at {address} belongs to another season or show",
+                episode.id
+            ))
+            .into());
+        }
+        let episode_id = if let Some(record) = &record {
+            if task
+                .descriptor
+                .requirements
+                .intents
+                .contains(&AcquisitionIntent::ExternalIdentifiers)
             {
-                descriptor
-                    .metadata
-                    .insert("address".into(), Value::String(address));
+                ensure!(
+                    complete_external_ids(record),
+                    "Incomplete TMDB episode external IDs at {address}"
+                );
             }
+            id(record, "id")?
+        } else {
+            episode.id
+        };
+        let key = format!("episode:{episode_id}");
+        let mut acquired = Acquired {
+            part: Some(json!(Part::Episode {
+                season_id: season.id,
+                number: episode.number,
+                key: key.clone()
+            })),
+            ..Acquired::default()
+        };
+        if self.domains.contains("episode") {
             acquired.records.push(Snapshot {
                 key,
                 value: record,
-                descriptor,
+                descriptor: record_descriptor(
+                    task.descriptor.parent.clone(),
+                    Some(address),
+                    Some(season.id),
+                ),
             });
         }
         Ok(acquired)
@@ -615,7 +579,7 @@ impl Tmdb {
                 && self.domains.contains("episode_group"),
             "Invalid TMDB episode group removal check"
         );
-        if let Some(record) = fetch_address(&self.http, &self.token, &self.endpoint, &task.key)? {
+        if let Some(record) = self.fetch_address(&task.key)? {
             if confirms_group_owner(&record, show) {
                 acquired.records.push(Snapshot {
                     key: task.key.clone(),
@@ -673,20 +637,24 @@ impl Tmdb {
                 acquired.records.push(Snapshot {
                     key,
                     value: Some(record),
-                    descriptor: TaskDescriptor {
-                        parent: Some(root.into()),
-                        metadata: Map::from_iter([
-                            (
-                                "address".into(),
-                                json!(format!("episode:{show}/{season}/{number}")),
-                            ),
-                            ("season_id".into(), json!(season_id)),
-                        ]),
-                        ..TaskDescriptor::default()
-                    },
+                    descriptor: record_descriptor(
+                        Some(root.into()),
+                        Some(format!("episode:{show}/{season}/{number}")),
+                        Some(season_id),
+                    ),
                 });
             } else {
-                let mut task = episode_task(root, show, season, season_id, partial, route, true);
+                let mut task = episode_task(
+                    root,
+                    show,
+                    SeasonRoute {
+                        id: season_id,
+                        number: season,
+                    },
+                    partial,
+                    route,
+                    true,
+                );
                 if partial {
                     task.descriptor
                         .require(AcquisitionIntent::ExternalIdentifiers);
@@ -739,8 +707,7 @@ impl Tmdb {
             (number == parsed.to_string()).then_some((season, parsed))
         });
         let Some((season, number)) = route else {
-            require_parent(&mut acquired, root, key);
-            return Ok(acquired);
+            return Ok(require_parent(request));
         };
         if scheduled_seasons.contains(&season.id) {
             return Ok(acquired);
@@ -757,16 +724,11 @@ impl Tmdb {
         }
 
         let address = format!("episode:{show}/{}/{number}", season.number);
-        let record = match fetch_address(&self.http, &self.token, &self.endpoint, &address) {
-            Err(error) if crate::identity_mismatch(&error) => None,
-            result => result?,
-        };
-        let Some(record) = record.filter(|record| {
-            record["id"].as_u64() == Some(expected)
-                && (record["show_id"].is_null() || record["show_id"].as_u64() == Some(show))
-        }) else {
-            require_parent(&mut acquired, root, key);
-            return Ok(acquired);
+        let Some(record) = self
+            .fetch_member(&address, true)?
+            .filter(|record| matches_episode(record, show, expected))
+        else {
+            return Ok(require_parent(request));
         };
         ensure!(
             complete_external_ids(&record),
@@ -778,20 +740,37 @@ impl Tmdb {
         acquired.records.push(Snapshot {
             key: key.clone(),
             value: Some(record),
-            descriptor: TaskDescriptor {
-                parent: Some(root.clone()),
-                metadata: Map::from_iter([
-                    ("address".into(), Value::from(address)),
-                    ("season_id".into(), Value::from(season.id)),
-                ]),
-                ..TaskDescriptor::default()
-            },
+            descriptor: record_descriptor(Some(root.clone()), Some(address), Some(season.id)),
         });
         Ok(acquired)
     }
 }
 
-fn require_parent(acquired: &mut Acquired, root: &str, reason: &str) {
+fn record_descriptor(
+    parent: Option<String>,
+    address: Option<String>,
+    season_id: Option<u64>,
+) -> TaskDescriptor {
+    let mut descriptor = TaskDescriptor {
+        parent,
+        ..TaskDescriptor::default()
+    };
+    if let Some(address) = address {
+        descriptor
+            .metadata
+            .insert("address".into(), Value::from(address));
+    }
+    if let Some(id) = season_id {
+        descriptor
+            .metadata
+            .insert("season_id".into(), Value::from(id));
+    }
+    descriptor
+}
+
+fn require_parent(request: &AcquisitionRequest) -> Acquired {
+    let root = &request.root;
+    let reason = &request.task.key;
     let mut descriptor = TaskDescriptor {
         trigger: trakkin_mappings_source::TaskTrigger {
             parent_move: Some(format!("tmdb:{root}:{reason}")),
@@ -800,10 +779,13 @@ fn require_parent(acquired: &mut Acquired, root: &str, reason: &str) {
         ..TaskDescriptor::default()
     };
     descriptor.require(AcquisitionIntent::Full);
-    acquired.related.push(WorkRequest {
-        root: root.into(),
-        descriptor,
-    });
+    Acquired {
+        related: vec![WorkRequest {
+            root: root.clone(),
+            descriptor,
+        }],
+        ..Acquired::default()
+    }
 }
 
 fn season_route(season: &Value) -> Result<SeasonRoute> {
@@ -834,12 +816,15 @@ fn season_task(show: u64, season: &SeasonRoute, root: &str, partial: bool) -> Ta
 fn episode_tasks(
     root: &str,
     show: u64,
-    season: u64,
-    season_id: u64,
+    season: SeasonRoute,
     partial_members: Option<&[String]>,
     listing: &[Value],
     reused: &BTreeSet<u64>,
 ) -> Result<Vec<TaskRequest>> {
+    let SeasonRoute {
+        id: season_id,
+        number: season_number,
+    } = season;
     let partial = partial_members.is_some();
     let members: BTreeSet<_> = partial_members
         .into_iter()
@@ -847,7 +832,7 @@ fn episode_tasks(
         .map(String::as_str)
         .collect();
     let single = |route, listed| {
-        let mut task = episode_task(root, show, season, season_id, partial, route, listed);
+        let mut task = episode_task(root, show, season, partial, route, listed);
         if !reused.is_empty() {
             task.descriptor
                 .require(AcquisitionIntent::ExternalIdentifiers);
@@ -863,7 +848,7 @@ fn episode_tasks(
         let number = episode["episode_number"]
             .as_u64()
             .context("Invalid TMDB episode number")?;
-        let listed = episode["season_number"].as_u64() == Some(season)
+        let listed = episode["season_number"].as_u64() == Some(season_number)
             && episode["show_id"].as_u64() == Some(show);
         valid &= listed && ids.insert(id) && numbers.insert(number);
         if !reused.contains(&id) {
@@ -890,12 +875,12 @@ fn episode_tasks(
             return single(first, true);
         }
         TaskRequest {
-            key: format!("@episode-batch:{show}:{season}:{}", first.number),
+            key: format!("@episode-batch:{show}:{season_number}:{}", first.number),
             descriptor: TaskDescriptor {
                 parent: Some(root.into()),
                 stage: Some(json!(TaskStage::EpisodeBatch {
                     show,
-                    season,
+                    season: season_number,
                     season_id,
                     partial,
                     routes: chunk.to_vec(),
@@ -910,13 +895,16 @@ fn episode_tasks(
 fn episode_task(
     root: &str,
     show: u64,
-    season: u64,
-    season_id: u64,
+    season: SeasonRoute,
     partial: bool,
     route: EpisodeRoute,
     listed_parent_matches: bool,
 ) -> TaskRequest {
     let EpisodeRoute { number, id } = route;
+    let SeasonRoute {
+        id: season_id,
+        number: season,
+    } = season;
     TaskRequest {
         key: format!("@episode:{show}:{season}:{number}"),
         descriptor: TaskDescriptor {

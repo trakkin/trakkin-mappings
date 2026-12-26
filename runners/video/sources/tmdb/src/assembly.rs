@@ -2,7 +2,7 @@ use serde_json::Map;
 use trakkin_mappings_source::{Snapshot, TaskDescriptor};
 
 use crate::{
-    season_refresh::{EPISODE_LISTING, EpisodeListing, complete_external_ids},
+    season_refresh::{EPISODE_LISTING, EpisodeListing, complete_external_ids, matches_episode},
     *,
 };
 
@@ -258,7 +258,7 @@ impl Tmdb {
                         && address.ends_with(&format!("/{number}")),
                     "Invalid conflicting TMDB episode route"
                 );
-                snapshot.value = fetch_address(&self.http, &self.token, &self.endpoint, address)?;
+                snapshot.value = self.fetch_address(address)?;
                 if let Some(record) = &snapshot.value {
                     snapshot.key = format!("episode:{}", id(record, "id")?);
                 }
@@ -277,10 +277,9 @@ impl Tmdb {
 
 fn reusable_episode(episode: &Value, show: u64, season: u64, id: u64, number: u64) -> bool {
     complete_external_ids(episode)
-        && episode["id"].as_u64() == Some(id)
+        && matches_episode(episode, show, id)
         && episode["episode_number"].as_u64() == Some(number)
         && episode["season_number"].as_u64() == Some(season)
-        && (episode["show_id"].is_null() || episode["show_id"].as_u64() == Some(show))
 }
 
 fn episode_snapshot<'a>(piece: &'a Acquired, key: &str) -> Result<&'a Snapshot> {
