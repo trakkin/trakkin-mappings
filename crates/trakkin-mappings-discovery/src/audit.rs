@@ -1,11 +1,9 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::{Context, Result};
-use num_rational::BigRational;
-use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 use trakkin_mappings_language::{
-    Alignment, Fragment, Meaning, NativeRef, compare_upper_bounds, evaluate, parse_record,
+    Alignment, Fragment, Meaning, NativeRef, Polarity, evaluate, parse_record,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
@@ -42,6 +40,13 @@ struct Case {
     meaning: Meaning,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Share {
+    None,
+    Partial,
+    All,
+}
+
 #[derive(Debug, Default, Serialize)]
 pub struct Score {
     pub correct: usize,
@@ -73,81 +78,95 @@ impl Audit {
     }
 
     pub(crate) fn score(&self, mappings: impl Iterator<Item = Meaning>) -> Score {
+        let mut exact = HashSet::new();
         let mut found = HashMap::<_, Vec<Fragment>>::new();
-        for fragment in mappings.flat_map(|meaning| fragments(&meaning)) {
-            for fragment in [fragment.reversed(), fragment] {
-                let domains = (
-                    fragment.origin.domain.clone(),
-                    fragment.target.domain.clone(),
-                );
-                found.entry(domains).or_default().push(fragment);
+        let domains = |fragment: &Fragment| {
+            (
+                fragment.origin.domain.clone(),
+                fragment.target.domain.clone(),
+            )
+        };
+        for mapping in mappings {
+            match mapping.alignment {
+                Alignment::Positional(parts) if mapping.operator.polarity == Polarity::Assert => {
+                    for part in parts {
+                        for fragment in [part.reversed(), part] {
+                            found.entry(domains(&fragment)).or_default().push(fragment);
+                        }
+                    }
+                }
+                _ => {
+                    exact.insert(mapping.fingerprint());
+                }
             }
+        }
+        for fragments in found.values_mut() {
+            fragments.sort_unstable_by(|a, b| a.origin.lower.cmp(&b.origin.lower));
         }
         let mut score = Score::default();
         for case in &self.0 {
-            let shares = fragments(&case.meaning).into_iter().map(|fragment| {
-                let domains = (
-                    fragment.origin.domain.clone(),
-                    fragment.target.domain.clone(),
-                );
-                share(&fragment, found.get(&domains).map_or(&[], Vec::as_slice))
-            });
-            let shares = shares.collect::<Vec<_>>();
-            match case.verdict {
-                Verdict::Uncertain => {}
-                Verdict::Incorrect if shares.iter().any(|share| *share > Share::None) => {
-                    score.incorrect.push(case.mapping.clone());
+            if case.verdict == Verdict::Uncertain {
+                continue;
+            }
+            let matched = match &case.meaning.alignment {
+                Alignment::Positional(parts)
+                    if case.meaning.operator.polarity == Polarity::Assert =>
+                {
+                    let mut shares = parts.iter().map(|part| {
+                        share(part, found.get(&domains(part)).map_or(&[], Vec::as_slice))
+                    });
+                    if case.verdict == Verdict::Correct {
+                        shares.all(|share| share == Share::All)
+                    } else {
+                        shares.any(|share| share != Share::None)
+                    }
                 }
-                Verdict::Incorrect => {}
-                Verdict::Correct if shares.iter().all(|share| *share == Share::All) => {
-                    score.correct += 1;
-                }
-                Verdict::Correct => score.lost.push(case.mapping.clone()),
+                _ => exact.contains(&case.meaning.fingerprint()),
+            };
+            match (case.verdict, matched) {
+                (Verdict::Correct, true) => score.correct += 1,
+                (Verdict::Correct, false) => score.lost.push(case.mapping.clone()),
+                (Verdict::Incorrect, true) => score.incorrect.push(case.mapping.clone()),
+                _ => {}
             }
         }
         score
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum Share {
-    None,
-    Some,
-    All,
-}
-
 fn share(fragment: &Fragment, others: &[Fragment]) -> Share {
-    let mut same = BigRational::zero();
-    let mut shares = Share::None;
+    // The same position can appear in several mappings. Only extend the covered prefix.
+    let start = &fragment.origin.lower;
+    let end = fragment.origin.upper.as_ref();
+    let mut through = start;
     for other in others {
-        let start = (&fragment.origin.lower).max(&other.origin.lower);
-        let (one, two) = (fragment.origin.upper.as_ref(), other.origin.upper.as_ref());
-        let end = if compare_upper_bounds(one, two).is_le() {
-            one
-        } else {
-            two
-        };
-        if fragment.map(start) != other.map(start) || end.is_some_and(|end| end <= start) {
+        let from = start.max(&other.origin.lower);
+        let until = other.origin.upper.as_ref();
+        if end.is_some_and(|end| from >= end) {
+            break;
+        }
+        if until.is_some_and(|until| until <= through)
+            || other.slope != fragment.slope
+            || fragment.map(from) != other.map(from)
+        {
             continue;
         }
-        shares = Share::Some;
-        match end {
-            Some(end) => same += end - start,
-            None => return Share::All,
+        // An open range may have acquired an end since it was judged.
+        let Some(end) = end else {
+            return Share::All;
+        };
+        if from > through {
+            return Share::Partial;
+        }
+        match until {
+            Some(until) if until < end => through = until,
+            _ => return Share::All,
         }
     }
-    match fragment.origin.width() {
-        Some(width) if same < width => shares,
-        // A mapping without an end can have got one since it was judged.
-        _ if shares == Share::Some => Share::All,
-        _ => shares,
-    }
-}
-
-fn fragments(meaning: &Meaning) -> Vec<Fragment> {
-    match &meaning.alignment {
-        Alignment::Positional(fragments) => fragments.clone(),
-        Alignment::Collective => Vec::new(),
+    if through == start {
+        Share::None
+    } else {
+        Share::Partial
     }
 }
 
@@ -167,7 +186,7 @@ verdict = "correct"
 [[audit]]
 mapping = "a://2 :: part(part=1..10) <=> b://2 :: part(part=1..10)"
 verdict = "correct"
-reason = "Only the first half is found"
+reason = "Overlapping ranges still miss the last two parts"
 
 [[audit]]
 mapping = "a://3 :: part(part=1..) <=> b://3 :: part(part=2..)"
@@ -177,6 +196,7 @@ verdict = "incorrect"
         "b://1 :: part(part=1..4) <=> a://1 :: part(part=1..4)",
         "a://1 :: part(part=5..12) <=> b://1 :: part(part=5..12)",
         "a://2 :: part(part=1..5) <=> b://2 :: part(part=1..5)",
+        "a://2 :: part(part=3..8) <=> b://2 :: part(part=3..8)",
         "a://3 :: part(part=1..9) <=> b://3 :: part(part=1..9)",
     ];
     let audit = Audit::parse(audit).unwrap();
@@ -187,4 +207,24 @@ verdict = "incorrect"
     let wrong = score(&["a://3 :: part(part=1..9) <=> b://3 :: part(part=2..10)"]);
     assert_eq!((wrong.correct, wrong.lost.len()), (0, 2));
     assert_eq!(wrong.incorrect.len(), 1);
+}
+
+#[test]
+fn a_group_needs_a_matching_mapping_and_an_exclusion_is_not_a_match() {
+    let audit = Audit::parse(
+        r#"
+[[audit]]
+mapping = "a://1 <=> {b://1, b://2}"
+verdict = "correct"
+
+[[audit]]
+mapping = "a://3 <=> b://3"
+verdict = "correct"
+"#,
+    )
+    .unwrap();
+    let exclusion = meaning("# Different works\na://3 !<=> b://3").unwrap();
+    let group = meaning("{b://2, b://1} <=> a://1").unwrap();
+    assert_eq!(audit.score([exclusion].into_iter()).correct, 0);
+    assert_eq!(audit.score([group].into_iter()).correct, 1);
 }
