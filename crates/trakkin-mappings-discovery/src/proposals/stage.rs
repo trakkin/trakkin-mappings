@@ -14,7 +14,6 @@ use crate::{catalog::Catalog, discover::Found};
 
 const BATCH: usize = 4096;
 
-/// Prepares suggestions together with what they depend on, so that outdated ones are noticed.
 pub(crate) async fn stage(
     conn: &mut PgConnection,
     snapshot: &Snapshot,
@@ -82,7 +81,7 @@ pub(crate) async fn stage(
     Ok(rows)
 }
 
-/// Replaces the suggestions of the run before. Those that didn't change keep their version.
+// Unchanged suggestions keep their version across discovery runs.
 pub(crate) async fn store(
     conn: &mut PgConnection,
     base: &str,

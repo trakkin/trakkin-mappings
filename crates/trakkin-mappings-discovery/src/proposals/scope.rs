@@ -7,10 +7,9 @@ use trakkin_mappings_language::{Digest, NativeRef, domain_digest, parse_record};
 const MAX_ROOTS: usize = 256;
 const MAX_ASSERTIONS: usize = 1024;
 
-/// For each entry, the ones that a run is about to map it to.
 pub(crate) type Additions<'a> = BTreeMap<&'a NativeRef, Vec<&'a NativeRef>>;
 
-/// Identifies the mappings around a patch, so that a review notices when they change.
+// A change to a connected mapping can invalidate a review even if the patch still applies.
 pub fn review_scope(snapshot: &Snapshot, patch: &Patch) -> Result<Option<Digest>> {
     let mut roots = BTreeSet::new();
     for edit in &patch.edits {
@@ -37,8 +36,6 @@ pub fn review_scope(snapshot: &Snapshot, patch: &Patch) -> Result<Option<Digest>
     Ok(Some(digest))
 }
 
-/// Collects every entry that mappings connect to these ones, and the versions of the mappings.
-/// Gives up when there are too many to check later.
 pub(super) fn component<'a>(
     snapshot: &Snapshot,
     additions: &Additions,
