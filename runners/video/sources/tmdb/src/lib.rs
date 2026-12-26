@@ -5,6 +5,7 @@ mod episode_groups;
 mod inventory;
 mod projection;
 mod season_refresh;
+mod series_refresh;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -123,25 +124,11 @@ impl Tmdb {
     }
 
     pub fn new(token: String, catalogue: Catalogue) -> Result<Self> {
-        Self::with_endpoints(
-            token,
-            catalogue,
-            "https://api.themoviedb.org/3",
-            "https://files.tmdb.org/p/exports",
-        )
-    }
-
-    pub fn with_endpoints(
-        token: String,
-        catalogue: Catalogue,
-        endpoint: &str,
-        exports: &str,
-    ) -> Result<Self> {
         Self::build(
             token,
             Scope::owned(&DEFINITION, catalogue)?,
-            endpoint,
-            exports,
+            "https://api.themoviedb.org/3",
+            "https://files.tmdb.org/p/exports",
         )
     }
 
