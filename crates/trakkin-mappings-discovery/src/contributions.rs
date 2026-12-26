@@ -229,18 +229,18 @@ fn pairs(nodes: &Nodes, fragment: &Fragment) -> Vec<[Numbered; 2]> {
         .collect()
 }
 
-// Position zero represents the whole entry.
 fn numbered(nodes: &Nodes, interval: &Interval) -> Vec<Numbered> {
     let Some(entry) = find(nodes.catalog, interval.domain.root()) else {
         return Vec::new();
     };
     let Domain::Axis { target, at, .. } = &interval.domain else {
-        let whole = matches!(interval.domain, Domain::Id(_)).then_some(Numbered {
+        // Position zero represents the entry itself.
+        let position = matches!(interval.domain, Domain::Id(_)).then_some(Numbered {
             number: 0,
             node: entry,
             address: None,
         });
-        return whole.into_iter().collect();
+        return position.into_iter().collect();
     };
     let inside = |number: i64| {
         let number = BigRational::from_integer(number.into());
