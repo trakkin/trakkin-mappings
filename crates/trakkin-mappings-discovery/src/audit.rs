@@ -151,13 +151,13 @@ fn share(fragment: &Fragment, others: &[Fragment]) -> Share {
         {
             continue;
         }
+        if from > through {
+            return Share::Partial;
+        }
         // An open range may have acquired an end since it was judged.
         let Some(end) = end else {
             return Share::All;
         };
-        if from > through {
-            return Share::Partial;
-        }
         match until {
             Some(until) if until < end => through = until,
             _ => return Share::All,
@@ -207,6 +207,27 @@ verdict = "incorrect"
     let wrong = score(&["a://3 :: part(part=1..9) <=> b://3 :: part(part=2..10)"]);
     assert_eq!((wrong.correct, wrong.lost.len()), (0, 2));
     assert_eq!(wrong.incorrect.len(), 1);
+}
+
+#[test]
+fn an_open_range_still_needs_its_first_position() {
+    let audit = Audit::parse(
+        r#"
+[[audit]]
+mapping = "a://1 :: part(part=1..) <=> b://1 :: part(part=1..)"
+verdict = "correct"
+"#,
+    )
+    .unwrap();
+    let score = |text| audit.score(std::iter::once(meaning(text).unwrap())).correct;
+    assert_eq!(
+        score("a://1 :: part(part=1..12) <=> b://1 :: part(part=1..12)"),
+        1
+    );
+    assert_eq!(
+        score("a://1 :: part(part=8..12) <=> b://1 :: part(part=8..12)"),
+        0
+    );
 }
 
 #[test]
