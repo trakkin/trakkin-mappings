@@ -63,8 +63,7 @@ impl GroupInventory {
     pub fn plan(
         &self,
         request: &AcquisitionRequest,
-        changes: &GroupChanges,
-        full: bool,
+        changes: Option<&GroupChanges>,
     ) -> Result<(Vec<String>, Vec<String>)> {
         let mut current = Vec::new();
         let mut unlisted = Vec::new();
@@ -81,9 +80,7 @@ impl GroupInventory {
             })
             .collect::<Result<BTreeSet<_>>>()?;
         for (id, signature) in &self.0 {
-            if full
-                || changes.all
-                || changes.ids.contains(id)
+            if changes.is_none_or(|changes| changes.all || changes.ids.contains(id))
                 || !known.contains(id.as_str())
                 || request
                     .stored

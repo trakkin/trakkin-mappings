@@ -4,25 +4,18 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, NaiveDate};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    AcquisitionRequest, TaskDescriptor,
+    AcquisitionIntent, AcquisitionRequest, TaskDescriptor,
     http::{array, id},
 };
 
-use crate::episode_groups::GroupChanges;
+use crate::{Tmdb, episode_groups::GroupChanges, season_refresh::SeasonCounts};
 
-#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
-pub(super) enum EpisodeChange {
-    Metadata,
-    Membership,
-}
-
-pub(super) enum Refresh {
-    Full,
-    None,
-    Selected {
-        seasons: BTreeSet<u64>,
-        episodes: BTreeMap<u64, EpisodeChange>,
-    },
+#[derive(Default)]
+pub(super) struct SeriesChanges {
+    pub seasons: BTreeSet<u64>,
+    pub grown: BTreeSet<u64>,
+    pub episodes: BTreeMap<u64, AcquisitionIntent>,
+    pub groups: GroupChanges,
 }
 
 pub(super) fn hierarchy_signature(record: &Value) -> Result<String> {
@@ -49,151 +42,145 @@ pub(super) fn hierarchy_signature(record: &Value) -> Result<String> {
     }))
 }
 
-pub(super) fn refresh_plan(
-    record: &Value,
-    request: &AcquisitionRequest,
-    can_select: bool,
-    group_changes: &mut GroupChanges,
-) -> Refresh {
-    if request.stored.is_none() || request.task.descriptor.requires_full() || !can_select {
-        return Refresh::Full;
+impl Tmdb {
+    // Without a complete account of the changes, reconcile the whole show.
+    pub(super) fn series_changes(
+        &self,
+        request: &AcquisitionRequest,
+        record: &Value,
+        windows: &[(String, String)],
+        hierarchy: &str,
+        counts: Option<&SeasonCounts>,
+    ) -> Result<Option<SeriesChanges>> {
+        let Some(stored) = &request.stored else {
+            return Ok(None);
+        };
+        let seasons = self.domains.contains("season");
+        let episodes = self.domains.contains("episode");
+        if windows.is_empty() || (episodes && !seasons) {
+            return Ok(None);
+        }
+        let stored_hash = stored["hierarchy"].as_str().or_else(|| {
+            request
+                .task
+                .descriptor
+                .metadata
+                .get("hierarchy")
+                .and_then(Value::as_str)
+        });
+        let mut changes = SeriesChanges::default();
+        if stored_hash != Some(hierarchy) {
+            let Some(grown) = counts.and_then(|counts| counts.grown_seasons(stored)) else {
+                return Ok(None);
+            };
+            changes.grown = grown;
+        }
+        let known = array(record, "seasons")?
+            .iter()
+            .map(|season| id(season, "id"))
+            .collect::<Result<BTreeSet<_>>>()?;
+        if changes.observe(&known, &record["changes"]).is_none() {
+            return Ok(None);
+        }
+        let show = id(record, "id")?;
+        for (start, end) in windows.iter().skip(1) {
+            let history = self.http.json_optional(
+                "GET /tv/{id}/changes",
+                self.http
+                    .client
+                    .get(format!("{}/tv/{show}/changes", self.endpoint))
+                    .bearer_auth(&self.token)
+                    .query(&[("start_date", start), ("end_date", end)]),
+            )?;
+            if history
+                .as_ref()
+                .and_then(|history| changes.observe(&known, history))
+                .is_none()
+            {
+                return Ok(None);
+            }
+        }
+        if (!seasons || !episodes) && (!changes.seasons.is_empty() || !changes.episodes.is_empty())
+        {
+            return Ok(None);
+        }
+        Ok(changes.grown.is_subset(&changes.seasons).then_some(changes))
     }
-    plan_changes(record, &record["changes"], group_changes)
 }
 
-pub(super) fn plan_changes(
-    record: &Value,
-    history: &Value,
-    group_changes: &mut GroupChanges,
-) -> Refresh {
-    if history["total_pages"]
-        .as_u64()
-        .is_some_and(|pages| pages > 1)
-    {
-        return Refresh::Full;
-    }
-    let Some(changes) = history["changes"].as_array() else {
-        return Refresh::Full;
-    };
-    if changes.is_empty() {
-        let Some(seasons) = record["seasons"].as_array().and_then(|seasons| {
-            seasons
-                .iter()
-                .map(|season| season["id"].as_u64().filter(|id| *id > 0))
-                .collect::<Option<BTreeSet<_>>>()
-        }) else {
-            return Refresh::Full;
-        };
-        return if seasons.is_empty() {
-            Refresh::None
-        } else {
-            Refresh::Selected {
-                seasons,
-                episodes: BTreeMap::new(),
-            }
-        };
-    }
-    let mut seasons = BTreeSet::new();
-    let mut episodes = BTreeMap::<u64, EpisodeChange>::new();
-    for change in changes {
-        let Some(key) = change["key"].as_str() else {
-            return Refresh::Full;
-        };
-        if metadata_key(key) {
-            continue;
+impl SeriesChanges {
+    fn observe(&mut self, known: &BTreeSet<u64>, history: &Value) -> Option<()> {
+        if history["total_pages"]
+            .as_u64()
+            .is_some_and(|pages| pages > 1)
+        {
+            return None;
         }
-        if matches!(key, "episode_groups" | "episode_group") {
-            group_changes.observe(key, change);
-            continue;
+        let changes = history["changes"].as_array()?;
+        if changes.is_empty() {
+            self.seasons.extend(known);
+            return Some(());
         }
-        let field = match key {
-            "season" => "season_id",
-            "episode" => "episode_id",
-            _ => return Refresh::Full,
-        };
-        let Some(items) = change["items"].as_array().filter(|items| !items.is_empty()) else {
-            return Refresh::Full;
-        };
-        for item in items {
-            let ids: BTreeSet<_> = ["value", "original_value"]
-                .iter()
-                .filter_map(|value| item[*value][field].as_u64().filter(|id| *id > 0))
-                .collect();
-            if ids.is_empty() {
-                return Refresh::Full;
-            }
-            if key == "season" {
-                seasons.extend(ids);
+        for change in changes {
+            let key = change["key"].as_str()?;
+            if metadata_key(key) {
                 continue;
             }
-            let route_changed = ["episode_number", "season_number", "series_id", "show_id"]
-                .iter()
-                .any(
-                    |field| match (item["original_value"].get(field), item["value"].get(field)) {
-                        (Some(before), Some(after)) => before != after,
-                        _ => false,
-                    },
-                );
-            let change = if ids.len() > 1
-                || item["value"][field].as_u64().is_none()
-                || item["action"]
-                    .as_str()
-                    .is_some_and(|action| action != "updated")
-                || route_changed
-            {
-                EpisodeChange::Membership
-            } else {
-                EpisodeChange::Metadata
-            };
-            for id in ids {
-                episodes
-                    .entry(id)
-                    .and_modify(|current| *current = (*current).max(change))
-                    .or_insert(change);
+            if matches!(key, "episode_groups" | "episode_group") {
+                self.groups.observe(key, change);
+                continue;
             }
-        }
-    }
-    if seasons.iter().any(|id| {
-        !record["seasons"].as_array().is_some_and(|known| {
-            known
-                .iter()
-                .any(|season| season["id"].as_u64() == Some(*id))
-        })
-    }) {
-        return Refresh::Full;
-    }
-    if seasons.is_empty() && episodes.is_empty() {
-        Refresh::None
-    } else {
-        Refresh::Selected { seasons, episodes }
-    }
-}
-
-impl Refresh {
-    pub(super) fn merged(self, next: Self) -> Self {
-        match (self, next) {
-            (Self::Full, _) | (_, Self::Full) => Self::Full,
-            (Self::None, plan) | (plan, Self::None) => plan,
-            (
-                Self::Selected {
-                    mut seasons,
-                    mut episodes,
-                },
-                Self::Selected {
-                    seasons: more_seasons,
-                    episodes: more_episodes,
-                },
-            ) => {
-                seasons.extend(more_seasons);
-                for (id, change) in more_episodes {
-                    episodes
+            let field = match key {
+                "season" => "season_id",
+                "episode" => "episode_id",
+                _ => return None,
+            };
+            let items = change["items"]
+                .as_array()
+                .filter(|items| !items.is_empty())?;
+            for item in items {
+                let ids: BTreeSet<_> = ["value", "original_value"]
+                    .iter()
+                    .filter_map(|value| item[*value][field].as_u64().filter(|id| *id > 0))
+                    .collect();
+                if ids.is_empty() {
+                    return None;
+                }
+                if key == "season" {
+                    if !ids.is_subset(known) {
+                        return None;
+                    }
+                    self.seasons.extend(ids);
+                    continue;
+                }
+                let route_changed = ["episode_number", "season_number", "series_id", "show_id"]
+                    .iter()
+                    .any(|field| {
+                        match (item["original_value"].get(field), item["value"].get(field)) {
+                            (Some(before), Some(after)) => before != after,
+                            _ => false,
+                        }
+                    });
+                let change = if ids.len() > 1
+                    || item["value"][field].as_u64().is_none()
+                    || item["action"]
+                        .as_str()
+                        .is_some_and(|action| action != "updated")
+                    || route_changed
+                {
+                    AcquisitionIntent::Membership
+                } else {
+                    AcquisitionIntent::Metadata
+                };
+                for id in ids {
+                    self.episodes
                         .entry(id)
                         .and_modify(|current| *current = (*current).max(change))
                         .or_insert(change);
                 }
-                Self::Selected { seasons, episodes }
             }
         }
+        Some(())
     }
 }
 

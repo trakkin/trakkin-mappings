@@ -426,10 +426,9 @@ fn maintenance_refreshes_only_the_changed_season() {
 }
 
 #[test]
-fn disjoint_change_windows_plan_both_episodes_without_a_full_hierarchy_traversal() {
+fn later_metadata_changes_do_not_hide_an_earlier_episode_move() {
     let mut current = show();
     let mut descriptor = known(&current);
-    descriptor.task.descriptor.requirements.windows.clear();
     descriptor.task.descriptor.requirements.windows = [
         ChangeWindow {
             from: Some(86_400),
@@ -441,8 +440,10 @@ fn disjoint_change_windows_plan_both_episodes_without_a_full_hierarchy_traversal
         },
     ]
     .into();
-    current["changes"] =
-        json!({"changes":[{"key":"episode","items":[{"value":{"episode_id":100}}]}]});
+    current["changes"] = json!({"changes":[{"key":"episode","items":[{
+        "original_value":{"episode_id":100,"season_number":1},
+        "value":{"episode_id":100,"season_number":2}
+    }]}]});
     let (endpoint, handle) = server(vec![
         reply(
             "/tv/1?append_to_response=external_ids%2Calternative_titles%2Ctranslations%2Cchanges&start_date=1970-01-02&end_date=1970-01-03",
@@ -450,7 +451,9 @@ fn disjoint_change_windows_plan_both_episodes_without_a_full_hierarchy_traversal
         ),
         reply(
             "/tv/1/changes?start_date=1970-01-31&end_date=1970-02-01",
-            json!({"changes":[{"key":"episode","items":[{"value":{"episode_id":200}}]}]}),
+            json!({"changes":[{"key":"episode","items":[
+                {"value":{"episode_id":100}}, {"value":{"episode_id":200}}
+            ]}]}),
         ),
     ]);
     let mut provider = Tmdb::with_fixture_endpoints(
@@ -471,6 +474,10 @@ fn disjoint_change_windows_plan_both_episodes_without_a_full_hierarchy_traversal
             .collect::<Vec<_>>(),
         ["episode:100", "episode:200"]
     );
+    let mut moved = known_episode_change();
+    moved.task = acquired.tasks.into_iter().next().unwrap();
+    let follow_up = acquire(&mut provider, moved);
+    assert_eq!(follow_up.tasks[0].key, "season:10");
 }
 
 #[test]

@@ -6,14 +6,12 @@ use trakkin_mappings_source::{
 use crate::{
     assembly::Part,
     episode_batch::{EPISODES_PER_BATCH, EpisodeRoute},
-    episode_groups::{GroupChanges, GroupInventory, confirms_group_owner},
+    episode_groups::{GroupInventory, confirms_group_owner},
     season_refresh::{
         SEASON_COUNTS, SeasonCounts, SeasonPlan, SeasonRoute, complete_external_ids,
         matches_episode,
     },
-    series_refresh::{
-        EpisodeChange, Refresh, change_windows, hierarchy_signature, plan_changes, refresh_plan,
-    },
+    series_refresh::{SeriesChanges, change_windows, hierarchy_signature},
     *,
 };
 
@@ -153,16 +151,7 @@ impl Tmdb {
         }
     }
 
-    fn acquire_show(&self, request: &AcquisitionRequest, show: u64) -> Result<Acquired> {
-        let task = &request.task;
-        let root = request.root.as_str();
-        let mut acquired = Acquired::default();
-        let windows = if self.hierarchy() && !task.descriptor.requires_full() {
-            change_windows(&task.descriptor)
-        } else {
-            Vec::new()
-        };
-        let window = windows.first();
+    fn fetch_show(&self, show: u64, window: Option<&(String, String)>) -> Result<Option<Value>> {
         let mut append = vec!["external_ids", "alternative_titles", "translations"];
         if window.is_some() {
             append.push("changes");
@@ -187,6 +176,19 @@ impl Tmdb {
             );
             crate::prune_payload(record);
         }
+        Ok(record)
+    }
+
+    fn acquire_show(&self, request: &AcquisitionRequest, show: u64) -> Result<Acquired> {
+        let task = &request.task;
+        let root = request.root.as_str();
+        let mut acquired = Acquired::default();
+        let windows = if self.hierarchy() && !task.descriptor.requires_full() {
+            change_windows(&task.descriptor)
+        } else {
+            Vec::new()
+        };
+        let mut record = self.fetch_show(show, windows.first())?;
         let hierarchy = if self.hierarchy() {
             record.as_ref().map(hierarchy_signature).transpose()?
         } else {
@@ -203,72 +205,21 @@ impl Tmdb {
         } else {
             None
         };
-        let partial = !self.domains.contains("episode") || self.domains.contains("season");
         let season_counts = if self.hierarchy() {
             record.as_ref().and_then(SeasonCounts::read)
         } else {
             None
         };
-        let stored_hash = request
-            .stored
-            .as_ref()
-            .and_then(|stored| stored["hierarchy"].as_str())
-            .or_else(|| {
-                task.descriptor
-                    .metadata
-                    .get("hierarchy")
-                    .and_then(Value::as_str)
-            });
-        let grown = if hierarchy
-            .as_deref()
-            .is_some_and(|hash| stored_hash == Some(hash))
-        {
-            Some(BTreeSet::new())
-        } else {
-            season_counts
-                .as_ref()
-                .zip(request.stored.as_ref())
-                .and_then(|(counts, stored)| counts.grown_seasons(stored))
-        };
-        let mut group_changes = GroupChanges::default();
-        let mut plan = record.as_ref().map_or(Refresh::Full, |record| {
-            refresh_plan(
-                record,
-                request,
-                window.is_some() && partial && grown.is_some(),
-                &mut group_changes,
-            )
-        });
-        if let Some(record) = &record {
-            for (start, end) in windows.iter().skip(1) {
-                if matches!(plan, Refresh::Full) {
-                    break;
-                }
-                let history = self.http.json_optional(
-                    "GET /tv/{id}/changes",
-                    self.http
-                        .client
-                        .get(format!("{}/tv/{show}/changes", self.endpoint))
-                        .bearer_auth(&self.token)
-                        .query(&[("start_date", start), ("end_date", end)]),
-                )?;
-                let next = history.as_ref().map_or(Refresh::Full, |history| {
-                    plan_changes(record, history, &mut group_changes)
-                });
-                plan = plan.merged(next);
+        let changes = match (&record, &hierarchy) {
+            (Some(record), Some(hash)) => {
+                self.series_changes(request, record, &windows, hash, season_counts.as_ref())?
             }
-        }
-        if (matches!(plan, Refresh::Selected { .. })
-            && !(self.domains.contains("season") && self.domains.contains("episode")))
-            || grown.as_ref().is_some_and(|grown| !grown.is_empty()
-                && !matches!(&plan, Refresh::Selected { seasons, .. } if grown.is_subset(seasons)))
-        {
-            plan = Refresh::Full;
-        }
-        acquired.reconcile = self.hierarchy() && matches!(plan, Refresh::Full);
+            _ => None,
+        };
+        acquired.reconcile = self.hierarchy() && changes.is_none();
         if let Some(groups) = &groups {
             let (listed, unlisted) =
-                groups.plan(request, &group_changes, matches!(plan, Refresh::Full))?;
+                groups.plan(request, changes.as_ref().map(|changes| &changes.groups))?;
             acquired.tasks.extend(
                 listed
                     .into_iter()
@@ -289,78 +240,16 @@ impl Tmdb {
             );
         }
         if let Some(record) = &record {
-            if !matches!(plan, Refresh::Full) {
+            if changes.is_some() {
                 acquired.part = Some(json!(Part::ScopedShow));
             }
             if self.domains.contains("season") || self.domains.contains("episode") {
-                match &plan {
-                    Refresh::Full => {
-                        for season in array(record, "seasons")? {
-                            acquired.tasks.push(season_task(
-                                show,
-                                &season_route(season)?,
-                                root,
-                                false,
-                            ));
-                        }
-                    }
-                    Refresh::Selected { seasons, episodes } => {
-                        for season in array(record, "seasons")?
-                            .iter()
-                            .filter(|season| seasons.contains(&season["id"].as_u64().unwrap_or(0)))
-                        {
-                            let route = season_route(season)?;
-                            let mut season_work = season_task(show, &route, root, true);
-                            season_work
-                                .descriptor
-                                .requirements
-                                .windows
-                                .clone_from(&task.descriptor.requirements.windows);
-                            season_work
-                                .descriptor
-                                .requirements
-                                .affected
-                                .extend(episodes.keys().map(|id| format!("episode:{id}")));
-                            if grown
-                                .as_ref()
-                                .is_some_and(|grown| grown.contains(&route.id))
-                                && let Some(count) = season["episode_count"].as_u64()
-                            {
-                                season_work
-                                    .descriptor
-                                    .metadata
-                                    .insert("expected_episode_count".into(), json!(count));
-                            }
-                            acquired.tasks.push(season_work);
-                        }
-                        if !episodes.is_empty() {
-                            let stage = json!(TaskStage::ChangedEpisode {
-                                show,
-                                seasons: array(record, "seasons")?
-                                    .iter()
-                                    .map(season_route)
-                                    .collect::<Result<_>>()?,
-                                scheduled_seasons: seasons.clone(),
-                            });
-                            for (episode, change) in episodes {
-                                let mut descriptor = TaskDescriptor {
-                                    parent: Some(root.into()),
-                                    stage: Some(stage.clone()),
-                                    ..TaskDescriptor::default()
-                                };
-                                descriptor.require(match change {
-                                    EpisodeChange::Metadata => AcquisitionIntent::Metadata,
-                                    EpisodeChange::Membership => AcquisitionIntent::Membership,
-                                });
-                                acquired.tasks.push(TaskRequest {
-                                    key: format!("episode:{episode}"),
-                                    descriptor,
-                                });
-                            }
-                        }
-                    }
-                    Refresh::None => {}
-                }
+                acquired.tasks.extend(series_tasks(
+                    request,
+                    show,
+                    array(record, "seasons")?,
+                    changes.as_ref(),
+                )?);
             }
         }
         if let Some(record) = record.as_mut().and_then(Value::as_object_mut) {
@@ -795,6 +684,62 @@ fn season_route(season: &Value) -> Result<SeasonRoute> {
             .as_u64()
             .context("Missing TMDB season number")?,
     })
+}
+
+fn series_tasks(
+    request: &AcquisitionRequest,
+    show: u64,
+    seasons: &[Value],
+    changes: Option<&SeriesChanges>,
+) -> Result<Vec<TaskRequest>> {
+    let root = request.root.as_str();
+    let mut tasks = Vec::new();
+    for season in seasons {
+        let route = season_route(season)?;
+        let Some(changes) = changes else {
+            tasks.push(season_task(show, &route, root, false));
+            continue;
+        };
+        if !changes.seasons.contains(&route.id) {
+            continue;
+        }
+        let mut task = season_task(show, &route, root, true);
+        let requirements = &mut task.descriptor.requirements;
+        requirements
+            .windows
+            .clone_from(&request.task.descriptor.requirements.windows);
+        requirements
+            .affected
+            .extend(changes.episodes.keys().map(|id| format!("episode:{id}")));
+        if changes.grown.contains(&route.id)
+            && let Some(count) = season["episode_count"].as_u64()
+        {
+            task.descriptor
+                .metadata
+                .insert("expected_episode_count".into(), json!(count));
+        }
+        tasks.push(task);
+    }
+    if let Some(changes) = changes.filter(|changes| !changes.episodes.is_empty()) {
+        let stage = json!(TaskStage::ChangedEpisode {
+            show,
+            seasons: seasons.iter().map(season_route).collect::<Result<_>>()?,
+            scheduled_seasons: changes.seasons.clone(),
+        });
+        for (episode, &intent) in &changes.episodes {
+            let mut descriptor = TaskDescriptor {
+                parent: Some(root.into()),
+                stage: Some(stage.clone()),
+                ..TaskDescriptor::default()
+            };
+            descriptor.require(intent);
+            tasks.push(TaskRequest {
+                key: format!("episode:{episode}"),
+                descriptor,
+            });
+        }
+    }
+    Ok(tasks)
 }
 
 fn season_task(show: u64, season: &SeasonRoute, root: &str, partial: bool) -> TaskRequest {
