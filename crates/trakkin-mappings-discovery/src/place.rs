@@ -120,7 +120,6 @@ pub(crate) fn place(
         for piece in placer.pieces(segment) {
             for at in piece.places.clone() {
                 let Some(other) = placer.target(at, piece.shift) else {
-                    placement.absent += usize::from(part);
                     continue;
                 };
                 placer.tally(at, other, &mut placement);
@@ -152,7 +151,7 @@ pub(crate) fn place(
         placement.span = first.map_or(0.0, |other| placer.beginning(other))
             + end.map_or(0.0, |other| placer.end(other));
         placement.fit = placer.fit(first, end);
-        placement.absent = placement.absent.max(placer.left.units.len() - found.len());
+        placement.absent = placer.left.units.len() - found.len();
     }
     placement.links = found.into_iter().map(|(.., link)| link).collect();
     placement
