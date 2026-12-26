@@ -2936,10 +2936,12 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 [[package]]
 name = "trakkin-fixtures"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=ed266cff40a7796c18e0468b7dfe15eb0f6f109f#ed266cff40a7796c18e0468b7dfe15eb0f6f109f"
+source = "git+https://github.com/trakkin/trakkin.git?rev=fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0#fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0"
 dependencies = [
  "anyhow",
  "clap",
+ "crc32fast",
+ "flate2",
  "serde",
  "serde_json",
 ]
@@ -2947,7 +2949,7 @@ dependencies = [
 [[package]]
 name = "trakkin-identifiers"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=ed266cff40a7796c18e0468b7dfe15eb0f6f109f#ed266cff40a7796c18e0468b7dfe15eb0f6f109f"
+source = "git+https://github.com/trakkin/trakkin.git?rev=fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0#fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0"
 dependencies = [
  "hex",
  "serde",
@@ -2997,7 +2999,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-corpus"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=ed266cff40a7796c18e0468b7dfe15eb0f6f109f#ed266cff40a7796c18e0468b7dfe15eb0f6f109f"
+source = "git+https://github.com/trakkin/trakkin.git?rev=fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0#fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0"
 dependencies = [
  "fs2",
  "imbl",
@@ -3048,7 +3050,7 @@ dependencies = [
 [[package]]
 name = "trakkin-mappings-language"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=ed266cff40a7796c18e0468b7dfe15eb0f6f109f#ed266cff40a7796c18e0468b7dfe15eb0f6f109f"
+source = "git+https://github.com/trakkin/trakkin.git?rev=fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0#fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0"
 dependencies = [
  "num-bigint",
  "num-rational",
@@ -3151,7 +3153,7 @@ dependencies = [
 [[package]]
 name = "trakkin-web"
 version = "0.0.0"
-source = "git+https://github.com/trakkin/trakkin.git?rev=ed266cff40a7796c18e0468b7dfe15eb0f6f109f#ed266cff40a7796c18e0468b7dfe15eb0f6f109f"
+source = "git+https://github.com/trakkin/trakkin.git?rev=fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0#fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0"
 dependencies = [
  "axum",
  "base64 0.23.1",

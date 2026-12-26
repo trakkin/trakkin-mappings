@@ -48,16 +48,16 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["io-util", "macros", "process", "rt-multi-thread", "time"] }
 tokio-util = "0.7.20"
 toml = "1.2.3"
-trakkin-fixtures = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
+trakkin-fixtures = { git = "https://github.com/trakkin/trakkin.git", rev = "fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0" }
 trakkin-mappings-changelog = { path = "trakkin-mappings-changelog" }
-trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
+trakkin-mappings-corpus = { git = "https://github.com/trakkin/trakkin.git", rev = "fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0" }
 trakkin-mappings-discovery = { path = "trakkin-mappings-discovery" }
 trakkin-mappings-index = { path = "trakkin-mappings-index" }
-trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
+trakkin-mappings-language = { git = "https://github.com/trakkin/trakkin.git", rev = "fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0" }
 trakkin-mappings-maintenance = { path = "trakkin-mappings-maintenance" }
 trakkin-mappings-source = { path = "trakkin-mappings-source" }
 trakkin-mappings-web = { path = "trakkin-mappings-web" }
-trakkin-web = { git = "https://github.com/trakkin/trakkin.git", rev = "ed266cff40a7796c18e0468b7dfe15eb0f6f109f" }
+trakkin-web = { git = "https://github.com/trakkin/trakkin.git", rev = "fb52933f8cdd50ea968e7d5cdc437c9b66bc42c0" }
 unicode-normalization = "0.1.26"
 url = "2.5.9"
 utoipa = "6.0.0"
