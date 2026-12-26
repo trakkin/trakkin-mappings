@@ -126,7 +126,7 @@ pub(crate) fn place(
                 let link = Link {
                     left: left.orders[0].places[at].unit,
                     right: right.orders[0].places[other].unit,
-                    agreement: placer.agreement(at, piece.shift),
+                    agreement: placer.agreement(at, other, piece.shift),
                     lead: piece.lead,
                 };
                 let best = taken.entry(other).or_insert((at, link));
@@ -297,37 +297,40 @@ impl Placer<'_> {
             .map(|at| {
                 shifts
                     .iter()
-                    .map(|shift| self.agreement(at, *shift))
+                    .map(|&shift| {
+                        self.target(at, shift)
+                            .map_or(ABSENT, |other| self.agreement(at, other, shift))
+                    })
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
         let path = self.path(places.start, &shifts, &agreements);
         let mut pieces = Vec::<Piece>::new();
+        let mut totals = vec![0.0; shifts.len()];
         let mut start = 0;
         for part in path.chunk_by(|a, b| a == b) {
             let range = start..start + part.len();
             start = range.end;
             let Some(chosen) = part[0] else { continue };
             let shift = shifts[chosen];
-            let sum = |of: usize| -> f32 {
-                range
-                    .clone()
-                    .filter(|&row| self.target(places.start + row, shift).is_some())
-                    .map(|row| agreements[row][of])
-                    .sum()
-            };
-            let rival = (0..shifts.len())
-                .filter(|&other| other != chosen)
-                .map(sum)
-                .fold(0.0, f32::max);
+            totals.fill(0.0);
+            for row in range.clone() {
+                if self.target(places.start + row, shift).is_some() {
+                    for (total, score) in totals.iter_mut().zip(&agreements[row]) {
+                        *total += score;
+                    }
+                }
+            }
+            let chosen_score = std::mem::take(&mut totals[chosen]);
+            let rival = totals.iter().copied().fold(0.0, f32::max);
             let usual = self.home(places.start) == Some(shift);
             let mut piece = Piece {
                 places: places.start + range.start..places.start + range.end,
                 shift,
-                lead: sum(chosen) - rival + if usual { USUAL } else { 0.0 },
+                lead: chosen_score - rival + if usual { USUAL } else { 0.0 },
             };
             if let Some(before) = pieces.last()
-                && self.continues(before.places.end, before.shift, shift)
+                && self.previous_shift(before.places.end, shift) == Some(before.shift)
                 && piece.lead >= 0.0
             {
                 piece.lead = piece.lead.max(before.lead);
@@ -354,7 +357,10 @@ impl Placer<'_> {
         piece
             .places
             .clone()
-            .filter(|&at| self.evidence(at, piece.shift) >= AGAINST)
+            .filter(|&at| {
+                self.target(at, piece.shift)
+                    .is_some_and(|other| self.evidence(at, other, piece.shift) >= AGAINST)
+            })
             .collect::<Vec<_>>()
             .chunk_by(|a, b| a + 1 == *b)
             .map(|run| Piece {
@@ -366,7 +372,10 @@ impl Placer<'_> {
 
     fn trimmed(&self, piece: Piece, least: f32) -> Option<Piece> {
         let mut places = piece.places.clone();
-        let enough = |at: &usize| self.evidence(*at, piece.shift) >= least;
+        let enough = |at: &usize| {
+            self.target(*at, piece.shift)
+                .is_some_and(|other| self.evidence(*at, other, piece.shift) >= least)
+        };
         let first = places.find(enough)?;
         let last = places.rfind(enough).unwrap_or(first);
         Some(Piece {
@@ -377,13 +386,16 @@ impl Placer<'_> {
 
     fn path(&self, start: usize, shifts: &[Shift], agreements: &[Vec<f32>]) -> Vec<Option<usize>> {
         let none = shifts.len();
-        let mut scores = vec![0.0_f32; none + 1];
+        let best_state = |scores: &[f32]| {
+            (0..=none)
+                .max_by(|&a, &b| scores[a].total_cmp(&scores[b]).then(b.cmp(&a)))
+                .expect("at least one state")
+        };
+        let mut scores = vec![0.0; none + 1];
+        let mut next = vec![0.0; none + 1];
         let mut steps = Vec::with_capacity(agreements.len());
         for (row, agreement) in agreements.iter().enumerate() {
-            let best = (0..=none)
-                .max_by(|&a, &b| scores[a].total_cmp(&scores[b]).then(b.cmp(&a)))
-                .expect("at least one state");
-            let mut next = vec![0.0; none + 1];
+            let best = best_state(&scores);
             let mut from = vec![0; none + 1];
             for state in 0..=none {
                 let mut choice = (scores[state], state);
@@ -391,23 +403,21 @@ impl Placer<'_> {
                 if changed.0 > choice.0 {
                     choice = changed;
                 }
-                if state < none && row > 0 {
-                    for (before, shift) in shifts.iter().enumerate() {
-                        let score = scores[before] - CONTINUE;
-                        if score > choice.0 && self.continues(start + row, *shift, shifts[state]) {
-                            choice = (score, before);
-                        }
-                    }
+                if row > 0
+                    && let Some(&shift) = shifts.get(state)
+                    && let Some(previous) = self.previous_shift(start + row, shift)
+                    && let Ok(before) = shifts.binary_search(&previous)
+                    && scores[before] - CONTINUE > choice.0
+                {
+                    choice = (scores[before] - CONTINUE, before);
                 }
                 next[state] = choice.0 + agreement.get(state).copied().unwrap_or(SKIPPED);
                 from[state] = choice.1;
             }
-            scores = next;
+            std::mem::swap(&mut scores, &mut next);
             steps.push(from);
         }
-        let mut state = (0..=none)
-            .max_by(|&a, &b| scores[a].total_cmp(&scores[b]).then(b.cmp(&a)))
-            .expect("at least one state");
+        let mut state = best_state(&scores);
         let mut path = vec![None; steps.len()];
         for (row, from) in steps.iter().enumerate().rev() {
             path[row] = (state < none).then_some(state);
@@ -416,12 +426,14 @@ impl Placer<'_> {
         path
     }
 
-    fn continues(&self, at: usize, before: Shift, after: Shift) -> bool {
-        after.segment == before.segment + 1
-            && at > 0
-            && self.target(at - 1, before)
-                == Some(self.right.segments[before.segment].places.end - 1)
-            && self.target(at, after) == Some(self.right.segments[after.segment].places.start)
+    // Only the shift ending on the previous segment's last unit can continue here.
+    fn previous_shift(&self, at: usize, shift: Shift) -> Option<Shift> {
+        if at == 0 || shift.segment == 0 {
+            return None;
+        }
+        let first = self.right.segments[shift.segment].places.start;
+        (self.left.numbers[at] + shift.by == self.right.numbers[first])
+            .then(|| self.between(at - 1, first - 1))
     }
 
     fn prologue(&self, before: &Piece, piece: &Piece) -> bool {
@@ -574,11 +586,8 @@ impl Placer<'_> {
         (!late).then_some(piece)
     }
 
-    fn agreement(&self, at: usize, shift: Shift) -> f32 {
-        let mut score = self.evidence(at, shift);
-        let Some(other) = self.target(at, shift) else {
-            return score;
-        };
+    fn agreement(&self, at: usize, other: usize, shift: Shift) -> f32 {
+        let mut score = self.evidence(at, other, shift);
         if self.part {
             if at == 0 {
                 score += self.beginning(other);
@@ -594,10 +603,7 @@ impl Placer<'_> {
         score
     }
 
-    fn evidence(&self, at: usize, shift: Shift) -> f32 {
-        let Some(other) = self.target(at, shift) else {
-            return ABSENT;
-        };
+    fn evidence(&self, at: usize, other: usize, shift: Shift) -> f32 {
         let (left, right) = (self.left.units[at], self.right.units[other]);
         let mut score = 0.0;
         if self.left.counted(self.left.segment(at), left).is_some()
@@ -612,12 +618,12 @@ impl Placer<'_> {
         }
         if let (Some(a), Some(b)) = (left.day, right.day) {
             // Many units with one date were only listed on that day.
-            let elsewhere = self.right.released(a).len() >= self.left.days[&a].len();
-            score += if self.right.released(a).contains(&other) {
+            let released = self.right.released(a);
+            score += if released.contains(&other) {
                 DATE
             } else if (a - b).abs() <= SAME_RELEASE {
                 DATE * 0.5
-            } else if elsewhere {
+            } else if released.len() >= self.left.days[&a].len() {
                 -DATE
             } else {
                 DATE * -0.25
