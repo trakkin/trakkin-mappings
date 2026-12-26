@@ -6,9 +6,6 @@ type Table = keyof typeof rows;
 
 type Position = { pageIndex: number; offset: number | null; previous: string };
 
-/** The parameters that choose what a searchable list shows. */
-export const searchParams = ["q", "filter", "source", "unmapped", "cursor"] as const;
-
 type SearchParams = { [name in (typeof searchParams)[number]]?: string };
 
 type Pages = {
@@ -18,6 +15,8 @@ type Pages = {
   next?: URL;
   remember?: () => void;
 };
+
+export const searchParams = ["q", "filter", "source", "unmapped", "cursor"] as const;
 
 // Estimates for the first request, before the workspace and its rows have mounted.
 const rows = {
@@ -57,15 +56,15 @@ export function searchScope(url: ReadonlyURL) {
   return JSON.stringify({ ...listQuery(url), cursor: undefined });
 }
 
-/** The page with the selected row of a list, or the page in the address if no row is selected. */
-export function currentPage(url: ReadonlyURL, limit: number, total: number, selected: number) {
+export function currentPage(url: ReadonlyURL, limit: number, total: number, selected = -1) {
   if (selected >= 0) return Math.floor(selected / limit);
   const last = Math.floor(Math.max(0, total - 1) / limit);
-  return Math.min(Number(url.searchParams.get("page")), last);
+  const requested = Number(url.searchParams.get("page"));
+  return Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, last) : 0;
 }
 
 function numberedPages(url: URL, limit: number, total: number): Pages {
-  const pageIndex = Number(url.searchParams.get("page"));
+  const pageIndex = currentPage(url, limit, total);
   const link = (index: number) => {
     const target = new URL(url);
     target.searchParams.set("page", String(index));
@@ -79,8 +78,8 @@ function numberedPages(url: URL, limit: number, total: number): Pages {
   };
 }
 
-/** Without `next`, the page number and the total tell where a page is. Otherwise `next` is a cursor. */
 export function pagination(url: URL, limit: number, count: number, next?: string | null, total?: number | null): Pages {
+  // A null cursor marks the last page. Numbered lists omit the cursor entirely.
   if (next === undefined) return numberedPages(url, limit, total ?? count);
 
   const cursor = url.searchParams.get("cursor") ?? "";

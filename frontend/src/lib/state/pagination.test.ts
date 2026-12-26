@@ -49,6 +49,8 @@ test("a numbered list opens at the selected row, and never past its end", () => 
   assert.equal(currentPage(url("changes?page=1"), 8, 100, 40), 5);
   assert.equal(currentPage(url("changes?page=1"), 8, 100, -1), 1);
   assert.equal(currentPage(url("changes?page=9"), 8, 17, -1), 2);
+  assert.equal(currentPage(url("changes?page=-1"), 8, 17), 0);
+  assert.equal(currentPage(url("changes?page=bad"), 8, 17), 0);
   assert.equal(currentPage(url("changes?page=9"), 8, 0, -1), 0);
 });
 
