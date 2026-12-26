@@ -9,10 +9,11 @@ const fallback = "The request failed. Try again.";
 export async function generatedFetch<T>(url: string, options: RequestOptions = {}): Promise<T> {
   const { fetch: request = fetch, ...init } = options;
   const response = await request(prefix + url, init);
+  const mediaType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  const isJson = mediaType === "application/json" || Boolean(mediaType?.endsWith("+json"));
   if (!response.ok) {
-    const type = response.headers.get("content-type") ?? "";
-    if (type.startsWith("text/plain")) error(response.status, (await response.text()) || fallback);
-    if (type.startsWith("application/json")) {
+    if (mediaType === "text/plain") error(response.status, (await response.text()) || fallback);
+    if (isJson) {
       const body: unknown = await response.json().catch(() => null);
       if (body && typeof body === "object" && "message" in body && typeof body.message === "string") {
         error(response.status, body.message || fallback);
@@ -20,8 +21,7 @@ export async function generatedFetch<T>(url: string, options: RequestOptions = {
     }
     error(response.status, fallback);
   }
-  if (response.status === 204 || (response.status === 202 && !response.headers.get("content-type")?.includes("json")))
-    return undefined as T;
+  if (response.status === 204 || (response.status === 202 && !isJson)) return undefined as T;
   return response.json();
 }
 
