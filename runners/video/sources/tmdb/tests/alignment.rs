@@ -4,9 +4,7 @@ use serde_json::json;
 use trakkin_mappings_source::{
     projection::{alignment, structural_fingerprint, structure},
     registry::install,
-    storage::{
-        Batch, Commit, PostgresStore, Update, with_observations, with_read_only_observations,
-    },
+    storage::{Batch, Commit, PostgresStore, Update, with_observations},
     testing::{Database, publish},
 };
 
@@ -205,10 +203,8 @@ fn show_pages_skip_a_listed_season_that_is_stored_as_absent() {
         ("episode", vec!["100", "300"]),
     ] {
         let target = target.parse().unwrap();
-        let page = with_read_only_observations(url, |reader| {
-            alignment::page(reader, &root, &target, None)
-        })
-        .unwrap();
+        let page =
+            with_observations(url, |reader| alignment::page(reader, &root, &target, None)).unwrap();
         let rows: Vec<_> = page
             .rows
             .iter()

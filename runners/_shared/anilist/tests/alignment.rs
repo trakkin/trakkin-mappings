@@ -2,7 +2,7 @@ use serde_json::json;
 use trakkin_mappings_source::{
     projection::alignment,
     registry::install,
-    storage::{PostgresStore, with_read_only_observations},
+    storage::{PostgresStore, with_observations},
     testing::{Database, publish},
 };
 
@@ -21,7 +21,7 @@ fn manga_evidence_pages_browse_each_counter_independently() {
             json!({}),
         )],
     );
-    with_read_only_observations(url, |reader| {
+    with_observations(url, |reader| {
         let root = "co.anilist://media/42".parse()?;
         let chapter = "chapter".parse()?;
         let volume = "volume".parse()?;

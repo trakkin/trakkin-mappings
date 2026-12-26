@@ -123,7 +123,7 @@ impl PostgresStore {
             (1..=1000).contains(&limit),
             "Limit must be between 1 and 1000"
         );
-        let mut transaction = self.client.snapshot(true)?;
+        let mut transaction = self.client.snapshot()?;
         let head = transaction.query_one(
             "SELECT revision,history_floor FROM ingestion.sources WHERE source=$1",
             &[&self.source],

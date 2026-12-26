@@ -6,20 +6,17 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use sqlx::{Row as _, postgres::PgRow};
+use sqlx::Row as _;
 
 use super::{
     Record,
-    payloads::Decoders,
-    session::{Parameter, Session},
+    session::{Session, Transaction},
 };
 
 pub const OBSERVATION_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 
 pub struct ObservationReader<'a> {
-    connection: &'a mut sqlx::PgConnection,
-    runtime: &'a tokio::runtime::Runtime,
-    decoders: &'a mut Decoders,
+    transaction: Transaction<'a>,
     remaining: usize,
     remaining_bytes: i64,
     inputs: Option<Vec<super::Input>>,
@@ -29,14 +26,7 @@ pub fn with_observations<T>(
     url: &str,
     read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
 ) -> Result<T> {
-    read_snapshot(&mut Session::read_only(url)?, 4096, read)
-}
-
-pub fn with_read_only_observations<T>(
-    url: &str,
-    read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
-) -> Result<T> {
-    read_snapshot(&mut Session::read_only(url)?, 96, read)
+    read_snapshot(&mut Session::read_only(url)?, read)
 }
 
 pub fn with_observation_batches<B: Send, R: Send>(
@@ -54,14 +44,17 @@ pub fn with_observation_batches<B: Send, R: Send>(
     let queue = Mutex::new(queue);
     let (finished, results) = mpsc::channel::<(usize, Result<R>)>();
     thread::scope(|scope| {
-        for _ in 0..connections.get() {
+        let workers = batches
+            .size_hint()
+            .1
+            .map_or(connections.get(), |max| max.min(connections.get()));
+        for _ in 0..workers {
             let (queue, finished, read) = (&queue, finished.clone(), &read);
             scope.spawn(crate::registry::inherit(move || {
                 let mut client = None;
                 while let Ok((index, batch)) = next_batch(queue) {
-                    let result = connect(&mut client, url).and_then(|client| {
-                        read_snapshot(client, 4096, |reader| read(reader, batch))
-                    });
+                    let result = connect(&mut client, url)
+                        .and_then(|client| read_snapshot(client, |reader| read(reader, batch)));
                     let failed = result.is_err();
                     if finished.send((index, result)).is_err() || failed {
                         break;
@@ -71,7 +64,7 @@ pub fn with_observation_batches<B: Send, R: Send>(
         }
         drop(finished);
         let outcome = (|| {
-            let limit = connections.get() * 2;
+            let limit = workers * 2;
             let mut pending = BTreeMap::new();
             let (mut dispatched, mut delivered) = (0, 0);
             loop {
@@ -111,34 +104,20 @@ fn next_batch<B>(queue: &Mutex<mpsc::Receiver<(usize, B)>>) -> Result<(usize, B)
 
 fn read_snapshot<T>(
     client: &mut Session,
-    budget: usize,
     read: impl FnOnce(&mut ObservationReader<'_>) -> Result<T>,
 ) -> Result<T> {
-    let mut transaction = client.snapshot(true)?;
-    let (connection, runtime, decoders) = transaction.parts();
-    let mut reader = ObservationReader::new(connection, runtime, decoders, budget);
+    let mut reader = ObservationReader {
+        transaction: client.snapshot()?,
+        remaining: 4096,
+        remaining_bytes: 128 * 1024 * 1024,
+        inputs: None,
+    };
     let result = read(&mut reader)?;
-    transaction.commit()?;
+    reader.transaction.commit()?;
     Ok(result)
 }
 
 impl ObservationReader<'_> {
-    fn new<'a>(
-        connection: &'a mut sqlx::PgConnection,
-        runtime: &'a tokio::runtime::Runtime,
-        decoders: &'a mut Decoders,
-        limit: usize,
-    ) -> ObservationReader<'a> {
-        ObservationReader {
-            connection,
-            runtime,
-            decoders,
-            remaining: limit.min(4096),
-            remaining_bytes: if limit <= 96 { 32 } else { 128 } * 1024 * 1024,
-            inputs: None,
-        }
-    }
-
     pub fn recording<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> (T, Vec<super::Input>) {
         let outer = self.inputs.replace(Vec::new());
         let value = read(self);
@@ -149,27 +128,14 @@ impl ObservationReader<'_> {
         (value, inputs)
     }
 
-    fn query<'q>(
-        &mut self,
-        query: &'static str,
-        params: &[&'q dyn Parameter<'q>],
-    ) -> Result<Vec<PgRow>> {
-        self.runtime
-            .block_on(
-                sqlx::query_with(query, super::session::arguments(params)?)
-                    .fetch_all(&mut *self.connection),
-            )
-            .map_err(Into::into)
-    }
-
     pub fn revisions(&mut self, source: &str) -> Result<(i64, i64)> {
-        self.query(
-            "SELECT revision, history_floor FROM ingestion.sources WHERE source = $1",
-            &[&source],
-        )?
-        .first()
-        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
-        .unwrap_or(Ok((0, 0)))
+        self.transaction
+            .query_opt(
+                "SELECT revision, history_floor FROM ingestion.sources WHERE source = $1",
+                &[&source],
+            )?
+            .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+            .unwrap_or(Ok((0, 0)))
     }
 
     pub fn get(&mut self, source: &str, key: &str) -> Result<Option<Record>> {
@@ -185,7 +151,7 @@ impl ObservationReader<'_> {
             .checked_sub(keys.len())
             .context("source observation read limit exceeded")?;
         let remaining_bytes = self.remaining_bytes;
-        let rows = self.query(
+        let rows = self.transaction.query(
             "WITH picked AS (
                 SELECT r.key, r.revision, r.hash, r.deleted, v.payload, r.metadata, v.raw_size, v.dictionary_id,
                     (sum(v.raw_size::bigint + octet_length(r.metadata::text)) OVER ())::bigint AS bytes
@@ -207,7 +173,7 @@ impl ObservationReader<'_> {
         }
         let records = rows
             .into_iter()
-            .map(|row| self.decoders.record(row, self.connection, self.runtime))
+            .map(|row| self.transaction.record(row))
             .collect::<Result<Vec<_>>>()?;
         if let Some(inputs) = &mut self.inputs {
             let found = records
@@ -311,7 +277,7 @@ mod tests {
                 ("media:2", json!({"id": 2}), json!({})),
             ],
         );
-        with_read_only_observations(url, |reader| {
+        with_observations(url, |reader| {
             reader.remaining = 3;
             let mut rows = reader.get_many(source, &["media:2", "media:99", "media:1"])?;
             rows.sort_unstable_by(|a, b| a.key.cmp(&b.key));
@@ -323,7 +289,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        with_read_only_observations(url, |reader| {
+        with_observations(url, |reader| {
             let bytes = reader.remaining_bytes;
             reader.get(source, "media:1")?.unwrap();
             reader.remaining_bytes = bytes - reader.remaining_bytes;

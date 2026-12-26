@@ -513,7 +513,7 @@ mod tests {
         };
         let item = || {
             let mut session = Session::read_only(url).unwrap();
-            let mut transaction = session.snapshot(true).unwrap();
+            let mut transaction = session.snapshot().unwrap();
             let row = transaction
                 .query_opt(
                     "SELECT item.revision, string_agg(title.title, ',' ORDER BY title.position)

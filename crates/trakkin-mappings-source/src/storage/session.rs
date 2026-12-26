@@ -34,7 +34,7 @@ where
     }
 }
 
-pub(super) fn arguments<'q>(params: &[&'q dyn Parameter<'q>]) -> Result<PgArguments> {
+fn arguments<'q>(params: &[&'q dyn Parameter<'q>]) -> Result<PgArguments> {
     let mut arguments = PgArguments::default();
     for param in params {
         param.encode(&mut arguments)?;
@@ -135,12 +135,8 @@ impl Session {
         self.begin_with("BEGIN")
     }
 
-    pub(super) fn snapshot(&mut self, read_only: bool) -> Result<Transaction<'_>> {
-        self.begin_with(if read_only {
-            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
-        } else {
-            "BEGIN ISOLATION LEVEL REPEATABLE READ"
-        })
+    pub(super) fn snapshot(&mut self) -> Result<Transaction<'_>> {
+        self.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
     }
 
     fn begin_with(&mut self, sql: &'static str) -> Result<Transaction<'_>> {
@@ -157,10 +153,6 @@ impl Session {
 
 impl Transaction<'_> {
     queries!(*);
-
-    pub(super) fn parts(&mut self) -> (&mut PgConnection, &Runtime, &mut Decoders) {
-        (&mut self.connection, self.runtime, self.decoders)
-    }
 
     pub(crate) fn commit(self) -> Result<()> {
         self.runtime.block_on(self.connection.commit())?;
