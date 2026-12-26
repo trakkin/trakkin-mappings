@@ -4,10 +4,10 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use trakkin_mappings_source::{
-    Acquired, AcquisitionIntent, Snapshot, TaskDescriptor, content_hash, storage::Record,
+    Acquired, AcquisitionIntent, Snapshot, TaskDescriptor, content_hash,
+    http::{array, id},
+    storage::Record,
 };
-
-use crate::{array, id};
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
