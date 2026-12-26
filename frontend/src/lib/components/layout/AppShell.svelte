@@ -1,5 +1,5 @@
 <script lang="ts">
-import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
+import { afterNavigate, beforeNavigate } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { navigating, page } from "$app/state";
 import Compass from "@lucide/svelte/icons/compass";
@@ -42,14 +42,6 @@ const navigation = $derived([
 ]);
 
 const paged = $derived(page.route.id !== null && page.route.id in lists);
-
-const current = $derived.by(() => {
-  const route = page.route.id;
-  if (route === "/entry") return root;
-  if (route?.startsWith("/contribute/")) return resolve("contribute");
-  if (route?.startsWith("/changes/")) return resolve("changes");
-  return page.url.pathname;
-});
 
 function scrollContainer() {
   return workspace?.querySelector<HTMLElement>("[data-page-scroll]") ?? workspace;
@@ -109,8 +101,7 @@ afterNavigate(({ from, shallow, to, type }) => {
   brand={{ icon, name: "Trakkin", section: "Mappings", href: root, detail: session.runner, loading: !!navigating.to }}
   formatTitle={(title) => joined(session.runner, title, "Trakkin Mappings")}
   {navigation}
-  {current}
-  onnavigate={(href) => void goto(href)}
+  pathname={page.route.id === "/entry" ? root : page.url.pathname}
   scrollable={!paged || !!page.error}
   bind:workspace
 >
